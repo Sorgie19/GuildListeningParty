@@ -1,0 +1,620 @@
+-- Guild Listening Party: messaging.
+--
+-- Copies of the addon in the same guild, or in the same party or raid group,
+-- talk to each other through the game's addon-message channels. Each of the
+-- two is a "room" with a channel of its own, and a message stays in the room
+-- it was sent to. No audio is ever sent: a message only says which song
+-- number plays at which realm time. docs/PROTOCOL.md describes the format;
+-- this file is its reference implementation.
+--
+-- Nothing received is ever evaluated as code. Messages are split with plain
+-- string operations and every field is checked against a fixed schema.
+
+local _, ns = ...
+
+local Compat = ns.Compat
+local Constants = ns.Constants
+local Events = ns.Events
+local Util = ns.Util
+
+local Comm = ns:NewModule("Comm")
+
+local MSG = Constants.MSG
+local SEP = Constants.COMM_SEPARATOR
+local PREFIX = Constants.COMM_PREFIX
+
+local RETRY_KEY = "comm.retry"
+local FLUSH_KEY = "comm.flush"
+
+-------------------------------------------------------------------------------
+-- Wire format
+-------------------------------------------------------------------------------
+
+-- Each kind turns a field's text into a value, or returns nil to refuse it.
+local kinds = {}
+
+local function integer(text, maxDigits, maxValue)
+    if not Util.IsDigits(text, maxDigits) then
+        return nil
+    end
+    local value = tonumber(text)
+    if not value or value > maxValue then
+        return nil
+    end
+    return value
+end
+
+function kinds.time(text)
+    return integer(text, 10, Constants.MAX_TIME)
+end
+
+function kinds.count(text)
+    return integer(text, 7, 9999999)
+end
+
+function kinds.track(text)
+    return integer(text, 6, Constants.MAX_TRACK_ID)
+end
+
+function kinds.duration(text)
+    return integer(text, 4, Constants.MAX_DURATION)
+end
+
+function kinds.bit(text)
+    if text == "1" then
+        return true
+    elseif text == "0" then
+        return false
+    end
+    return nil
+end
+
+function kinds.version(text)
+    if #text < 1 or #text > Constants.VERSION_MAX_LENGTH or text:find("[^%w%.%-]") then
+        return nil
+    end
+    return text
+end
+
+function kinds.name(text)
+    if #text < 1 or #text > Constants.NAME_MAX_LENGTH or text:find("[%c|]") then
+        return nil
+    end
+    return text
+end
+
+local SCHEMAS = {
+    [MSG.STATE] = {
+        { "session", "time" },
+        { "rev", "count" },
+        { "track", "track" },
+        { "startAt", "time" },
+        { "duration", "duration" },
+        { "next", "track" },
+        { "nextStartAt", "time" },
+        { "nextDuration", "duration" },
+        { "flags", "count" },
+        { "version", "version" },
+        -- Where in the song the DJ began it; a third entry is what a field
+        -- counts as when a message ends before it.
+        { "offset", "duration", 0 },
+    },
+    [MSG.END] = {
+        { "session", "time" },
+        { "rev", "count" },
+    },
+    [MSG.QUERY] = {
+        { "version", "version" },
+    },
+    [MSG.POLICY] = {
+        { "on", "bit" },
+        { "at", "time" },
+        { "by", "name" },
+    },
+    [MSG.LISTEN] = {
+        { "session", "time" },
+        { "on", "bit" },
+        { "version", "version" },
+    },
+}
+
+local function split(text)
+    local fields = {}
+    local position = 1
+    while true do
+        local found = text:find(SEP, position, true)
+        if not found then
+            fields[#fields + 1] = text:sub(position)
+            break
+        end
+        fields[#fields + 1] = text:sub(position, found - 1)
+        position = found + 1
+    end
+    return fields
+end
+
+local function write(kind, value)
+    if kind == "bit" then
+        if type(value) ~= "boolean" then
+            return nil
+        end
+        return value and "1" or "0"
+    elseif kind == "version" or kind == "name" then
+        if type(value) ~= "string" then
+            return nil
+        end
+        return value
+    end
+    if not Util.IsCount(value) then
+        return nil
+    end
+    -- "%d" overflows above 2^31 on some builds of Lua 5.1; "%.0f" is exact
+    -- for every whole number a message can carry.
+    return string.format("%.0f", value)
+end
+
+-- A programme has to make sense as a whole, not only field by field.
+local function programmeIsSane(message)
+    if message.session < 1 then
+        return false
+    end
+    if message.track == 0 then
+        return message.startAt == 0 and message.duration == 0 and message.next == 0 and message.offset == 0
+    end
+    if message.startAt < 1 or message.duration < 1 or message.offset >= message.duration then
+        return false
+    end
+    if message.next == 0 then
+        return message.nextStartAt == 0 and message.nextDuration == 0
+    end
+    return message.nextDuration >= 1 and message.nextStartAt >= message.startAt + message.duration
+end
+
+--- Builds the text of a message from a table of field values. Returns nil
+--- when a value does not fit its field (a bug in the caller, never sent).
+function Comm.Encode(messageType, values)
+    local schema = SCHEMAS[messageType]
+    if not schema then
+        return nil
+    end
+    local parts = { tostring(Constants.PROTOCOL_VERSION), messageType }
+    for _, field in ipairs(schema) do
+        local name, kind = field[1], field[2]
+        local value = values[name]
+        if value == nil then
+            value = field[3]
+        end
+        if value == nil then
+            return nil
+        end
+        local text = write(kind, value)
+        if text == nil or kinds[kind](text) == nil then
+            return nil
+        end
+        parts[#parts + 1] = text
+    end
+    local text = table.concat(parts, SEP)
+    if #text > Constants.MAX_MESSAGE_BYTES then
+        return nil
+    end
+    return text
+end
+
+--- Parses a received message. Returns a table of field values plus `type`,
+--- or nil and the reason it was refused.
+function Comm.Decode(text)
+    if type(text) ~= "string" or text == "" then
+        return nil, "malformed"
+    end
+    if #text > Constants.MAX_MESSAGE_BYTES then
+        return nil, "oversized"
+    end
+    if text:find("%c") then
+        return nil, "malformed"
+    end
+    local fields = split(text)
+    if #fields < 2 or not Util.IsDigits(fields[1], 3) then
+        return nil, "malformed"
+    end
+    local protocol = tonumber(fields[1])
+    if protocol > Constants.PROTOCOL_VERSION then
+        return nil, "newer_protocol"
+    elseif protocol < Constants.PROTOCOL_VERSION then
+        return nil, "older_protocol"
+    end
+    local messageType = fields[2]
+    local schema = SCHEMAS[messageType]
+    if not schema then
+        return nil, "unknown_type"
+    end
+    local required = 0
+    for _, field in ipairs(schema) do
+        if field[3] == nil then
+            required = required + 1
+        end
+    end
+    if #fields < required + 2 then
+        return nil, "bad_schema"
+    end
+    local message = { type = messageType }
+    for index, field in ipairs(schema) do
+        local raw = fields[index + 2]
+        local value
+        if raw == nil then
+            value = field[3] -- a trailing field an older copy does not send
+        else
+            value = kinds[field[2]](raw)
+        end
+        if value == nil then
+            return nil, "bad_value"
+        end
+        message[field[1]] = value
+    end
+    if messageType == MSG.STATE and not programmeIsSane(message) then
+        return nil, "bad_value"
+    end
+    if (messageType == MSG.END or messageType == MSG.LISTEN) and message.session < 1 then
+        return nil, "bad_value"
+    end
+    return message
+end
+
+-------------------------------------------------------------------------------
+-- Lifecycle
+-------------------------------------------------------------------------------
+
+function Comm:Initialize()
+    self.queue = {} -- { type, text, room } waiting to be sent, oldest first
+    self.tokens = Constants.SEND_BURST
+    self.lastRefill = nil
+    self.retryDelay = nil
+    self.prefixRegistered = false
+    self.blockedSeen = false -- the game blocked addon messages at some point
+    self.state = "idle"
+    self.lastFailure = nil
+    self.counters = { sent = {}, received = {}, rejected = {}, dropped = 0 }
+    self.flood = {} -- sender key -> { count, since }
+end
+
+function Comm:Enable()
+    self.prefixRegistered = Compat.RegisterAddonPrefix(PREFIX)
+    if not self.prefixRegistered then
+        self:SetState("unavailable")
+    end
+end
+
+function Comm:SetState(state)
+    if self.state ~= state then
+        self.state = state
+        Events:Publish("COMM_STATE_CHANGED", state)
+    end
+end
+
+function Comm:GetState()
+    return self.state
+end
+
+local function bump(map, key)
+    map[key] = (map[key] or 0) + 1
+end
+
+-------------------------------------------------------------------------------
+-- Sending
+-------------------------------------------------------------------------------
+
+local function refill(self)
+    local now = Compat.Uptime()
+    if self.lastRefill then
+        local gained = (now - self.lastRefill) / Constants.SEND_REFILL
+        self.tokens = math.min(Constants.SEND_BURST, self.tokens + gained)
+    end
+    self.lastRefill = now
+end
+
+local function retryLater(self)
+    local delay = self.retryDelay and math.min(self.retryDelay * 2, Constants.SEND_RETRY_MAX)
+        or Constants.SEND_RETRY_MIN
+    self.retryDelay = delay
+    ns:GetModule("Scheduler"):Debounce(RETRY_KEY, delay, function()
+        self:Flush()
+    end)
+end
+
+local function isRetryable(code)
+    return code ~= nil
+        and (
+            code == Compat.GetSendResultCode("AddOnMessageLockdown")
+            or code == Compat.GetSendResultCode("AddonMessageThrottle")
+            or code == Compat.GetSendResultCode("ChannelThrottle")
+        )
+end
+
+--- Takes every waiting message for `room` out of the queue.
+local function dropRoom(self, room)
+    for index = #self.queue, 1, -1 do
+        if self.queue[index].room == room then
+            table.remove(self.queue, index)
+        end
+    end
+end
+
+--- What the service is in when a room's messages cannot go out because the
+--- player is not in that room.
+local function missingState(room)
+    return room == "party" and "nogroup" or "noguild"
+end
+
+--- Sends as much of the queue as the rate limit allows.
+function Comm:Flush()
+    if #self.queue == 0 then
+        return
+    end
+    if not self.prefixRegistered or not Compat.CanMessage() then
+        self.queue = {}
+        self:SetState("unavailable")
+        return
+    end
+    local Roster = ns:GetModule("Roster")
+    -- A message for a room the player is not in (any more) has nowhere to go.
+    local missing
+    for index = #self.queue, 1, -1 do
+        local room = self.queue[index].room
+        if not Roster:GetChannel(room) then
+            missing = room
+            table.remove(self.queue, index)
+        end
+    end
+    if #self.queue == 0 then
+        self:SetState(missingState(missing))
+        return
+    end
+    if Compat.InChatLockdown() then
+        self.blockedSeen = true
+        self:SetState("lockdown")
+        retryLater(self)
+        return
+    end
+    local Scheduler = ns:GetModule("Scheduler")
+    refill(self)
+    while #self.queue > 0 do
+        if self.tokens < 1 then
+            -- Out of allowance: come back when the next message is due. An
+            -- appointment already made is kept, not pushed back.
+            if not Scheduler:IsPending(FLUSH_KEY) then
+                local wait = (1 - self.tokens) * Constants.SEND_REFILL
+                Scheduler:Debounce(FLUSH_KEY, wait + 0.05, function()
+                    self:Flush()
+                end)
+            end
+            return
+        end
+        local entry = self.queue[1]
+        local channel = Roster:GetChannel(entry.room)
+        local ok, code = Compat.SendAddonMessage(PREFIX, entry.text, channel)
+        if ok then
+            table.remove(self.queue, 1)
+            self.tokens = self.tokens - 1
+            -- The way is clear again: a retry that was waiting is not needed.
+            self.retryDelay = nil
+            Scheduler:CancelDebounce(RETRY_KEY)
+            bump(self.counters.sent, entry.type)
+            self:SetState("ok")
+        elseif isRetryable(code) then
+            self.lastFailure = Compat.GetSendResultName(code)
+            if code == Compat.GetSendResultCode("AddOnMessageLockdown") then
+                self.blockedSeen = true
+            end
+            self:SetState(code == Compat.GetSendResultCode("AddOnMessageLockdown") and "lockdown" or "throttled")
+            retryLater(self)
+            return
+        elseif
+            code ~= nil
+            and (code == Compat.GetSendResultCode("NotInGuild") or code == Compat.GetSendResultCode("NotInGroup"))
+        then
+            -- The game says the player is not in that room: nothing waiting
+            -- for it can be sent. What waits for the other room still can.
+            dropRoom(self, entry.room)
+            self:SetState(missingState(entry.room))
+        else
+            -- Nothing a retry would fix: drop this one and carry on.
+            table.remove(self.queue, 1)
+            self.lastFailure = Compat.GetSendResultName(code)
+            self.counters.dropped = self.counters.dropped + 1
+        end
+    end
+end
+
+--- Queues a message for `room` ("guild" when not given). Only the newest
+--- message of each type matters in a room (a newer programme replaces an
+--- older one), so a waiting one is overwritten.
+function Comm:Queue(messageType, text, room)
+    if not text then
+        ns.Logger:Error("refused to send a malformed %s message", tostring(messageType))
+        return false
+    end
+    room = room or "guild"
+    local replaced = false
+    for _, entry in ipairs(self.queue) do
+        if entry.type == messageType and entry.room == room then
+            entry.text = text
+            replaced = true
+            break
+        end
+    end
+    if not replaced then
+        self.queue[#self.queue + 1] = { type = messageType, text = text, room = room }
+    end
+    -- While a retry is already waiting (chat lockdown, throttling) the new
+    -- message simply rides along with it; trying again on every call would
+    -- only push the retry further out.
+    if not ns:GetModule("Scheduler"):IsPending(RETRY_KEY) then
+        self:Flush()
+    end
+    return true
+end
+
+--- The DJ's programme, for the room the set is played for. `snapshot` holds
+--- the STATE fields.
+function Comm:SendState(snapshot, room)
+    return self:Queue(MSG.STATE, Comm.Encode(MSG.STATE, snapshot), room)
+end
+
+function Comm:SendEnd(session, rev, room)
+    room = room or "guild"
+    -- A programme still waiting to go out is void once the set has ended.
+    for index = #self.queue, 1, -1 do
+        local entry = self.queue[index]
+        if entry.type == MSG.STATE and entry.room == room then
+            table.remove(self.queue, index)
+        end
+    end
+    return self:Queue(MSG.END, Comm.Encode(MSG.END, { session = session, rev = rev }), room)
+end
+
+--- "What is on?", asked of one room.
+function Comm:SendQuery(room)
+    return self:Queue(MSG.QUERY, Comm.Encode(MSG.QUERY, { version = Compat.GetAddOnVersion() }), room)
+end
+
+--- The open decks setting. It is the guild's, so it only ever goes there.
+function Comm:SendPolicy(on, at, by)
+    return self:Queue(MSG.POLICY, Comm.Encode(MSG.POLICY, { on = on, at = at, by = by }), "guild")
+end
+
+--- "I am listening to this set" (`on`), or "I have stopped", said in the
+--- room the set is played for.
+function Comm:SendListen(session, on, room)
+    local values = { session = session, on = on, version = Compat.GetAddOnVersion() }
+    return self:Queue(MSG.LISTEN, Comm.Encode(MSG.LISTEN, values), room)
+end
+
+--- Logout: one last message, straight out, because no timer will run again.
+local function sendNow(self, text, room)
+    local channel = ns:GetModule("Roster"):GetChannel(room or "guild")
+    if not text or not channel or not self.prefixRegistered or Compat.InChatLockdown() then
+        return false
+    end
+    dropRoom(self, room or "guild")
+    return (Compat.SendAddonMessage(PREFIX, text, channel))
+end
+
+function Comm:SendEndNow(session, rev, room)
+    return sendNow(self, Comm.Encode(MSG.END, { session = session, rev = rev }), room)
+end
+
+function Comm:SendListenNow(session, on, room)
+    local values = { session = session, on = on, version = Compat.GetAddOnVersion() }
+    return sendNow(self, Comm.Encode(MSG.LISTEN, values), room)
+end
+
+--- True when a message could not go out right now.
+function Comm:IsBlocked()
+    if not self.prefixRegistered or not Compat.CanMessage() then
+        return true
+    end
+    if Compat.InChatLockdown() then
+        self.blockedSeen = true
+        return true
+    end
+    return false
+end
+
+--- True once after the game has blocked addon messages (seen when sending,
+--- when receiving, or when asked), which means programme changes may have
+--- been missed. Asking clears it.
+function Comm:WasBlocked()
+    local seen = self.blockedSeen
+    self.blockedSeen = false
+    return seen
+end
+
+-------------------------------------------------------------------------------
+-- Receiving
+-------------------------------------------------------------------------------
+
+local function flooding(self, senderKey)
+    local now = Compat.Uptime()
+    local record = self.flood[senderKey]
+    if not record or now - record.since > Constants.FLOOD_WINDOW then
+        self.flood[senderKey] = { count = 1, since = now }
+        return false
+    end
+    record.count = record.count + 1
+    return record.count > Constants.FLOOD_LIMIT
+end
+
+--- Handles CHAT_MSG_ADDON. The arguments come straight from the client and
+--- may be secret; they are read through the compatibility layer first.
+function Comm:OnAddonMessage(prefix, text, channel, sender)
+    prefix = Compat.ReadString(prefix)
+    if prefix ~= PREFIX then
+        return
+    end
+    local rejected = self.counters.rejected
+    text, channel, sender = Compat.ReadString(text), Compat.ReadString(channel), Compat.ReadString(sender)
+    if not text or not channel or not sender then
+        -- A payload we may not read: we are in chat lockdown.
+        self.blockedSeen = true
+        bump(rejected, "restricted")
+        return
+    end
+    local Roster = ns:GetModule("Roster")
+    -- The channel says which room the message is for: the game only delivers
+    -- guild chat to the guild and party or raid chat to the group.
+    local room = Roster:RoomOfChannel(channel)
+    if not room then
+        bump(rejected, "wrong_channel")
+        return
+    end
+    if room == "party" and Roster:IsReady() and not Roster:InGroup() then
+        -- The game may deliver a group's first message before it has told
+        -- us about the group: look for ourselves.
+        Roster:RefreshGroup()
+    end
+    if not Roster:IsReady() or not Roster:HasRoom(room) then
+        bump(rejected, room == "party" and "no_group" or "no_guild")
+        return
+    end
+    local senderKey = Roster:KeyFor(sender)
+    if not senderKey then
+        bump(rejected, "malformed")
+        return
+    end
+    if Roster:IsSelf(senderKey) then
+        return -- the game echoes our own messages back to us
+    end
+    if flooding(self, senderKey) then
+        bump(rejected, "flood")
+        return
+    end
+    local message, reason = Comm.Decode(text)
+    if not message then
+        bump(rejected, reason)
+        return
+    end
+    if message.type == MSG.POLICY and room ~= "guild" then
+        -- The open decks setting belongs to a guild and travels only there.
+        bump(rejected, "wrong_channel")
+        return
+    end
+    bump(self.counters.received, message.type)
+
+    if message.type == MSG.STATE then
+        ns:GetModule("Updates"):Note(message.version)
+        ns:GetModule("Station"):OnState(senderKey, message, room)
+    elseif message.type == MSG.END then
+        ns:GetModule("Station"):OnEnd(senderKey, message, room)
+    elseif message.type == MSG.QUERY then
+        ns:GetModule("Updates"):Note(message.version)
+        ns:GetModule("Booth"):Reassert(room)
+        if room == "guild" then
+            ns:GetModule("Policy"):OnQuery()
+        end
+        ns:GetModule("Audience"):OnQuery(room)
+    elseif message.type == MSG.POLICY then
+        ns:GetModule("Policy"):OnPolicy(senderKey, message)
+    elseif message.type == MSG.LISTEN then
+        ns:GetModule("Updates"):Note(message.version)
+        ns:GetModule("Audience"):OnListen(senderKey, message, room)
+    end
+end

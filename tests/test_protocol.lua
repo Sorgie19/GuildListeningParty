@@ -1,0 +1,179 @@
+local T = require("framework")
+local H = require("helpers")
+
+local ctx = H.Boot({ login = false })
+local Comm = ctx:Module("Comm")
+
+local function state(overrides)
+    local values = {
+        session = 1796000000,
+        rev = 3,
+        track = 12,
+        startAt = 1796000100,
+        duration = 187,
+        next = 4,
+        nextStartAt = 1796000288,
+        nextDuration = 95,
+        flags = 1,
+        version = "0.1.0",
+    }
+    for key, value in pairs(overrides or {}) do
+        values[key] = value
+    end
+    return values
+end
+
+T.describe("Protocol: encoding", function()
+    T.it("writes a programme as one line of text", function()
+        T.equal(Comm.Encode("S", state()), "1;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.1.0;0")
+    end)
+
+    T.it("round-trips every message type", function()
+        local programme = assert(Comm.Decode(Comm.Encode("S", state())))
+        T.equal(programme.type, "S")
+        for key, value in pairs(state()) do
+            T.equal(programme[key], value, key)
+        end
+        T.same(
+            Comm.Decode(Comm.Encode("E", { session = 1796000000, rev = 9 })),
+            { type = "E", session = 1796000000, rev = 9 }
+        )
+        T.same(Comm.Decode(Comm.Encode("Q", { version = "1.2.3-beta" })), { type = "Q", version = "1.2.3-beta" })
+        T.same(
+            Comm.Decode(Comm.Encode("O", { on = true, at = 1796000000, by = "Olive-Officer" })),
+            { type = "O", on = true, at = 1796000000, by = "Olive-Officer" }
+        )
+        T.equal(Comm.Decode(Comm.Encode("O", { on = false, at = 5, by = "X-Y" })).on, false)
+    end)
+
+    T.it("keeps names with accented letters intact", function()
+        local decoded = assert(Comm.Decode(Comm.Encode("O", { on = true, at = 10, by = "Zoë-Çelik" })))
+        T.equal(decoded.by, "Zoë-Çelik")
+    end)
+
+    T.it("always fits in one addon message", function()
+        local longest = Comm.Encode(
+            "S",
+            state({
+                session = 4102444800,
+                rev = 9999999,
+                track = 999999,
+                startAt = 4102444800,
+                duration = 7200,
+                next = 999999,
+                nextStartAt = 4102444800,
+                nextDuration = 7200,
+                flags = 9999999,
+                version = "999.999.999-alpha.999",
+            })
+        )
+        T.truthy(longest and #longest <= 255, "longest programme is " .. tostring(longest and #longest))
+        local policy = Comm.Encode("O", { on = true, at = 4102444800, by = string.rep("x", 64) })
+        T.truthy(policy and #policy <= 255)
+    end)
+
+    T.it("refuses to build a message from values that do not fit", function()
+        T.isNil(Comm.Encode("S", state({ track = -1 })))
+        T.isNil(Comm.Encode("S", state({ track = 1.5 })))
+        T.isNil(Comm.Encode("S", state({ startAt = "soon" })))
+        T.isNil(Comm.Encode("S", state({ version = "has space" })))
+        local incomplete = state()
+        incomplete.version = nil
+        T.isNil(Comm.Encode("S", incomplete))
+        T.isNil(Comm.Encode("O", { on = 1, at = 5, by = "X" }))
+        T.isNil(Comm.Encode("O", { on = true, at = 5, by = "" }))
+        T.isNil(Comm.Encode("O", { on = true, at = 5, by = "semi;colon" .. string.rep("x", 70) }))
+        T.isNil(Comm.Encode("Z", {}))
+    end)
+end)
+
+T.describe("Protocol: decoding", function()
+    local function reason(text)
+        local message, why = Comm.Decode(text)
+        T.isNil(message, tostring(text))
+        return why
+    end
+
+    T.it("rejects text that is not a message", function()
+        T.equal(reason(""), "malformed")
+        T.equal(reason(nil), "malformed")
+        T.equal(reason(42), "malformed")
+        T.equal(reason("hello"), "malformed")
+        T.equal(reason("x;S;1"), "malformed")
+        T.equal(reason("1;S;1\n;2"), "malformed")
+        T.equal(reason(string.rep("1", 300)), "oversized")
+    end)
+
+    T.it("rejects other protocol versions and unknown types", function()
+        T.equal(reason("2;S;1;1;0;0;0;0;0;0;0;0.1.0"), "newer_protocol")
+        T.equal(reason("0;S;1;1;0;0;0;0;0;0;0;0.1.0"), "older_protocol")
+        T.equal(reason("1;X;1"), "unknown_type")
+        T.equal(reason("1;s;1;1"), "unknown_type")
+    end)
+
+    T.it("rejects missing fields", function()
+        T.equal(reason("1;S;1796000000;3;12"), "bad_schema")
+        T.equal(reason("1;E;1796000000"), "bad_schema")
+        T.equal(reason("1;Q"), "bad_schema")
+        T.equal(reason("1;O;1;5"), "bad_schema")
+    end)
+
+    T.it("rejects numbers that are not plain non-negative integers", function()
+        local bad = { "-1", "1.5", "1e3", "0x10", "nan", "inf", "", " 1", "12345678901", "one" }
+        for _, value in ipairs(bad) do
+            T.equal(reason("1;E;" .. value .. ";1"), "bad_value", value)
+        end
+        T.equal(reason("1;E;4102444801;1"), "bad_value", "beyond the year 2100")
+        T.equal(reason("1;E;0;1"), "bad_value", "a set needs a number")
+    end)
+
+    T.it("rejects out-of-range songs and lengths", function()
+        T.equal(reason(Comm.Encode("S", state()):gsub(";12;", ";1000000;", 1)), "bad_value")
+        T.equal(reason("1;S;1796000000;1;12;1796000100;7201;0;0;0;0;0.1.0"), "bad_value")
+    end)
+
+    T.it("rejects programmes that contradict themselves", function()
+        -- no song, yet a start time
+        T.equal(reason("1;S;1796000000;1;0;1796000100;0;0;0;0;0;0.1.0"), "bad_value")
+        -- no song, yet a next song
+        T.equal(reason("1;S;1796000000;1;0;0;0;4;1796000288;95;0;0.1.0"), "bad_value")
+        -- a song without a start or a length
+        T.equal(reason("1;S;1796000000;1;12;0;187;0;0;0;0;0.1.0"), "bad_value")
+        T.equal(reason("1;S;1796000000;1;12;1796000100;0;0;0;0;0;0.1.0"), "bad_value")
+        -- a next song that starts before the current one is over
+        T.equal(reason("1;S;1796000000;1;12;1796000100;187;4;1796000200;95;0;0.1.0"), "bad_value")
+        -- a next song without a length, or a next start without a song
+        T.equal(reason("1;S;1796000000;1;12;1796000100;187;4;1796000288;0;0;0.1.0"), "bad_value")
+        T.equal(reason("1;S;1796000000;1;12;1796000100;187;0;1796000288;0;0;0.1.0"), "bad_value")
+        -- a set without a number
+        T.equal(reason("1;S;0;1;0;0;0;0;0;0;0;0.1.0"), "bad_value")
+    end)
+
+    T.it("rejects bad versions, names and switches", function()
+        T.equal(reason("1;Q;"), "bad_value")
+        T.equal(reason("1;Q;1.0 beta"), "bad_value")
+        T.equal(reason("1;Q;" .. string.rep("1", 25)), "bad_value")
+        T.equal(reason("1;O;2;5;X"), "bad_value")
+        T.equal(reason("1;O;true;5;X"), "bad_value")
+        T.equal(reason("1;O;1;5;"), "bad_value")
+        T.equal(reason("1;O;1;5;a|cffb"), "bad_value")
+        T.equal(reason("1;O;1;5;" .. string.rep("x", 65)), "bad_value")
+    end)
+
+    T.it("accepts an idle programme and a programme without a next song", function()
+        T.truthy(Comm.Decode("1;S;1796000000;1;0;0;0;0;0;0;0;0.1.0"))
+        T.truthy(Comm.Decode("1;S;1796000000;2;12;1796000100;187;0;0;0;0;0.1.0"))
+    end)
+
+    T.it("ignores extra fields a later version may append", function()
+        local message = assert(Comm.Decode("1;E;1796000000;4;future;stuff"))
+        T.equal(message.rev, 4)
+    end)
+
+    T.it("never evaluates what it receives", function()
+        ctx.env.pwned = nil
+        Comm.Decode("1;Q;pwned=true")
+        Comm.Decode("1;O;1;5;]] pwned = true --[[")
+        T.isNil(ctx.env.pwned)
+    end)
+end)

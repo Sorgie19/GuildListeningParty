@@ -1,0 +1,55 @@
+## Interface: 16001
+## Title: Guild Listening Party
+## Notes: A guild radio station. When a DJ goes on air, everyone in the guild with the addon hears the same song at the same time.
+## Author: Sorgie
+## Version: 0.1.0
+## Category: Guild
+## IconTexture: Interface\AddOns\GuildListeningParty\Media\Icon
+## SavedVariables: GuildListeningPartyDB
+## AddonCompartmentFunc: GuildListeningParty_OnAddonCompartmentClick
+
+# Load order is significant: each file may only rely on files above it.
+
+# Core
+Core\Namespace.lua
+Core\Constants.lua
+Core\Utilities.lua
+Core\Logger.lua
+Core\Events.lua
+Core\Compatibility.lua
+
+# Text
+Localization\enUS.lua
+
+# Data
+Data\Library.lua
+Data\Owners.lua
+Data\Database.lua
+
+# Services
+Services\Scheduler.lua
+Services\Clock.lua
+Services\Roster.lua
+Services\Library.lua
+Services\Player.lua
+Services\Comm.lua
+
+# The station
+Modules\Policy.lua
+Modules\Updates.lua
+Modules\Station.lua
+Modules\Booth.lua
+Modules\Audience.lua
+
+# Commands and diagnostics
+Core\Diagnostics.lua
+Core\SlashCommands.lua
+
+# User interface
+UI\Theme.lua
+UI\Components.lua
+UI\MainFrame.lua
+UI\MinimapButton.lua
+
+# Startup (must stay last)
+Core\Bootstrap.lua

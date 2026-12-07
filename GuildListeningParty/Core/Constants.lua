@@ -1,0 +1,168 @@
+-- Guild Listening Party: constants shared by every module. docs/PROTOCOL.md
+-- explains the wire format and why the timing values are what they are.
+
+local _, ns = ...
+
+local Constants = {}
+ns.Constants = Constants
+
+-------------------------------------------------------------------------------
+-- Guild messaging
+-------------------------------------------------------------------------------
+
+Constants.COMM_PREFIX = "GLParty" -- at most 16 characters
+Constants.COMM_CHANNEL = "GUILD"
+-- A set is played for one "room": the DJ's guild, or the party (or raid
+-- group) the DJ is in. Each room has its own chat channel for messages, so a
+-- set is heard by the people of that room and nobody else.
+Constants.ROOMS = { "guild", "party" }
+Constants.ROOM_CHANNELS = { GUILD = "guild", PARTY = "party", RAID = "party" }
+Constants.COMM_SEPARATOR = ";"
+Constants.PROTOCOL_VERSION = 1
+Constants.MAX_MESSAGE_BYTES = 255
+
+Constants.MSG = {
+    STATE = "S", -- the DJ's whole programme: what plays now and what comes next
+    END = "E", -- the DJ went off air
+    QUERY = "Q", -- "what is on?", sent after login
+    POLICY = "O", -- the guild's open decks setting
+    LISTEN = "L", -- "I am listening to this set", or "I have stopped"
+}
+
+-- Bits of the `flags` field of a STATE message.
+-- The sender's own client says it leads the room: guild leadership (or a
+-- station owner) in the guild, the group's leader in a party.
+Constants.FLAG_LEADER = 1
+
+-- Outgoing token bucket. The client allows a burst of 10 messages per prefix
+-- refilling one per second; this stays well inside that.
+Constants.SEND_BURST = 5
+Constants.SEND_REFILL = 1.25
+Constants.SEND_RETRY_MIN = 5
+Constants.SEND_RETRY_MAX = 60
+
+-- More messages than this from one sender inside the window are dropped.
+Constants.FLOOD_LIMIT = 20
+Constants.FLOOD_WINDOW = 10
+
+Constants.VERSION_MAX_LENGTH = 24
+Constants.NAME_MAX_LENGTH = 64
+Constants.MAX_TIME = 4102444800 -- 2100-01-01, an upper bound for timestamps
+Constants.MAX_TRACK_ID = 999999
+Constants.MAX_DURATION = 7200 -- two hours; longer "songs" are refused
+
+-------------------------------------------------------------------------------
+-- Station timing (seconds unless noted)
+-------------------------------------------------------------------------------
+
+-- A song the DJ starts is scheduled this far ahead, so the message reaches
+-- every listener before the song begins. The DJ can change it (setting
+-- "leadTime"); this is what it starts at, and the most it can be.
+Constants.LEAD_TIME = 3
+Constants.MAX_LEAD_TIME = 5
+-- Silence between one song and the next one in a set. The DJ can change it
+-- (setting "songGap"); this is what it starts at, and the most it can be.
+Constants.TRACK_GAP = 1
+Constants.MAX_SONG_GAP = 10
+-- An announced "next song" is not changed this close to its start, because a
+-- listener may already have started it.
+Constants.NEXT_LOCK = 4
+-- The DJ repeats the programme this often so that late arrivals catch up and
+-- listeners notice when the DJ is gone.
+Constants.HEARTBEAT = 30
+-- A DJ not heard from for this long has lost the air.
+Constants.SESSION_TIMEOUT = 75
+-- A lost DJ's programme is forgotten this long after it ran out.
+Constants.SESSION_FORGET = 120
+-- A listener says "I am listening" this often, for the list of listeners...
+Constants.LISTEN_BEAT = 60
+-- ...and is taken off the list when not heard from for this long.
+Constants.LISTEN_TIMEOUT = 150
+-- It is first said a random moment after tuning in to a set, so that a whole
+-- guild does not speak at once when a DJ goes on air.
+Constants.LISTEN_JITTER_MIN = 1
+Constants.LISTEN_JITTER_MAX = 6
+-- Asked what is on, a listener says it again, but no more often than this.
+Constants.LISTEN_REPLY_INTERVAL = 15
+-- A listener who is at most this late starts the song as if on time.
+Constants.LATE_GRACE = 2
+-- A song with less than this left is never restarted for a late joiner.
+Constants.MIN_REMAINING = 20
+-- A join piece that began at most this long ago is still taken (the listener
+-- then runs that little behind) rather than waiting for the next one.
+Constants.JOIN_SLACK = 0.15
+-- Before going on air the booth asks the guild whether somebody already is,
+-- and waits this long for an answer. It has to be longer than the slowest
+-- answer: REASSERT_INTERVAL, plus SEND_REFILL, plus the time on the wire.
+Constants.AIR_CHECK = 4
+-- The DJ answers "what is on?" at most once per this many seconds.
+Constants.REASSERT_INTERVAL = 1.5
+-- A set numbered further into the future than this cannot be real (a set's
+-- number is the realm time it began) and is refused.
+Constants.SESSION_FUTURE_LIMIT = 300
+-- Login greeting ("what is on?") delay after entering the world.
+Constants.GREETING_DELAY = 8
+-- A sender whose guild rank is not known yet is looked up for this long
+-- before being treated as an ordinary member.
+Constants.STANDING_WAIT = 8
+-- A roster that has not arrived this long after it was asked for is treated
+-- as unavailable on this client.
+Constants.ROSTER_WAIT = 20
+Constants.ROSTER_SCAN_INTERVAL = 5
+-- The game reports a change to the party in bursts; it is read this long
+-- after the last report.
+Constants.GROUP_SCAN_DELAY = 0.5
+-- Having joined a party, a copy asks it what is on this much later.
+Constants.GROUP_GREETING_DELAY = 2
+
+-- Fade-out lengths in milliseconds (the unit StopSound takes).
+Constants.FADE_STOP_MS = 1500
+Constants.FADE_SWITCH_MS = 600
+Constants.FADE_CUT_MS = 1000
+
+-- Client settings the addon changed are put back this long after they were
+-- last needed, so they do not flicker between two songs of a set.
+Constants.SETTINGS_RESTORE_DELAY = 5
+
+-- The open decks setting is repeated to newcomers after a random delay in
+-- this range, unless somebody else said it first.
+Constants.POLICY_REPLY_MIN = 1
+Constants.POLICY_REPLY_MAX = 6
+Constants.POLICY_REPLY_INTERVAL = 20
+-- A setting stamped further in the future than this is refused.
+Constants.POLICY_FUTURE_LIMIT = 300
+-- A change stamped within this many seconds of now counts as "made just
+-- now", which is when its author's rank can be checked.
+Constants.POLICY_FRESH = 300
+
+-------------------------------------------------------------------------------
+-- Settings
+-------------------------------------------------------------------------------
+
+-- Sound channels PlaySoundFile accepts, and the client settings that switch
+-- each one on and set its loudness.
+Constants.CHANNELS = {
+    { value = "Dialog", enable = "Sound_EnableDialog", volume = "Sound_DialogVolume" },
+    { value = "Master", enable = "Sound_EnableAllSound", volume = "Sound_MasterVolume" },
+    { value = "SFX", enable = "Sound_EnableSFX", volume = "Sound_SFXVolume" },
+    { value = "Ambience", enable = "Sound_EnableAmbience", volume = "Sound_AmbienceVolume" },
+    { value = "Music", enable = "Sound_EnableMusic", volume = "Sound_MusicVolume" },
+}
+
+-- What a listener who arrives mid-song does: "jump" in at the current spot
+-- (at the next join piece), "restart" the song from the top, or "wait" for
+-- the next song.
+Constants.JOIN_POLICIES = { "jump", "restart", "wait" }
+Constants.AUTOPLAY_MODES = { "order", "shuffle", "off" }
+
+Constants.MUSIC_FOLDER = "Interface\\AddOns\\GuildListeningParty\\Music\\"
+-- Every song again, cut into pieces that start every few seconds: what a
+-- late listener joins with (see Services/Library.lua).
+Constants.PARTS_FOLDER = Constants.MUSIC_FOLDER .. "parts\\"
+-- The two client settings the addon changes while it needs them changed
+-- (see Services/Player.lua).
+Constants.CVAR_GAME_MUSIC = "Sound_EnableMusic"
+Constants.CVAR_BACKGROUND_SOUND = "Sound_EnableSoundWhenGameIsInBG"
+
+Constants.MAX_ERROR_LOG = 20
+Constants.QUEUE_LIMIT = 50

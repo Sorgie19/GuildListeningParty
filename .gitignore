@@ -1,0 +1,36 @@
+# Local development tooling downloaded by scripts/setup-dev.ps1
+/.tools/
+
+# Build output
+/dist/
+
+# Audio waiting to be added, and originals already added (scripts/library.mjs inbox)
+/songs-inbox/*
+!/songs-inbox/README.md
+
+# Local, per-developer configuration (WoW install path etc.)
+/scripts/local.config.psd1
+
+# Editor and OS noise
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
+__MACOSX/
+
+# Never commit credentials
+.env
+.env.*
+*.pem
+*.key
+
+# Songs kept on this computer only. A song's audio is committed only once it is
+# allowed here, because this repository is public and committing a song
+# publishes it. Songs 001 to 006 are the generated demo songs, which are free
+# to share. Everything else in the Music folder stays local until its licence
+# is recorded (GuildListeningParty/Music/CREDITS.txt) and a line is added below.
+/GuildListeningParty/Music/*.ogg
+/GuildListeningParty/Music/parts/*.ogg
+!/GuildListeningParty/Music/00[1-6]-*.ogg
+!/GuildListeningParty/Music/parts/00[1-6]-*.ogg
