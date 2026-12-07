@@ -1,0 +1,86 @@
+name: CI
+
+# Runs the same PowerShell scripts a developer runs locally (scripts/check.ps1,
+# step by step), on Windows PowerShell, so CI and a local run cannot drift.
+# Also tests the companion app and the sign-in server.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Addon, app and server
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      # The app and server tests use "node --test" with a glob (Node 21+).
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: companion/package-lock.json
+
+      # Lua 5.1, luacheck and StyLua. The downloads are pinned and verified
+      # by checksum in scripts/setup-dev.ps1; the cache only saves time.
+      - name: Cache development tools
+        uses: actions/cache@v6
+        with:
+          path: .tools
+          key: tools-${{ runner.os }}-${{ hashFiles('scripts/setup-dev.ps1') }}
+
+      - name: Install development tools
+        run: .\scripts\setup-dev.ps1
+
+      - name: Lua syntax, luacheck, formatting
+        run: .\scripts\lint.ps1
+
+      - name: Addon tests (mocked WoW client)
+        run: .\scripts\test.ps1
+
+      - name: Song library
+        run: node scripts/library.mjs check
+
+      - name: Companion app tests
+        working-directory: companion
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw 'companion tests failed' }
+
+      - name: Sign-in server tests
+        working-directory: server
+        run: |
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw 'server tests failed' }
+
+      - name: Build release ZIP
+        run: .\scripts\build.ps1 -CheckReproducible
+
+      - name: Validate TOC and package contents
+        run: .\scripts\validate-package.ps1
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: GuildListeningParty
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error

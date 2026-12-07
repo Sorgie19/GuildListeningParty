@@ -566,40 +566,62 @@ T.describe("Playlists and waits: the window", function()
         error("no control labelled " .. label, 2)
     end
 
-    T.it("lets the DJ step through the playlists, and lists the chosen one's songs", function()
+    --- The Music page's sidebar row for `key`.
+    local function source(page, key)
+        for _, row in ipairs(page.sources.rows) do
+            if row:IsShown() and row.item and row.item.key == key then
+                return row
+            end
+        end
+        error("no sidebar row " .. key, 2)
+    end
+
+    T.it("lets the DJ pick the playlist the booth plays from", function()
         local ctx = boot()
-        local page = open(ctx)
-        local cycle = page.booth.playlist
-        T.truthy(cycle:IsShown())
-        T.equal(cycle.button.label:GetText(), "All songs")
-        T.equal(page.listHeader:GetText(), "Songs (4)")
+        local page = open(ctx, "now")
+        local playlist = page.booth.playlist
+        T.truthy(playlist:IsShown())
+        T.equal(playlist.button.label:GetText(), "All songs")
+        local names = {}
+        for _, option in ipairs(playlist.button:GetOptions()) do
+            names[#names + 1] = option.text
+        end
+        T.same(names, { "All songs", "Calm", "Fight night" })
 
-        cycle.button:Click()
+        playlist.button:Click()
+        T.truthy(ctx.ns.UI.menu:IsShown(), "a click opens the list")
+        local rows = ctx.ns.UI.menu.list.rows
+        T.equal(rows[2].label:GetText(), "Calm")
+        rows[2]:Click()
         ctx.wow:Advance(0.2)
+        T.falsy(ctx.ns.UI.menu:IsShown(), "and choosing closes it")
         T.equal(ctx.ns.Settings:Get("playlist"), 1)
-        T.equal(cycle.button.label:GetText(), "Calm")
-        T.equal(page.listHeader:GetText(), "Calm (2)")
-        T.same(ids(page.list.items), { 5, 1 })
-        T.equal(page.list.rows[1].title:GetText(), "Song Five")
-
-        cycle.button:Click()
-        ctx.wow:Advance(0.2)
-        T.equal(cycle.button.label:GetText(), "Fight night")
-        T.equal(page.listHeader:GetText(), "Fight night (3)")
-
-        cycle.button:Click()
-        ctx.wow:Advance(0.2)
-        T.equal(ctx.ns.Settings:Get("playlist"), 0, "and round to all songs again")
-        T.equal(page.listHeader:GetText(), "Songs (4)")
-        cycle.button:Click("RightButton")
-        T.equal(ctx.ns.Settings:Get("playlist"), 3, "a right click steps backwards")
+        T.equal(playlist.button.label:GetText(), "Calm")
         ctx:AssertNoErrors()
     end)
 
-    T.it("plays the song that is clicked in a playlist", function()
+    T.it("lists every playlist on the Music page, with its songs in order", function()
+        local ctx = boot()
+        local page = open(ctx, "music")
+        T.equal(page.listHeader:GetText(), "All songs (4)")
+        source(page, "playlist:1"):Click()
+        ctx.wow:Advance(0.2)
+        T.equal(page.listHeader:GetText(), "Calm (2)")
+        T.same(ids(page.list.items), { 5, 1 })
+        T.equal(page.list.rows[1].title:GetText(), "Song Five")
+        source(page, "playlist:3"):Click()
+        ctx.wow:Advance(0.2)
+        T.equal(page.listHeader:GetText(), "Fight night (3)")
+        T.falsy(source(page, "playlist:3").remove:IsShown(), "a shipped playlist cannot be deleted")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("plays the song that is clicked, and its playlist plays on when chosen in the booth", function()
         local ctx = onAir()
         ctx.ns.Settings:Set("playlist", 1)
-        local page = open(ctx)
+        local page = open(ctx, "music")
+        source(page, "playlist:1"):Click()
+        ctx.wow:Advance(0.2)
         page.list.rows[1]:Click()
         T.equal(ctx:LastSent("S").track, 5, "the playlist's first song, not the song list's")
         T.equal(ctx:LastSent("S").next, 1)
@@ -608,20 +630,19 @@ T.describe("Playlists and waits: the window", function()
 
     T.it("shows 'all songs' for a saved playlist that no longer exists", function()
         local ctx = boot({ saved = { schema = 2, settings = { playlist = 42 } } })
-        local page = open(ctx)
+        local page = open(ctx, "now")
         T.equal(page.booth.playlist.button.label:GetText(), "All songs")
-        T.equal(page.listHeader:GetText(), "Songs (4)")
         ctx:AssertNoErrors()
     end)
 
-    T.it("shows every song to somebody who cannot DJ", function()
+    T.it("shows no playlist choice to somebody who cannot DJ, but every song", function()
         local ctx = boot({
             player = { name = "Pat", realm = "Plain", rankIndex = 3 },
             saved = { schema = 2, settings = { playlist = 1 } }, -- from their time as an officer
         })
-        local page = open(ctx)
+        local page = open(ctx, "now")
         T.falsy(page.booth.playlist:IsShown())
-        T.equal(page.listHeader:GetText(), "Songs (4)")
+        T.equal(open(ctx, "music").listHeader:GetText(), "All songs (4)")
         ctx:AssertNoErrors()
     end)
 
@@ -630,21 +651,26 @@ T.describe("Playlists and waits: the window", function()
         local page = open(ctx, "settings")
         local leadControl = control(page, "A song I pick starts:")
         T.equal(leadControl.button.label:GetText(), "3 s")
-        leadControl.button:Click()
-        leadControl.button:Click()
+        leadControl:Step()
+        leadControl:Step()
         T.equal(ctx.ns.Settings:Get("leadTime"), 5)
-        leadControl.button:Click()
+        leadControl:Step()
         T.equal(ctx.ns.Settings:Get("leadTime"), 0, "after the longest comes none")
         T.equal(leadControl.button.label:GetText(), "At once")
 
         local gapControl = control(page, "Pause between songs:")
         T.equal(gapControl.button.label:GetText(), "1 s")
-        gapControl.button:Click("RightButton")
+        gapControl:Step(-1)
         T.equal(ctx.ns.Settings:Get("songGap"), 0)
         T.equal(gapControl.button.label:GetText(), "None")
-        gapControl.button:Click("RightButton")
+        gapControl:Step(-1)
         T.equal(ctx.ns.Settings:Get("songGap"), 10)
         T.equal(gapControl.button.label:GetText(), "10 s")
+        -- The menu offers every choice.
+        gapControl.button:Click()
+        T.equal(#ctx.ns.UI.menu.list.items, 11)
+        ctx.ns.UI.menu.list.rows[3]:Click()
+        T.equal(ctx.ns.Settings:Get("songGap"), 2)
         ctx:AssertNoErrors()
     end)
 

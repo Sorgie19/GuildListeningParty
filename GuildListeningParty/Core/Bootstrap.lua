@@ -179,6 +179,14 @@ local function wire()
     Events:Subscribe("STATION_CHANGED", function()
         -- Following a set, or no longer: the guild's list of listeners.
         module("Audience"):Sync()
+        -- And what the companion app should be playing, if anything.
+        module("Companion"):Sync()
+    end, Bootstrap)
+
+    Events:Subscribe("COMPANION_CHANGED", function(readyChanged)
+        if readyChanged then
+            module("Station"):OnCompanionChanged()
+        end
     end, Bootstrap)
 
     Events:Subscribe("GUILD_CHANGED", function(guildKey)
@@ -224,6 +232,7 @@ local function wire()
         module("Station"):OnSettingChanged(key, value)
         module("Booth"):OnSettingChanged(key, value)
         module("Audience"):OnSettingChanged(key, value)
+        module("Companion"):OnSettingChanged(key, value)
     end, Bootstrap)
 end
 

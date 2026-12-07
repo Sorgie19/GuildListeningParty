@@ -224,46 +224,257 @@ function UI.Checkbox(parent, text, getter, setter)
     return check
 end
 
---- A labelled button that cycles through a fixed list of options
---- ({ value = ..., text = ... }). Left click advances, right click goes back.
-function UI.Cycle(parent, text, options, getter, setter, width, buttonWidth)
+--- A gold section heading with a thin line under it, `width` wide.
+function UI.Section(parent, text, width)
+    local header = UI.Label(parent, "header", text, "gold")
+    header:SetWidth(width or 360)
+    header.line = parent:CreateTexture(nil, "ARTWORK")
+    local r, g, b = Theme.Color("borderDim")
+    header.line:SetColorTexture(r, g, b, 1)
+    header.line:SetHeight(1)
+    header.line:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -3)
+    header.line:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -3)
+    return header
+end
+
+--- A one-line text box with a dark background. `hint` is shown, dimmed,
+--- while the box is empty and has no focus.
+function UI.TextBox(parent, width, maxBytes, hint)
+    local box = CreateFrame("EditBox", nil, parent)
+    box:SetSize(width, 20)
+    box:SetAutoFocus(false)
+    box:SetFontObject(_G[Theme.fonts.small])
+    box:SetTextInsets(6, 6, 0, 0)
+    box:SetMaxBytes(maxBytes or 255)
+    box.fill = UI.Fill(box, "BACKGROUND", "window")
+    box.border = UI.Border(box, "borderDim")
+    box.hint = UI.Label(box, "small", hint or "", "locked")
+    box.hint:SetPoint("LEFT", box, "LEFT", 7, 0)
+    box.hint:SetPoint("RIGHT", box, "RIGHT", -7, 0)
+    box.hint:SetWordWrap(false)
+
+    local function showHint(self)
+        self.hint:SetShown(not self:HasFocus() and (self:GetText() or "") == "")
+    end
+    box:SetScript("OnEscapePressed", function(self)
+        self:ClearFocus()
+    end)
+    box:SetScript("OnEditFocusGained", function(self)
+        self.border.SetColor("accent")
+        showHint(self)
+    end)
+    box:SetScript("OnEditFocusLost", function(self)
+        self.border.SetColor("borderDim")
+        showHint(self)
+    end)
+    box:SetScript("OnTextChanged", function(self)
+        showHint(self)
+        if self.onChange then
+            self.onChange(self:GetText() or "")
+        end
+    end)
+    showHint(box)
+    return box
+end
+
+--- A scrollable area: returns the scroll frame, whose `content` child holds
+--- what scrolls. The caller sets the content's height.
+function UI.ScrollArea(parent)
+    local scroll = CreateFrame("ScrollFrame", nil, parent)
+    scroll:EnableMouseWheel(true)
+    scroll.content = CreateFrame("Frame", nil, scroll)
+    scroll.content:SetSize(10, 10)
+    scroll:SetScrollChild(scroll.content)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local range = self:GetVerticalScrollRange() or 0
+        local current = self:GetVerticalScroll() or 0
+        self:SetVerticalScroll(Util.Clamp(current - delta * 40, 0, math.max(0, range)))
+    end)
+    scroll:SetScript("OnSizeChanged", function(self, width)
+        if width and width > 0 then
+            self.content:SetWidth(width)
+        end
+    end)
+    return scroll
+end
+
+-------------------------------------------------------------------------------
+-- Drop-down choices
+-------------------------------------------------------------------------------
+
+local MENU_ROW = 20
+local MENU_ROWS = 12
+
+--- The one menu that is open, and the invisible layer behind it that closes
+--- it on a click anywhere else.
+local function menuFrame()
+    if UI.menu then
+        return UI.menu
+    end
+    local catcher = CreateFrame("Button", nil, UIParent)
+    catcher:SetAllPoints(UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:Hide()
+
+    local menu = CreateFrame("Frame", "GuildListeningPartyMenu", UIParent, "BackdropTemplate")
+    menu:SetBackdrop(Theme.backdrop)
+    menu:SetBackdropColor(Theme.colors.panel[1], Theme.colors.panel[2], Theme.colors.panel[3], 0.98)
+    menu:SetBackdropBorderColor(Theme.Color("border"))
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:SetFrameLevel(catcher:GetFrameLevel() + 10)
+    menu:EnableMouse(true)
+    menu:Hide()
+    menu.catcher = catcher
+    catcher:SetScript("OnClick", function()
+        menu:Hide()
+    end)
+    menu:SetScript("OnHide", function()
+        catcher:Hide()
+        menu.owner = nil
+    end)
+    table.insert(UISpecialFrames, "GuildListeningPartyMenu")
+
+    menu.list = UI.List(menu, MENU_ROW, function(list)
+        local row = CreateFrame("Button", nil, list)
+        row.fill = UI.Fill(row, "BACKGROUND", "panelHover", 0)
+        row.label = UI.Label(row, "small", "")
+        row.label:SetPoint("LEFT", row, "LEFT", 6, 0)
+        row.label:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+        row.label:SetWordWrap(false)
+        row:RegisterForClicks("LeftButtonUp")
+        row:SetScript("OnEnter", function(self)
+            local r, g, b = Theme.Color("panelHover")
+            self.fill:SetColorTexture(r, g, b, 0.9)
+        end)
+        row:SetScript("OnLeave", function(self)
+            local r, g, b = Theme.Color("panelHover")
+            self.fill:SetColorTexture(r, g, b, 0)
+        end)
+        row:SetScript("OnClick", function(self)
+            local owner = menu.owner
+            if owner and self.item then
+                UI.ClickSound(true)
+                owner:Choose(self.item.value)
+            end
+        end)
+        return row
+    end, function(row, item)
+        row.item = item
+        row.label:SetText(item.text)
+        local owner = menu.owner
+        local chosen = owner and owner.getter() == item.value
+        row.label:SetTextColor(Theme.Color(chosen and "gold" or "text"))
+    end)
+    menu.list:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4)
+    menu.list:SetPoint("BOTTOMRIGHT", menu, "BOTTOMRIGHT", -2, 4)
+    UI.menu = menu
+    return menu
+end
+
+--- A button that opens a list of choices ({ value = ..., text = ... }) and
+--- shows the one chosen. `options` is that list, or a function returning it
+--- (for choices that come and go, such as playlists).
+function UI.Dropdown(parent, width, options, getter, setter)
+    local dropdown
+    dropdown = UI.Button(parent, "", width, 20, function()
+        UI.ClickSound(true)
+        if UI.menu and UI.menu:IsShown() and UI.menu.owner == dropdown then
+            UI.menu:Hide()
+        else
+            dropdown:Open()
+        end
+    end)
+    dropdown.getter, dropdown.setter = getter, setter
+    dropdown.label:ClearAllPoints()
+    dropdown.label:SetPoint("LEFT", dropdown, "LEFT", 6, 0)
+    dropdown.label:SetPoint("RIGHT", dropdown, "RIGHT", -16, 0)
+    dropdown.label:SetJustifyH("LEFT")
+    dropdown.label:SetWordWrap(false)
+    dropdown.arrow = UI.Label(dropdown, "small", "v", "textDim")
+    dropdown.arrow:SetPoint("RIGHT", dropdown, "RIGHT", -5, 0)
+
+    function dropdown:GetOptions()
+        local list = type(options) == "function" and options() or options
+        return list or {}
+    end
+
+    function dropdown:Refresh()
+        local current = getter()
+        local list = self:GetOptions()
+        local text = list[1] and list[1].text or ""
+        for _, option in ipairs(list) do
+            if option.value == current then
+                text = option.text
+            end
+        end
+        self:SetLabel(text)
+    end
+
+    --- Picks a value, as a click in the menu does.
+    function dropdown:Choose(value)
+        if UI.menu and UI.menu.owner == self then
+            UI.menu:Hide()
+        end
+        setter(value)
+        self:Refresh()
+    end
+
+    --- Picks the choice after the current one (or before it, with -1).
+    function dropdown:Step(direction)
+        local list = self:GetOptions()
+        if #list == 0 then
+            return
+        end
+        local index = 1
+        for position, option in ipairs(list) do
+            if option.value == getter() then
+                index = position
+            end
+        end
+        index = (index - 1 + (direction or 1)) % #list + 1
+        self:Choose(list[index].value)
+    end
+
+    function dropdown:Open()
+        local menu = menuFrame()
+        local list = self:GetOptions()
+        menu.owner = self
+        menu:ClearAllPoints()
+        menu:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -2)
+        menu:SetWidth(math.max(self:GetWidth() or width, width))
+        menu:SetHeight(math.min(#list, MENU_ROWS) * MENU_ROW + 8)
+        menu.list.fallbackHeight = math.min(#list, MENU_ROWS) * MENU_ROW
+        menu.list.offset = 0
+        menu.catcher:Show()
+        menu:Show()
+        menu.list:SetItems(list)
+    end
+
+    dropdown:Refresh()
+    return dropdown
+end
+
+--- A label with a drop-down choice to its right, `width` wide in all.
+function UI.LabeledDropdown(parent, text, options, getter, setter, width, dropWidth)
     local holder = CreateFrame("Frame", nil, parent)
     holder:SetSize(width or 340, 22)
     holder.label = UI.Label(holder, "small", text)
     holder.label:SetPoint("LEFT", holder, "LEFT", 0, 0)
-
-    local function indexOf(value)
-        for index, option in ipairs(options) do
-            if option.value == value then
-                return index
-            end
-        end
-        return 1
-    end
-
-    holder.button = UI.Button(holder, "", buttonWidth or 160, 20, function(_, mouseButton)
-        local index = indexOf(getter())
-        if mouseButton == "RightButton" then
-            index = index - 1
-            if index < 1 then
-                index = #options
-            end
-        else
-            index = index % #options + 1
-        end
-        UI.ClickSound(true)
-        setter(options[index].value)
-        holder:Refresh()
-    end)
+    holder.button = UI.Dropdown(holder, dropWidth or 160, options, getter, setter)
     holder.button:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
-
     function holder:Refresh()
-        self.button:SetLabel(options[indexOf(getter())].text)
+        self.button:Refresh()
     end
     function holder:SetTip(title, body)
         self.button:SetTip(title, body)
     end
-    holder:Refresh()
+    function holder:Choose(value)
+        self.button:Choose(value)
+    end
+    function holder:Step(direction)
+        self.button:Step(direction)
+    end
     return holder
 end
 

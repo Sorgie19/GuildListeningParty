@@ -5,10 +5,15 @@
 --   settings      the player's choices (see SCHEMA below)
 --   windows       saved window positions
 --   guilds        per guild: the open decks setting as this copy last heard it
+--   crate         SoundCloud tracks the player saved to play from: a list of
+--                 { id, title, artist, duration }
+--   scPlaylists   playlists saved from SoundCloud: a list of
+--                 { id, name, tracks = { SoundCloud track numbers } }
 --   restoreMusic  true while the addon has switched the game's own music off
 --   restoreBackground  true while the addon has switched "Sound in
 --                 Background" on
 --   welcomeShown  the first-login hint was printed
+--   onboarded     the first-run guide was shown
 --
 -- Everything read from disk is validated: a value of the wrong type or
 -- outside its allowed set is replaced by the default.
@@ -71,6 +76,11 @@ local SCHEMA = {
     leadTime = { default = Constants.LEAD_TIME, valid = wholeNumber(0, Constants.MAX_LEAD_TIME) },
     -- DJ: seconds of silence between two songs of a set.
     songGap = { default = Constants.TRACK_GAP, valid = wholeNumber(0, Constants.MAX_SONG_GAP) },
+    -- How loud the companion app plays SoundCloud tracks: 0 to 100.
+    volume = { default = Constants.DEFAULT_VOLUME, valid = wholeNumber(0, 100) },
+    muted = { default = false, valid = isBoolean },
+    -- Show the small player bar while somebody is on air.
+    miniPlayer = { default = true, valid = isBoolean },
     minimapHide = { default = false, valid = isBoolean },
     minimapAngle = {
         default = 215,
@@ -99,6 +109,76 @@ local function repairPolicy(policy)
         return freshPolicy(), true
     end
     return policy, false
+end
+
+--- The saved SoundCloud tracks with everything unusable left out: a list of
+--- { id (SoundCloud's number), title, artist, duration (whole seconds) }.
+--- The second value counts what was dropped or mended.
+local function repairCrate(crate)
+    local list, repairs, seen = {}, 0, {}
+    if type(crate) ~= "table" then
+        return list, crate ~= nil and 1 or 0
+    end
+    for _, track in ipairs(crate) do
+        local usable = type(track) == "table"
+            and Util.IsCount(track.id)
+            and track.id >= 1
+            and track.id <= Constants.MAX_REMOTE_ID
+            and not seen[track.id]
+            and Util.IsCount(track.duration)
+            and track.duration >= 1
+            and track.duration <= Constants.MAX_DURATION
+            and type(track.title) == "string"
+            and #list < Constants.CRATE_LIMIT
+        if usable then
+            seen[track.id] = true
+            local title = Util.SanitizeText(track.title, Constants.TITLE_MAX_LENGTH)
+            local artist = Util.SanitizeText(track.artist, Constants.ARTIST_MAX_LENGTH)
+            if title ~= track.title or artist ~= track.artist then
+                repairs = repairs + 1
+            end
+            list[#list + 1] = { id = track.id, title = title, artist = artist, duration = track.duration }
+        else
+            repairs = repairs + 1
+        end
+    end
+    return list, repairs
+end
+
+--- The saved playlists with everything unusable left out.
+local function repairPlaylists(lists)
+    local out, repairs, seenIds = {}, 0, {}
+    if type(lists) ~= "table" then
+        return out, lists ~= nil and 1 or 0
+    end
+    for _, saved in ipairs(lists) do
+        local usable = type(saved) == "table"
+            and Util.IsCount(saved.id)
+            and saved.id > Constants.SAVED_PLAYLIST_BASE
+            and saved.id <= Constants.SAVED_PLAYLIST_BASE + 100000
+            and not seenIds[saved.id]
+            and type(saved.name) == "string"
+            and type(saved.tracks) == "table"
+            and #out < Constants.SAVED_PLAYLIST_LIMIT
+        if usable then
+            seenIds[saved.id] = true
+            local tracks = {}
+            for _, scId in ipairs(saved.tracks) do
+                if Util.IsCount(scId) and scId >= 1 and scId <= Constants.MAX_REMOTE_ID then
+                    if #tracks < Constants.SAVED_PLAYLIST_TRACKS then
+                        tracks[#tracks + 1] = scId
+                    end
+                else
+                    repairs = repairs + 1
+                end
+            end
+            local name = Util.SanitizeText(saved.name, Constants.PLAYLIST_NAME_LENGTH)
+            out[#out + 1] = { id = saved.id, name = name ~= "" and name or "?", tracks = tracks }
+        else
+            repairs = repairs + 1
+        end
+    end
+    return out, repairs
 end
 
 --- Validates saved data (or creates it). Returns the table to store back in
@@ -151,9 +231,16 @@ function Database:Load(saved)
     if type(db.schema) == "number" and db.schema < 2 and db.settings.joinPolicy == "restart" then
         db.settings.joinPolicy = "jump"
     end
+    local crate, crateRepairs = repairCrate(db.crate)
+    db.crate = crate
+    report.repairs = report.repairs + crateRepairs
+    local playlists, playlistRepairs = repairPlaylists(db.scPlaylists)
+    db.scPlaylists = playlists
+    report.repairs = report.repairs + playlistRepairs
     db.restoreMusic = db.restoreMusic == true
     db.restoreBackground = db.restoreBackground == true
     db.welcomeShown = db.welcomeShown == true
+    db.onboarded = db.onboarded == true
     db.schema = Database.SCHEMA_VERSION
     self.db = db
     return db, report

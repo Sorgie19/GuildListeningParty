@@ -244,6 +244,52 @@ function Util.SanitizeText(text, maxLength)
     return text
 end
 
+local BASE64 = {}
+do
+    local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    for index = 1, #alphabet do
+        BASE64[alphabet:byte(index)] = index - 1
+    end
+end
+local PAD = 61 -- "="
+
+--- The bytes a standard, padded base64 text stands for, or nil when the
+--- text is not base64. Plain arithmetic: the result is data, never code.
+function Util.DecodeBase64(text)
+    if type(text) ~= "string" or #text % 4 ~= 0 then
+        return nil
+    end
+    local out = {}
+    local length = #text
+    for position = 1, length, 4 do
+        local a, b, c, d = text:byte(position, position + 3)
+        local first, second, third, fourth = BASE64[a], BASE64[b], BASE64[c], BASE64[d]
+        local lastGroup = position + 3 == length
+        if not first or not second then
+            return nil
+        end
+        if c == PAD then
+            if not lastGroup or d ~= PAD then
+                return nil
+            end
+            out[#out + 1] = string.char(first * 4 + floor(second / 16))
+        elseif d == PAD then
+            if not lastGroup or not third then
+                return nil
+            end
+            local value = first * 4096 + second * 64 + third
+            out[#out + 1] = string.char(floor(value / 1024), floor(value / 4) % 256)
+        else
+            if not third or not fourth then
+                return nil
+            end
+            local value = ((first * 64 + second) * 64 + third) * 64 + fourth
+            out[#out + 1] = string.char(floor(value / 65536), floor(value / 256) % 256, value % 256)
+        end
+    end
+    return table.concat(out)
+end
+
 --- True when `text` holds only digits (and at least one, at most `maxDigits`).
 function Util.IsDigits(text, maxDigits)
     return type(text) == "string" and #text >= 1 and #text <= (maxDigits or 10) and text:find("^%d+$") ~= nil

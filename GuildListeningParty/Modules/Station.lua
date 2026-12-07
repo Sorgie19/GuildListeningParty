@@ -448,6 +448,20 @@ function Station:OnEnd(senderKey, message, room)
     end
 end
 
+--- A TRACK message arrived: what a SoundCloud track of the set is called.
+--- Only the DJ being followed is believed, and only about their own set.
+function Station:OnTrackInfo(senderKey, message, room)
+    local current = self.session
+    if not current or current.mine or current.djKey ~= senderKey then
+        return
+    end
+    if current.id ~= message.session or current.room ~= (room or "guild") then
+        return
+    end
+    module("Library"):NoteHeard(message.track, message.title, message.artist)
+    Events:Publish("STATION_CHANGED")
+end
+
 --- Stops following the current programme. `reason` is "ended" (the DJ said
 --- so), "revoked" (they may no longer DJ), "lost" (they went silent) or
 --- "left" (the local player left the party the set was played for).
@@ -529,6 +543,15 @@ end
 --- the client refused, and nil when this copy has no piece that starts there.
 local function playSlot(self, slot)
     local Library, Player = module("Library"), module("Player")
+    if Library.IsRemoteId(slot.track) then
+        -- A SoundCloud track: the companion app plays it at the right spot
+        -- whenever it is told, so there is nothing to wait for or to cut.
+        -- Whether the app is there is looked up when it is shown (GetView).
+        local songStart = Compat.Uptime() - (module("Clock"):Now() - slot.startAt)
+        Player:PlayRemote(slot.track, slot.key, songStart, slot.duration)
+        self.notes[slot.key] = nil
+        return true
+    end
     local track = Library:Get(slot.track)
     if not track then
         self.notes[slot.key] = "missing"
@@ -559,6 +582,11 @@ local function join(self, slot, now, generation)
         return
     end
     local Library = module("Library")
+    if Library.IsRemoteId(slot.track) then
+        -- However late: a stream can be joined at the very spot it is at.
+        playSlot(self, slot)
+        return
+    end
     local track = Library:Get(slot.track)
     if not track then
         self.notes[slot.key] = "missing"
@@ -681,6 +709,31 @@ function Station:JoinAt(slot, part)
         end
     end
     self:Refresh()
+end
+
+--- The SoundCloud tracks of the programme that the companion app should be
+--- playing for this player: the one whose turn it is and the one still to
+--- come (each a slot, or nil). Nothing when tuned out or off air.
+function Station:GetRemoteProgramme()
+    local session = self.session
+    if not session or not ns.Settings:Get("tunedIn") then
+        return nil, nil
+    end
+    local Library = module("Library")
+    local active, upcoming = locate(session.slots, module("Clock"):Now())
+    if active and not Library.IsRemoteId(active.track) then
+        active = nil
+    end
+    if upcoming and not Library.IsRemoteId(upcoming.track) then
+        upcoming = nil
+    end
+    return active, upcoming
+end
+
+--- The companion app came or went: what is sounding has changed.
+function Station:OnCompanionChanged()
+    module("Player"):RefreshRemote()
+    Events:Publish("STATION_CHANGED")
 end
 
 --- Every few seconds: notice a song the client has cut off, and a DJ who has
@@ -879,9 +932,17 @@ function Station:GetView()
     end
 
     local shown = heard or active or upcoming
+    if upcoming and upcoming ~= shown then
+        -- What follows the song that is on, for the window's "Up next".
+        view.nextTrack = Library:Describe(upcoming.track)
+        view.nextIn = view.nextIn or (upcoming.beginAt - now)
+    end
     if shown then
         view.trackId = shown.track
-        view.track = Library:Get(shown.track)
+        -- A SoundCloud track this copy has not saved still has a name to
+        -- show, when the DJ said it.
+        view.track = Library:Describe(shown.track)
+        view.remote = Library.IsRemoteId(shown.track)
         view.duration = view.track and view.track.duration or shown.duration
         view.note = self.notes[shown.key]
     end
@@ -892,7 +953,20 @@ function Station:GetView()
             view.elapsed = now - active.startAt
         end
     elseif heard then
-        view.status = playing.willPlay and "playing" or "refused"
+        local sounding = playing.willPlay
+        if playing.remote then
+            -- The companion app plays it: no app, no sound; and the app may
+            -- have found that SoundCloud will not let this track play here.
+            local Companion = module("Companion")
+            sounding = Companion:IsReady()
+            if not sounding then
+                view.note = "nocompanion"
+            elseif Companion:HasFailed(playing.trackId) then
+                sounding = false
+                view.note = "unavailable"
+            end
+        end
+        view.status = sounding and "playing" or "refused"
         view.elapsed = Compat.Uptime() - playing.startedAt
         view.behind = (now - heard.startAt) - view.elapsed > Constants.LATE_GRACE
     elseif active then

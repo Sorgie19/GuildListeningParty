@@ -17,7 +17,7 @@ Install with `scripts\install-dev.ps1`, then **restart the game completely**.
 | 3 | `/glp` | The station window opens, the songs listed | - |
 | 4 | Click **Go on air**, wait until the button says "Go off air" (about four seconds), click a song | "You are on air", then the song starts about three seconds after the click; the bar and clock run | No button: you are in no guild and in no party. With the testing switch off (`EVERYONE_MAY_DJ` in `Data\Owners.lua`; it is on in this copy), a member who is not guild master, an officer or a listed owner has no button either, unless they are in a party: that is the rule working |
 | 5 | Let the song end | The next song starts by itself about a second later | - |
-| 5a | In the booth, click **Playlist** until it names a playlist | The list below shows only that playlist's songs, in its order; when a song ends the next one comes from it | No playlists to step to: make one with `node scripts/library.mjs playlist new "Name" 1 2 3`, install, restart |
+| 5a | In the booth, pick a playlist under **Playing from** | On the Music tab, the playlist (left column) lists its songs in order; when a song ends the next one comes from it | No playlists: make one with `node scripts/library.mjs playlist new "Name" 1 2 3`, install, restart |
 | 5b | Settings, "When you DJ": set "A song I pick starts" to **At once** and "Pause between songs" to **None**. Click a short song and let it end | The song starts within about a second of the click; the next one follows with no silence to speak of | - |
 | 5d | Play the longest song. While it plays, **click the progress bar** about halfway along | Chat says "Jumping to ... for everyone"; the hint under the bar says "Starts at ... in 3 s"; the old spot keeps sounding until then, and then the song is at the new spot and the clock shows it | Nothing happens on a click: `/glp status copy` and look at the song's "join pieces" line |
 | 5e | **Listen for a minute after the jump, paying attention every ten seconds** | The song runs on smoothly. From a jump onward it plays as ten-second pieces: report a click, a gap, a stutter or an echo at the handovers, and how often | - |
@@ -81,6 +81,41 @@ are best done with a character that is in no guild, or has no rank to DJ.
 | P9 | A character that may DJ for the guild **and** is in a party opens `/glp` | The booth has a row **Play for: My guild**. Clicking it gives **My party**; it is greyed out while on air | - |
 | P10 | The guild has a DJ on air; in a party with a member of that guild, somebody starts a set for the party | The party member hears the party's song, and next to the Tune out button: "Your guild is on air too: <name>". `/glp prefer guild` brings the guild's song back within about fifteen seconds | - |
 | P11 | In a raid group, repeat P2 and P3 | Everybody in the raid with the addon hears it, in every subgroup | Only the DJ's subgroup hears it: the game did not report a raid. Report the status |
+
+## 1b. The window (five minutes)
+
+| # | Do | Expect |
+| --- | --- | --- |
+| W1 | `/glp`, then each of the four tabs | Nothing overlaps or is cut off; text fits its boxes |
+| W2 | Click a drop-down in the booth or Settings, then click elsewhere | The list opens under it and closes again; a choice in it takes effect |
+| W3 | Go on air, queue three songs on Music, reorder them with ^ and v on Now Playing | The order changes and "Up next" follows it |
+| W4 | Type in Music's filter box | The list narrows as you type |
+| W5 | While on air, close the window | The mini player shows the song; drag it, `/reload`, it is where you left it; its x hides it until the next set |
+| W6 | Settings, **Show advanced settings** | The built-in songs' choices appear; scroll with the wheel |
+| W7 | First login with this version (or `/glp setup`) | The guide opens after a few seconds; Next, Back and Skip work; step 2 shows the app's state; it does not open again at the next login |
+| W8 | `/glp app` (or **Get the app** in the guide, Music or Settings) | A box with the website's address, already selected: Ctrl+C, paste into a browser, the setup page opens. Typing in the box does not change the address |
+
+## 2b. SoundCloud with the companion app (fifteen minutes)
+
+Install the addon, run the companion app once (it installs the helper
+addons and says so in its window), then **restart the game completely**.
+
+| # | Do | Expect | If not |
+| --- | --- | --- | --- |
+| S1 | Log in; `/glp`, **Settings** tab, SoundCloud | Within about five seconds: "Companion app 0.1.0 connected." The app's window says "Connected to <character>" | "needs the companion app": the helper addons are not installed or the game was not restarted. "Waiting": the app is not running. `/glp status copy`, "[Companion app]" |
+| S2 | Watch the frame rate for a minute while idle, then while a list loads | No hitch you can feel | Report it with `/glp status copy` ("saves=") |
+| S3 | Paste a track link, **Save** | "Saved: <title>", and it appears in the station's list marked SC | `/glp status copy` |
+| S4 | Go on air, click the saved track | You hear it (from your speakers, not the game), and the bar runs | The app's window, "Show player": is SoundCloud's player playing? |
+| S5 | Click the bar at two thirds | The song jumps there within a second or two | - |
+| S6 | Volume **-**, **+**, **Mute** | Only the SoundCloud track changes; the game's sounds do not | - |
+| S7 | Alt-tab away for a minute, and walk through a loading screen | The music never stops | - |
+| S8 | A second player with the addon and the app tunes in mid-song | They hear the same second as you, at once; compare on voice | Note how far apart |
+| S9 | A third player with the addon but no app | They see the title, a **Get the app** button on Now Playing, and once a chat line pointing to `/glp app` | - |
+| S10 | Enter a dungeon while a song plays, and stay through a boss | The music plays on | Report whether the app's window still says "Connected" |
+| S11 | As a listener, `/reload` mid-song | The music keeps playing through the reload. (A DJ who reloads goes off air, as with the game's own songs.) | - |
+| S12 | (With sign-in set up) **Sign in**, finish in the browser, then **Likes** | Your likes are listed; a click plays or saves one | - |
+| S13 | Paste a playlist link, **Play** | Its first track plays, the rest are queued; tracks that only preview are left out and you are told how many | - |
+| S14 | Quit the app mid-song | The music stops; within about a minute and a half the addon says the app is missing | - |
 
 ## 3. Before giving it to the guild
 

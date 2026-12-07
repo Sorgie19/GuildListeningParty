@@ -36,6 +36,56 @@ local function validTrack(track)
         and track.duration <= Constants.MAX_DURATION
 end
 
+-------------------------------------------------------------------------------
+-- SoundCloud tracks
+--
+-- A SoundCloud track is not shipped: the companion app streams it (see
+-- docs/BRIDGE.md). Its song number is Constants.REMOTE_BASE plus SoundCloud's
+-- own number for it, so it can never be taken for a shipped song. The ones a
+-- player has saved (their "crate") are kept in the saved data and listed
+-- after the shipped songs; what other DJs said about theirs is remembered
+-- for the session only.
+-------------------------------------------------------------------------------
+
+--- True for the song number of a SoundCloud track.
+function Library.IsRemoteId(id)
+    return Util.IsCount(id) and id > Constants.REMOTE_BASE and id <= Constants.REMOTE_BASE + Constants.MAX_REMOTE_ID
+end
+
+--- The song number of the SoundCloud track that SoundCloud numbers `scId`.
+function Library.RemoteId(scId)
+    return Constants.REMOTE_BASE + scId
+end
+
+--- SoundCloud's own number of a SoundCloud track's song number.
+function Library.SoundCloudId(id)
+    return id - Constants.REMOTE_BASE
+end
+
+local function remoteEntry(saved, index)
+    return {
+        id = Library.RemoteId(saved.id),
+        remote = true,
+        scId = saved.id,
+        title = saved.title ~= "" and saved.title or ns.L.TRACK_UNNAMED,
+        artist = saved.artist,
+        duration = saved.duration,
+        seconds = saved.duration,
+        parts = 0,
+        index = index,
+    }
+end
+
+local function crate()
+    local db = ns.Database:Get()
+    return db and db.crate
+end
+
+local function savedPlaylists()
+    local db = ns.Database:Get()
+    return db and db.scPlaylists
+end
+
 function Library:Initialize()
     self.list = {}
     self.byId = {}
@@ -44,6 +94,103 @@ function Library:Initialize()
     self.partLength = 0 -- seconds between two join points; 0 = no pieces
     self.playlists = {} -- { id, name, tracks = { entries }, position = { [song id] = place } }
     self.playlistById = {}
+    self.shipped = 0 -- how many of the songs in the list ship with the addon
+    self.heard = {} -- song number -> { title, artist }: said by a DJ
+    self.heardOrder = {}
+    self.shippedPlaylists = {} -- as the song list gives them
+    self:LoadShipped()
+    self.shipped = #self.list
+    for _, saved in ipairs(crate() or {}) do
+        local entry = remoteEntry(saved, #self.list + 1)
+        self.list[entry.index] = entry
+        self.byId[entry.id] = entry
+    end
+    self:RebuildPlaylists()
+end
+
+--- Lists the playlists again: those shipped in the song list, then those
+--- the player saved from SoundCloud.
+function Library:RebuildPlaylists()
+    self.playlists = {}
+    self.playlistById = {}
+    for _, playlist in ipairs(self.shippedPlaylists) do
+        self:AddPlaylist(playlist)
+    end
+    for _, saved in ipairs(savedPlaylists() or {}) do
+        local tracks = {}
+        for index, scId in ipairs(saved.tracks) do
+            tracks[index] = Library.RemoteId(scId)
+        end
+        self:AddPlaylist({ id = saved.id, name = saved.name, tracks = tracks })
+    end
+end
+
+--- True for the number of a playlist the player saved from SoundCloud.
+function Library.IsSavedPlaylistId(id)
+    return Util.IsCount(id) and id > Constants.SAVED_PLAYLIST_BASE and id <= Constants.SAVED_PLAYLIST_BASE + 100000
+end
+
+--- Saves SoundCloud tracks, already in the song list, as a playlist called
+--- `name`. A saved playlist of the same name is replaced (pasting the same
+--- link again brings it up to date). Returns the playlist, or nil and why
+--- not: "empty" or "full".
+function Library:SavePlaylist(name, entries)
+    local list = savedPlaylists()
+    name = Util.SanitizeText(name, Constants.PLAYLIST_NAME_LENGTH)
+    if name == "" then
+        name = ns.L.TRACK_UNNAMED
+    end
+    local tracks, seen = {}, {}
+    for _, entry in ipairs(entries) do
+        if entry.remote and not seen[entry.scId] and #tracks < Constants.SAVED_PLAYLIST_TRACKS then
+            seen[entry.scId] = true
+            tracks[#tracks + 1] = entry.scId
+        end
+    end
+    if not list or #tracks == 0 then
+        return nil, "empty"
+    end
+    local record
+    local highest = Constants.SAVED_PLAYLIST_BASE
+    for _, saved in ipairs(list) do
+        highest = math.max(highest, saved.id)
+        if saved.name:lower() == name:lower() then
+            record = saved
+        end
+    end
+    if record then
+        record.name, record.tracks = name, tracks
+    else
+        if #list >= Constants.SAVED_PLAYLIST_LIMIT then
+            return nil, "full"
+        end
+        record = { id = highest + 1, name = name, tracks = tracks }
+        list[#list + 1] = record
+    end
+    self:RebuildPlaylists()
+    ns.Events:Publish("LIBRARY_CHANGED")
+    return self.playlistById[record.id]
+end
+
+--- Deletes a playlist the player saved. Its tracks stay in the song list.
+--- Returns whether there was one.
+function Library:RemovePlaylist(id)
+    local list = savedPlaylists()
+    if not list or not Library.IsSavedPlaylistId(id) then
+        return false
+    end
+    for index, saved in ipairs(list) do
+        if saved.id == id then
+            table.remove(list, index)
+            self:RebuildPlaylists()
+            ns.Events:Publish("LIBRARY_CHANGED")
+            return true
+        end
+    end
+    return false
+end
+
+function Library:LoadShipped()
     local data = ns.LibraryData
     if type(data) ~= "table" or type(data.tracks) ~= "table" then
         return
@@ -78,7 +225,7 @@ function Library:Initialize()
     end
     if type(data.playlists) == "table" then
         for _, playlist in ipairs(data.playlists) do
-            self:AddPlaylist(playlist)
+            self.shippedPlaylists[#self.shippedPlaylists + 1] = playlist
         end
     end
 end
@@ -144,6 +291,124 @@ function Library:Count()
     return #self.list
 end
 
+--- How many of the songs ship with the addon (the rest are SoundCloud
+--- tracks the player saved).
+function Library:ShippedCount()
+    return self.shipped
+end
+
+--- Saves a SoundCloud track to play from, or brings what is known about a
+--- saved one up to date. `duration` is in whole seconds. Returns its entry,
+--- or nil and why not: "invalid" or "full".
+function Library:AddRemote(scId, title, artist, duration)
+    local list = crate()
+    local valid = list
+        and Util.IsCount(scId)
+        and scId >= 1
+        and scId <= Constants.MAX_REMOTE_ID
+        and Util.IsCount(duration)
+        and duration >= 1
+        and duration <= Constants.MAX_DURATION
+    if not valid then
+        return nil, "invalid"
+    end
+    title = Util.SanitizeText(title, Constants.TITLE_MAX_LENGTH)
+    artist = Util.SanitizeText(artist, Constants.ARTIST_MAX_LENGTH)
+    local id = Library.RemoteId(scId)
+    local known = self.byId[id]
+    if known then
+        for _, saved in ipairs(list) do
+            if saved.id == scId then
+                saved.title, saved.artist, saved.duration = title, artist, duration
+            end
+        end
+        known.title = title ~= "" and title or ns.L.TRACK_UNNAMED
+        known.artist, known.duration, known.seconds = artist, duration, duration
+        ns.Events:Publish("LIBRARY_CHANGED")
+        return known
+    end
+    if #list >= Constants.CRATE_LIMIT then
+        return nil, "full"
+    end
+    local saved = { id = scId, title = title, artist = artist, duration = duration }
+    list[#list + 1] = saved
+    local entry = remoteEntry(saved, #self.list + 1)
+    self.list[entry.index] = entry
+    self.byId[entry.id] = entry
+    ns.Events:Publish("LIBRARY_CHANGED")
+    return entry
+end
+
+--- Takes a saved SoundCloud track out again. Returns whether it was there.
+function Library:RemoveRemote(id)
+    local entry = self.byId[id]
+    local list = crate()
+    if not entry or not entry.remote or not list then
+        return false
+    end
+    for index, saved in ipairs(list) do
+        if saved.id == entry.scId then
+            table.remove(list, index)
+            break
+        end
+    end
+    table.remove(self.list, entry.index)
+    self.byId[id] = nil
+    for index, track in ipairs(self.list) do
+        track.index = index
+    end
+    -- Out of every saved playlist too; one left empty is no longer listed.
+    for _, saved in ipairs(savedPlaylists() or {}) do
+        for index = #saved.tracks, 1, -1 do
+            if saved.tracks[index] == entry.scId then
+                table.remove(saved.tracks, index)
+            end
+        end
+    end
+    self:RebuildPlaylists()
+    ns.Events:Publish("LIBRARY_CHANGED")
+    return true
+end
+
+--- Remembers what a DJ said a SoundCloud track is called, for this session.
+function Library:NoteHeard(id, title, artist)
+    if not Library.IsRemoteId(id) then
+        return
+    end
+    title = Util.SanitizeText(title, Constants.TITLE_MAX_LENGTH)
+    if title == "" then
+        return
+    end
+    if not self.heard[id] then
+        self.heardOrder[#self.heardOrder + 1] = id
+        if #self.heardOrder > Constants.HEARD_LIMIT then
+            self.heard[table.remove(self.heardOrder, 1)] = nil
+        end
+    end
+    self.heard[id] = { title = title, artist = Util.SanitizeText(artist, Constants.ARTIST_MAX_LENGTH) }
+end
+
+--- What to show for a song number: the song itself when this copy can play
+--- it from its list, otherwise what is known about a SoundCloud track (a
+--- table with `remote`, `title` and `artist` only), or nil.
+function Library:Describe(id)
+    local entry = self.byId[id]
+    if entry then
+        return entry
+    end
+    if not Library.IsRemoteId(id) then
+        return nil
+    end
+    local heard = self.heard[id]
+    return {
+        id = id,
+        remote = true,
+        scId = Library.SoundCloudId(id),
+        title = heard and heard.title or ns.L.TRACK_UNNAMED,
+        artist = heard and heard.artist or "",
+    }
+end
+
 function Library:GetRevision()
     return self.revision
 end
@@ -201,6 +466,10 @@ end
 --- can be begun for everyone: its start (0) or a join point. Nil when the
 --- song has no join points.
 function Library:SeekPoint(track, position)
+    if track.remote then
+        -- The companion app can begin a stream at any second.
+        return math.max(0, math.min(track.seconds - 1, math.floor(position + 0.5)))
+    end
     if track.parts < 1 or self.partLength % 1 ~= 0 then
         return nil
     end

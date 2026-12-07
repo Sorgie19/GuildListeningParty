@@ -439,7 +439,33 @@ function impl:IsMouseEnabled()
 end
 
 function impl:HasFocus()
-    return false
+    return self.__focus == true
+end
+
+-- Keyboard focus of a text box, as the client tracks it: one box at a time.
+function impl:SetFocus()
+    local factory = self.__factory
+    local previous = factory.focused
+    if previous == self then
+        return
+    end
+    if previous then
+        previous:ClearFocus()
+    end
+    factory.focused = self
+    self.__focus = true
+    runScript(self, "OnEditFocusGained")
+end
+
+function impl:ClearFocus()
+    if not self.__focus then
+        return
+    end
+    self.__focus = false
+    if self.__factory.focused == self then
+        self.__factory.focused = nil
+    end
+    runScript(self, "OnEditFocusLost")
 end
 
 -- Animations ------------------------------------------------------------------

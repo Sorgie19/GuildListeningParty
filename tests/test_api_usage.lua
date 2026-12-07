@@ -129,6 +129,7 @@ T.describe("API usage: functions", function()
             GuildListeningParty = true,
             GuildListeningPartyDB = true,
             GuildListeningParty_OnAddonCompartmentClick = true,
+            GuildListeningParty_Inbox = true,
             SLASH_GUILDLISTENINGPARTY1 = true,
             SLASH_GUILDLISTENINGPARTY2 = true,
         }
@@ -461,13 +462,23 @@ T.describe("API usage: things the addon must never do", function()
         end
     end)
 
-    T.it("contains no network or telemetry endpoints", function()
+    T.it("contains no network or telemetry endpoints, and one address to show", function()
+        -- The website's address is shown for the player to copy (the addon
+        -- cannot open it); it is the only one, in one line of one file.
+        local shown = 0
         for relative, code in pairs(sources) do
             local lower = code:lower()
             T.falsy(lower:find("http://", 1, true), relative)
-            T.falsy(lower:find("https://", 1, true), relative)
             T.falsy(lower:find("telemetry", 1, true), relative)
+            for line in (code .. "\n"):gmatch("(.-)\n") do
+                if line:lower():find("https://", 1, true) then
+                    shown = shown + 1
+                    T.equal(relative, "Core/Constants.lua")
+                    T.truthy(line:find('^Constants%.WEBSITE = "https://[%w%.%-]+"$'), line)
+                end
+            end
         end
+        T.equal(shown, 1)
     end)
 
     T.it("creates only the globals it declares", function()
@@ -478,12 +489,18 @@ T.describe("API usage: things the addon must never do", function()
             GuildListeningParty = true,
             GuildListeningPartyDB = true,
             GuildListeningParty_OnAddonCompartmentClick = true,
+            -- What the companion app's delivery file calls (docs/BRIDGE.md).
+            GuildListeningParty_Inbox = true,
             SLASH_GUILDLISTENINGPARTY1 = true,
             SLASH_GUILDLISTENINGPARTY2 = true,
             -- Named frames register themselves, as the client does.
             GuildListeningPartyWindow = true,
             GuildListeningPartyStatusWindow = true,
             GuildListeningPartyMinimapButton = true,
+            GuildListeningPartyMiniPlayer = true,
+            GuildListeningPartyMenu = true,
+            GuildListeningPartyWelcome = true,
+            GuildListeningPartyLink = true,
         }
         local baseline = H.Mock.new({}).env
         for name in pairs(ctx.env) do
@@ -521,7 +538,7 @@ T.describe("Text", function()
         for _, entry in ipairs(ctx.ns.Constants.CHANNELS) do
             T.truthy(defined("CHANNEL_" .. entry.value:upper()), entry.value)
         end
-        T.truthy(defined("TAB_STATION") and defined("TAB_SETTINGS"))
+        T.truthy(defined("TAB_NOW") and defined("TAB_MUSIC") and defined("TAB_SETTINGS"))
         local commands = sources["Core/SlashCommands.lua"]
         local helps = 0
         for key in commands:gmatch('define%("[%a]*", "(HELP_[A-Z_]+)"') do
@@ -532,7 +549,7 @@ T.describe("Text", function()
     end)
 
     T.it("has no unused strings", function()
-        local dynamic = { TAB_STATION = true, TAB_SETTINGS = true }
+        local dynamic = { TAB_NOW = true, TAB_MUSIC = true, TAB_SETTINGS = true }
         for _, entry in ipairs(ctx.ns.Constants.CHANNELS) do
             dynamic["CHANNEL_" .. entry.value:upper()] = true
         end

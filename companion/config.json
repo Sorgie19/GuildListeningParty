@@ -1,0 +1,5 @@
+{
+  "soundcloudClientId": "",
+  "brokerUrl": "",
+  "redirectUri": "glparty://soundcloud/callback"
+}

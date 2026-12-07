@@ -24,6 +24,8 @@ files["GuildListeningParty/**/*.lua"] = {
         "GuildListeningParty",
         "GuildListeningPartyDB",
         "GuildListeningParty_OnAddonCompartmentClick",
+        -- Called by the companion app's delivery file (docs/BRIDGE.md).
+        "GuildListeningParty_Inbox",
         "SLASH_GUILDLISTENINGPARTY1",
         "SLASH_GUILDLISTENINGPARTY2",
         -- Tables owned by the client that addons are expected to add to.

@@ -1,0 +1,12 @@
+{
+  "name": "guild-listening-party-signin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Adds the SoundCloud client secret to the companion app's sign-in requests",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  }
+}

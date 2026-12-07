@@ -57,6 +57,10 @@ return {
         GameTooltip = "shared tooltip; Blizzard_AchievementUI/Cata/Blizzard_AchievementUI.lua:2350",
         StaticPopupDialogs = "table extended by e.g. Blizzard_AccountSaveUI/Blizzard_AccountSaveUI.lua:3",
         UISpecialFrames = "table defined in Blizzard_UIParentPanelManager/Shared/UIParentPanelManager.lua:21",
+        AddonList = "frame of the game's own addon list window. Not checked in Blizzard's source; read as "
+            .. "AddonList:IsShown() by Forever-specific addon code in live use on this client (Wisp AI, "
+            .. "WispAI/Transport/Transport.lua, seen running against the user's game on 2026-12-07). "
+            .. "Compat.IsAddOnListOpen tolerates its absence",
     },
 
     templates = {

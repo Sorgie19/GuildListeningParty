@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+    />
+    <title>Guild Listening Party</title>
+    <link rel="stylesheet" href="status.css" />
+  </head>
+  <body>
+    <h1>Guild Listening Party</h1>
+    <p class="lead">Plays SoundCloud for the addon. Keep it running; closing this window leaves it in the tray.</p>
+
+    <section>
+      <h2>World of Warcraft</h2>
+      <p id="game">Looking for the game...</p>
+      <p id="helpers" class="dim"></p>
+      <div class="row">
+        <button id="choose">Choose game folder</button>
+        <button id="install">Install helper addons</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>In the game</h2>
+      <p id="link">Not connected yet. Log in to a character with the addon.</p>
+      <p id="playing" class="dim"></p>
+    </section>
+
+    <section>
+      <h2>SoundCloud</h2>
+      <p id="account">Not signed in.</p>
+      <div class="row">
+        <button id="sign">Sign in</button>
+        <button id="player">Show player</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Volume</h2>
+      <div class="row">
+        <input id="volume" type="range" min="0" max="100" step="5" />
+        <span id="volumeText">100</span>
+      </div>
+      <p class="dim">On top of each player's own volume in the addon.</p>
+    </section>
+
+    <script src="status.js"></script>
+  </body>
+</html>

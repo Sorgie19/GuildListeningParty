@@ -11,7 +11,7 @@
 local _, ns = ...
 
 ns.LibraryData = {
-    revision = 12,
+    revision = 19,
     partLength = 10,
     partOverlap = 0.1,
     tracks = {
@@ -21,13 +21,6 @@ ns.LibraryData = {
         { id = 4, file = "004-into-the-depths-demo.ogg", title = "Into the Depths (demo)", artist = "Guild Listening Party (generated demo)", duration = 77.55, parts = 7 },
         { id = 5, file = "005-boss-pull-demo.ogg", title = "Boss Pull (demo)", artist = "Guild Listening Party (generated demo)", duration = 76.50, parts = 7 },
         { id = 6, file = "006-last-stand-demo.ogg", title = "Last Stand (demo)", artist = "Guild Listening Party (generated demo)", duration = 83.20, parts = 7 },
-        { id = 7, file = "007-g-equencies.ogg", title = "G Equencies", artist = "", duration = 3583.30, parts = 357 },
-        { id = 8, file = "008-lauder-too-syncopa-flip.ogg", title = "Lauder Too (Syncopa Flip)", artist = "JID", duration = 161.70, parts = 15 },
-        { id = 9, file = "009-let-s-get-lost-chum-flip.ogg", title = "Let's Get Lost (chum flip)", artist = "", duration = 207.19, parts = 20 },
-        { id = 10, file = "010-lvl-alique-remix.ogg", title = "LVL (ALIQUE remix)", artist = "A$AP Rocky", duration = 169.78, parts = 16 },
-        { id = 11, file = "011-old-soul-new-bugatti.ogg", title = "Old Soul New Bugatti", artist = "", duration = 1015.20, parts = 101 },
-        { id = 12, file = "012-lovers-on-lockdown-minimix.ogg", title = "Lovers on Lockdown (MiNiMiX)", artist = "", duration = 1076.06, parts = 107 },
-        { id = 13, file = "013-spenny-selects-vol-1.ogg", title = "SPENNY SELECTS Vol. 1", artist = "", duration = 4425.03, parts = 442 },
     },
     playlists = {
         { id = 1, name = "Calm", tracks = { 1, 2, 3 } },

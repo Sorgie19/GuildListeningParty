@@ -129,7 +129,17 @@ T.describe("Protocol: decoding", function()
 
     T.it("rejects out-of-range songs and lengths", function()
         T.equal(reason(Comm.Encode("S", state()):gsub(";12;", ";1000000;", 1)), "bad_value")
-        T.equal(reason("1;S;1796000000;1;12;1796000100;7201;0;0;0;0;0.1.0"), "bad_value")
+        T.equal(reason("1;S;1796000000;1;12;1796000100;43201;0;0;0;0;0.1.0"), "bad_value")
+        -- Between the shipped songs and the SoundCloud tracks nothing is a song.
+        T.equal(reason(Comm.Encode("S", state()):gsub(";12;", ";1000000000000;", 1)), "bad_value")
+        T.equal(reason(Comm.Encode("S", state()):gsub(";12;", ";2000000000000;", 1)), "bad_value")
+        T.equal(reason(Comm.Encode("S", state()):gsub(";12;", ";10000000000001;", 1)), "bad_value")
+    end)
+
+    T.it("accepts a SoundCloud track as a song, and a mix of many hours", function()
+        local message = assert(Comm.Decode((Comm.Encode("S", state()):gsub(";12;", ";1002012345678;", 1))))
+        T.equal(message.track, 1002012345678)
+        T.truthy(Comm.Decode("1;S;1796000000;1;1000000000293;1796000100;43200;0;0;0;0;0.2.0"))
     end)
 
     T.it("rejects programmes that contradict themselves", function()

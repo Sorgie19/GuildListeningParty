@@ -170,12 +170,31 @@ local function scheduleAdvance(self)
     end)
 end
 
+--- Says what the SoundCloud track that is on is called. The programme only
+--- carries its number, and the listeners' copies have no list to look it up
+--- in.
+local function sayTitle(self)
+    local Library = module("Library")
+    if self.track == 0 or not Library.IsRemoteId(self.track) then
+        return
+    end
+    local track = Library:Get(self.track)
+    if track then
+        module("Comm"):SendTrack(self.session, self.track, track.title, track.artist, self.room)
+    end
+end
+
+--- Sends the programme, and the name of its song where the others need it.
+local function announce(self)
+    self.lastAssertAt = Compat.Uptime()
+    module("Comm"):SendState(self:Snapshot(), self.room)
+    sayTitle(self)
+end
+
 --- Tells the room and the local station about the programme as it is now.
 local function broadcast(self)
-    local snapshot = self:Snapshot()
-    module("Station"):SetLocal(snapshot, self.room)
-    module("Comm"):SendState(snapshot, self.room)
-    self.lastAssertAt = Compat.Uptime()
+    module("Station"):SetLocal(self:Snapshot(), self.room)
+    announce(self)
     scheduleAdvance(self)
     Events:Publish("BOOTH_CHANGED")
 end
@@ -192,8 +211,7 @@ function Booth:Reassert(room)
     end
     local send = function()
         if self.onAir then
-            self.lastAssertAt = Compat.Uptime()
-            module("Comm"):SendState(self:Snapshot(), self.room)
+            announce(self)
         end
     end
     local now = Compat.Uptime()
@@ -480,8 +498,7 @@ function Booth:Heartbeat()
         stepOut(self)
         return
     end
-    self.lastAssertAt = Compat.Uptime()
-    module("Comm"):SendState(self:Snapshot(), self.room)
+    announce(self)
 end
 
 --- The roster, the party or the open decks setting changed under a DJ.
@@ -616,6 +633,27 @@ end
 function Booth:ClearQueue()
     self.queue = {}
     self:Replan()
+end
+
+--- Moves the song at place `index` of the queue up (-1) or down (1).
+function Booth:MoveQueued(index, delta)
+    local target = index + delta
+    if not self.queue[index] or not self.queue[target] then
+        return false
+    end
+    self.queue[index], self.queue[target] = self.queue[target], self.queue[index]
+    self:Replan()
+    return true
+end
+
+--- Takes the song at place `index` out of the queue.
+function Booth:RemoveQueued(index)
+    if not self.queue[index] then
+        return false
+    end
+    table.remove(self.queue, index)
+    self:Replan()
+    return true
 end
 
 --- The current song's turn is over.

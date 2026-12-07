@@ -1,0 +1,65 @@
+# Changelog
+
+All notable changes to Guild Listening Party are recorded here: the addon and
+its companion app. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). The version is the
+addon's (`GuildListeningParty.toc`); the companion app has its own version
+(`companion/package.json`), named in an entry when it changes.
+
+The section for a version becomes the release notes on GitHub and CurseForge,
+and the website's changelog page shows the GitHub releases, so write entries
+for players: what changed for them, in plain words.
+
+## [0.2.0] - 2026-12-07
+
+The first public release, with SoundCloud.
+
+### Added
+
+- **SoundCloud.** Paste a SoundCloud link in the game (a track, a playlist,
+  or somebody's profile) and everyone listening hears it, streamed from
+  SoundCloud, in step. A profile saves everything that person liked as a
+  playlist called "<Name>'s Likes"; pasting it again brings it up to date.
+- **The companion app** (Windows, version 0.1.0). The game cannot stream
+  music, so this small tray app plays SoundCloud for the addon through
+  SoundCloud's own player. It finds the game folder and installs the addon's
+  helper addons by itself. Download it from the website.
+- **Optional SoundCloud sign-in**, through SoundCloud's own page in your
+  browser, to play from your likes, playlists, uploads and new tracks from
+  people you follow, and to search SoundCloud, all inside the game.
+- **A new window**: Now Playing (the song, your volume, the DJ booth and a
+  queue you can reorder), Music (every song, playlist and SoundCloud list in
+  one place, with a filter box), Listeners and Settings (the technical
+  choices folded away under Advanced).
+- **A mini player** that shows the song while somebody is on air. Drag it
+  anywhere; its x hides it until the next set.
+- **A first-run guide**, and `/glp setup` to see it again. `/glp app` shows
+  where to get the companion app, ready to copy into a browser.
+- **Volume and mute for SoundCloud**, for you only (`/glp volume 50`).
+- SoundCloud tracks can be started anywhere, to the second, and somebody who
+  tunes in late hears the exact spot at once.
+
+### Changed
+
+- Every guild member may DJ in this version, whatever their rank.
+- Songs may be up to twelve hours long.
+- The addon ships only its six generated demo songs.
+
+### Note
+
+- Version 0.1.0 cannot play a set with SoundCloud tracks: everyone should
+  update.
+
+## [0.1.0] - 2026-12-04
+
+### Added
+
+- The first version: a guild radio station. A DJ goes on air and everyone in
+  the guild (or the DJ's party or raid) with the addon hears the same song at
+  the same moment, from songs shipped with the addon. Joining mid-song, the
+  DJ's queue and playlists, open decks for officers, and a list of who is
+  listening.
+
+[0.2.0]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.2.0
+[0.1.0]: https://github.com/Sorgie19/GuildListeningParty/commits/main

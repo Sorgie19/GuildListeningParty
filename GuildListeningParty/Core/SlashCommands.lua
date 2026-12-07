@@ -49,6 +49,155 @@ function SlashCommands.BoothResult(ok, reason)
     return false
 end
 
+--- Why the companion app could not help, in words.
+local SC_ERRORS = {
+    nocompanion = "SC_ERR_NOCOMPANION",
+    notlink = "SC_ERR_NOTLINK",
+    toolong = "SC_ERR_TOOLONG",
+    timeout = "SC_ERR_TIMEOUT",
+    notfound = "SC_ERR_NOTFOUND",
+    unsupported = "SC_ERR_UNSUPPORTED",
+    signedout = "SC_ERR_SIGNEDOUT",
+    failed = "SC_ERR_FAILED",
+}
+
+function SlashCommands.SoundCloudError(why)
+    return ns.L[SC_ERRORS[why] or "SC_ERR_FAILED"]
+end
+
+--- Saves a SoundCloud track the app described (a RESOLVED or ITEMS entry)
+--- to the player's song list. Returns its entry, or nil after saying why.
+function SlashCommands.SaveTrack(item)
+    local entry, why = module("Library"):AddRemote(item.scId, item.title, item.artist, item.duration)
+    if not entry then
+        say(why == "full" and ns.L.SC_MSG_FULL or ns.L.SC_ERR_UNSUPPORTED)
+    end
+    return entry
+end
+
+--- Plays, queues or only keeps SoundCloud tracks already saved, as `action`
+--- says ("play", "queue" or "save"). Several are played as the first now
+--- and the rest queued. Off air, they stay saved and the player is told.
+function SlashCommands.UseTracks(entries, action)
+    local Booth = module("Booth")
+    if #entries == 0 or action == "save" then
+        return true
+    end
+    if not Booth:IsOnAir() then
+        say(ns.L.SC_MSG_SAVED_OFF_AIR)
+        return false
+    end
+    local first = 1
+    if action == "play" then
+        if not SlashCommands.BoothResult(Booth:Play(entries[1].id)) then
+            return false
+        end
+        first = 2
+    end
+    for index = first, #entries do
+        if not SlashCommands.BoothResult(Booth:Enqueue(entries[index].id)) then
+            return false
+        end
+    end
+    if action == "queue" and #entries == 1 then
+        say(ns.L.CMD_MSG_QUEUED, entries[1].title)
+    end
+    return true
+end
+
+--- A SoundCloud link a player pasted: has the companion app look it up,
+--- saves what it is, and then plays, queues or only keeps it. `done(ok)` is
+--- called when the app has answered, whatever the outcome.
+function SlashCommands.UseLink(text, action, done)
+    local L = ns.L
+    done = done or function() end
+    return module("Companion"):Resolve(text, function(ok, result)
+        if not ok then
+            say(SlashCommands.SoundCloudError(result))
+            done(false)
+            return
+        end
+        local entries = {}
+        if result.kind == "track" then
+            local entry = SlashCommands.SaveTrack(result)
+            if not entry then
+                done(false)
+                return
+            end
+            entries[1] = entry
+            if action == "save" then
+                say(L.SC_MSG_SAVED, entry.title)
+            end
+        else
+            local skipped = 0
+            for _, item in ipairs(result.tracks) do
+                if item.access == "playable" then
+                    local entry = SlashCommands.SaveTrack(item)
+                    if not entry then
+                        break
+                    end
+                    entries[#entries + 1] = entry
+                else
+                    skipped = skipped + 1
+                end
+            end
+            if skipped > 0 then
+                say(L.SC_MSG_SKIPPED, skipped)
+            end
+            -- A playlist link, or somebody's profile (what they liked): kept
+            -- as a playlist, which the booth can then play through.
+            local name
+            if result.kind == "likes" then
+                name = string.format(L.SC_LIKES_NAME, result.title ~= "" and result.title or L.SC_SOMEONE)
+            else
+                name = result.title ~= "" and result.title or L.TRACK_UNNAMED
+            end
+            done(SlashCommands.UseList(name, entries, action))
+            return
+        end
+        done(SlashCommands.UseTracks(entries, action))
+    end)
+end
+
+--- Keeps saved SoundCloud tracks as a playlist called `name`, and then
+--- plays it (it becomes the booth's playlist, and its first track plays),
+--- queues its tracks, or only keeps it, as `action` says.
+function SlashCommands.UseList(name, entries, action)
+    local L = ns.L
+    local playlist, why = module("Library"):SavePlaylist(name, entries)
+    if not playlist then
+        say(why == "full" and L.SC_MSG_PLAYLISTS_FULL or L.SC_ERR_NOTFOUND)
+        return false
+    end
+    say(L.SC_MSG_SAVED_LIST, #playlist.tracks, playlist.name)
+    if action == "save" then
+        return true
+    end
+    local Booth = module("Booth")
+    if not Booth:IsOnAir() then
+        say(L.SC_MSG_LIST_OFF_AIR)
+        return false
+    end
+    if action == "play" then
+        ns.Settings:Set("playlist", playlist.id)
+        if not SlashCommands.BoothResult(Booth:Play(playlist.tracks[1].id)) then
+            return false
+        end
+        say(L.SC_MSG_LIST_PLAYING, playlist.name)
+        return true
+    end
+    local queued = 0
+    for _, track in ipairs(playlist.tracks) do
+        local ok = Booth:Enqueue(track.id)
+        if not ok then
+            break -- the queue is full
+        end
+        queued = queued + 1
+    end
+    say(L.SC_MSG_QUEUED_COUNT, queued)
+    return queued > 0
+end
+
 --- Jumps to `position` seconds into the song that is on, for everyone.
 --- Shared by `/glp seek` and a click on the window's progress bar.
 function SlashCommands.Seek(position)
@@ -111,8 +260,10 @@ end
 function SlashCommands.SoundTest()
     local L = ns.L
     local Player, Scheduler = module("Player"), module("Scheduler")
+    -- The first song is a shipped one whenever there is one; a SoundCloud
+    -- track is not played by the game and tells nothing about its sound.
     local track = module("Library"):List()[1]
-    if not track then
+    if not track or track.remote then
         say(L.TEST_MSG_EMPTY)
         return false
     end
@@ -376,6 +527,64 @@ end)
 
 define("lead", "HELP_LEAD", function(argument)
     setSeconds("leadTime", argument, ns.Constants.MAX_LEAD_TIME, ns.L.CMD_MSG_LEAD)
+end)
+
+define("sc", "HELP_SC", function(argument)
+    local L = ns.L
+    local Companion = module("Companion")
+    local first, rest = argument:match("^(%S*)%s*(.-)$")
+    first = (first or ""):lower()
+    if first == "signin" then
+        local asked, why = Companion:SignIn()
+        if asked then
+            say(L.SC_MSG_SIGNING_IN)
+        else
+            say(why == "unavailable" and L.SC_SIGNIN_UNAVAILABLE or L.SC_ERR_NOCOMPANION)
+        end
+        return
+    elseif first == "signout" then
+        if not Companion:SignOut() then
+            say(L.SC_ERR_NOCOMPANION)
+        end
+        return
+    end
+    local action, link = "play", argument
+    if first == "queue" or first == "save" or first == "play" then
+        action, link = first, rest
+    end
+    if Util.Trim(link) == "" then
+        say(L.CMD_MSG_SC_USAGE)
+        return
+    end
+    if SlashCommands.UseLink(link, action) then
+        say(L.SC_MSG_WORKING)
+    end
+end)
+
+define("app", "HELP_APP", function()
+    ns.UI:ShowAppLink()
+end)
+
+define("setup", "HELP_SETUP", function()
+    ns.UI:ShowWelcome()
+end)
+
+define("volume", "HELP_VOLUME", function(argument)
+    local L = ns.L
+    local Settings = ns.Settings
+    argument = argument:lower()
+    if argument == "mute" then
+        Settings:Set("muted", true)
+    elseif argument == "unmute" then
+        Settings:Set("muted", false)
+    elseif argument ~= "" then
+        local value = Util.IsDigits(argument, 3) and tonumber(argument) or nil
+        if not value or not Settings:Set("volume", value) then
+            say(L.CMD_MSG_VOLUME_USAGE)
+            return
+        end
+    end
+    say(L.CMD_MSG_VOLUME, Settings:Get("volume"), Settings:Get("muted") and L.CMD_MSG_VOLUME_MUTED or "")
 end)
 
 define("skip", "HELP_SKIP", function()

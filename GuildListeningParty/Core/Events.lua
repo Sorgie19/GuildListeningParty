@@ -21,6 +21,9 @@ Events.Names = {
     SETTINGS_CHANGED = "SETTINGS_CHANGED", -- (key, value)
     COMM_STATE_CHANGED = "COMM_STATE_CHANGED", -- (state)
     UPDATE_AVAILABLE = "UPDATE_AVAILABLE", -- (version)
+    LIBRARY_CHANGED = "LIBRARY_CHANGED", -- a SoundCloud track was saved, removed or named
+    -- (readyChanged) the companion app came, went, or reported something
+    COMPANION_CHANGED = "COMPANION_CHANGED",
 }
 
 local subscribers = {}

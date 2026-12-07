@@ -562,6 +562,86 @@ function Compat.SetCVar(name, value)
 end
 
 -------------------------------------------------------------------------------
+-- Addon states: the bridge to the companion app (docs/BRIDGE.md)
+--
+-- Whether an addon is switched on is the one thing an addon can make the
+-- game write to disk at once, and read back from disk on request. The
+-- companion app reads and writes the same file. Only the addon's own empty
+-- helper addons are ever switched: Services/Link.lua is the sole caller.
+-------------------------------------------------------------------------------
+
+--- True when the client has every function the bridge needs.
+function Compat.CanSwitchAddOns()
+    return hasNamespace("C_AddOns", "DoesAddOnExist")
+        and hasNamespace("C_AddOns", "GetAddOnEnableState")
+        and hasNamespace("C_AddOns", "EnableAddOn")
+        and hasNamespace("C_AddOns", "DisableAddOn")
+        and hasNamespace("C_AddOns", "SaveAddOns")
+        and hasNamespace("C_AddOns", "ResetAddOns")
+        and hasGlobal("UnitGUID")
+end
+
+function Compat.AddOnExists(name)
+    return ReadBoolean(callNamespace("C_AddOns", "DoesAddOnExist", name)) == true
+end
+
+--- The logged-in character's identifier, which the addon states are kept
+--- under. Nil early in the login sequence.
+function Compat.GetPlayerGUID()
+    local guid = ReadString(callGlobal("UnitGUID", "player"))
+    if guid == "" then
+        return nil
+    end
+    return guid
+end
+
+--- Whether the addon `name` is switched on for the character `guid`: true,
+--- false, or nil when the client does not say.
+function Compat.IsAddOnSwitchedOn(name, guid)
+    local state = ReadNumber(callNamespace("C_AddOns", "GetAddOnEnableState", name, guid))
+    if state == nil then
+        return nil
+    end
+    return state == 2
+end
+
+--- Switches the addon `name` on or off for the character `guid`. Nothing is
+--- written to disk until SaveAddOnStates.
+function Compat.SwitchAddOn(name, guid, on)
+    callNamespace("C_AddOns", on and "EnableAddOn" or "DisableAddOn", name, guid)
+end
+
+--- Has the game write the addon states to disk now.
+function Compat.SaveAddOnStates()
+    callNamespace("C_AddOns", "SaveAddOns")
+end
+
+--- Has the game read the addon states from disk again, dropping changes
+--- that were not saved.
+function Compat.RereadAddOnStates()
+    callNamespace("C_AddOns", "ResetAddOns")
+end
+
+--- Loads a load-on-demand addon. Returns whether it loaded.
+function Compat.LoadAddOn(name)
+    if not hasNamespace("C_AddOns", "LoadAddOn") then
+        return false
+    end
+    return ReadBoolean((callNamespace("C_AddOns", "LoadAddOn", name))) == true
+end
+
+--- True while the game's own addon list is open. Reading the states from
+--- disk then would throw away the ticks the player has not confirmed yet.
+function Compat.IsAddOnListOpen()
+    local list = _G.AddonList
+    if type(list) ~= "table" or type(list.IsShown) ~= "function" then
+        return false
+    end
+    local ok, shown = pcall(list.IsShown, list)
+    return ok and ReadBoolean(shown) == true
+end
+
+-------------------------------------------------------------------------------
 -- Output
 -------------------------------------------------------------------------------
 

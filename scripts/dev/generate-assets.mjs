@@ -6,11 +6,14 @@
 //
 // Output (committed to the repository; rerun only to change the art):
 //   GuildListeningParty/Media/Icon.tga   64x64   addon list and minimap icon
+//   assets/logo.png                     512x512 CurseForge logo, website
+//   companion/assets/icon.png           256x256 companion app and installer
 //
 // The TGA is uncompressed 32-bit with a power-of-two size, which the game
 // client loads directly. Needs only Node.js; the output is deterministic.
 
 import { mkdirSync, writeFileSync } from "node:fs";
+import { crc32, deflateSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -124,7 +127,43 @@ function icon(x, y) {
   return pixel;
 }
 
-const target = join(root, "GuildListeningParty", "Media", "Icon.tga");
-mkdirSync(dirname(target), { recursive: true });
-writeFileSync(target, encodeTga(64, render(64, icon)));
-console.log(`wrote ${target}`);
+/** A PNG (8-bit RGBA, no filtering) of a square `rgba` buffer. */
+function encodePng(size, rgba) {
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header[8] = 8; // bits per channel
+  header[9] = 6; // RGBA
+  const rows = Buffer.alloc(size * (size * 4 + 1));
+  for (let y = 0; y < size; y++) {
+    rgba.copy(rows, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4);
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows, { level: 9 })),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+const outputs = [
+  // The game's icon: addon list and minimap button.
+  [join(root, "GuildListeningParty", "Media", "Icon.tga"), () => encodeTga(64, render(64, icon))],
+  // The CurseForge project logo and the website.
+  [join(root, "assets", "logo.png"), () => encodePng(512, render(512, icon))],
+  // The companion app's window, tray and installer icon.
+  [join(root, "companion", "assets", "icon.png"), () => encodePng(256, render(256, icon))],
+];
+for (const [target, make] of outputs) {
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, make());
+  console.log(`wrote ${target}`);
+}

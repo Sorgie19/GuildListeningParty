@@ -364,10 +364,10 @@ end)
 T.describe("Join pieces: the window", function()
     T.it("counts down to the jump", function()
         local ctx = boot()
-        ctx.ns.UI:ShowPage("station")
+        ctx.ns.UI:ShowPage("now")
         midSong(ctx, 1, 101, 33)
         ctx.wow:Advance(1)
-        local page = ctx.ns.UI.window.pages.station
+        local page = ctx.ns.UI.window.pages.now
         T.equal(page.now.hint:GetText(), "Jumping in at the current spot in 6 s")
         T.equal(page.now.title:GetText(), "Song One")
         ctx.wow:Advance(7)
@@ -384,9 +384,9 @@ T.describe("Join pieces: the window", function()
         for _, control in ipairs(ctx.ns.UI.window.pages.settings.controls) do
             if control.label and control.label:GetText() == "When I join mid-song:" then
                 T.equal(control.button.label:GetText(), "Jump in where it is")
-                control.button:Click()
+                control:Step()
                 seen[Settings:Get("joinPolicy")] = true
-                control.button:Click()
+                control:Step()
                 seen[Settings:Get("joinPolicy")] = true
             end
         end

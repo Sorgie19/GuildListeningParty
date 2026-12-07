@@ -1,0 +1,55 @@
+# Shared test vectors for docs/BRIDGE.md. Each line is name=hex (lower case).
+# The Lua tests (tests/test_link.lua) and the Node tests (companion/test/) each
+# build every named value from the description above it and must get this hex.
+# Written once by a separate reference encoder; do not regenerate from either
+# implementation.
+# CRC-16/CCITT-FALSE of the ASCII text 123456789
+crc.check=29b1
+# CRC of no bytes
+crc.empty=ffff
+# UP, sid 7, toSid 0, seq 0, ack 0, no payload
+frame.up.idle=c507000000000000000000000000000000000000000000000000000000005d50
+# UP, sid 7, toSid 9, seq 1, ack 0, first and last, payload = ASCII "hello"
+frame.up.hello=c507090100c568656c6c6f0000000000000000000000000000000000000075e8
+# UP, sid 200, toSid 255, seq 255, ack 254, first only, payload = bytes 1..24
+frame.up.full=c5c8fffffe580102030405060708090a0b0c0d0e0f10111213141516171884fb
+# UP closing frame (magic C6), sid 7, toSid 9, seq 3, ack 2, no payload flags, length 0
+frame.up.closing=c60709030200000000000000000000000000000000000000000000000000212d
+# DOWN, sid 9, toSid 7, seq 0, ack 0, no payload
+frame.down.idle=5c0907000000000000000000000000000000000000009cd3
+# DOWN, sid 9, toSid 7, seq 1, ack 1, last only, payload = bytes 240..255
+frame.down.full=5c0907010190f0f1f2f3f4f5f6f7f8f9fafbfcfdfeffcd95
+# HELLO proto 1, addon 0.2.0, slotsLeft 128, flags 1
+msg.up.hello=01010002008001
+# PING flags 1, realmMs 1796000000123
+msg.up.ping=020101a229f1287b
+# STATE no slots, not muted, volume 70
+msg.up.state.silent=030046
+# STATE current {track 293, startAtMs 1796000100000, durationS 187, offsetS 0} and next {track 2012345678, startAtMs 1796000288000, durationS 3583, offsetS 30}, muted, volume 55
+msg.up.state.both=03073700000000012501a229f2aea00000bb000000000077f1f54e01a229f58d00000dff00001e
+# STATE next only {track 293, startAtMs 1796000100000, durationS 187, offsetS 0}, volume 100
+msg.up.state.next=03026400000000012501a229f2aea00000bb000000
+# RESOLVE req 5, url = ASCII "soundcloud.com/forss/flickermood" (a real one starts with the scheme)
+msg.up.resolve=0405736f756e64636c6f75642e636f6d2f666f7273732f666c69636b65726d6f6f64
+# OPEN track 293
+msg.up.open=05000000000125
+# BULKACK serial 513, ok 1, slotsLeft 127
+msg.up.bulkack=060201017f
+# LIST req 9, kind 4, playlist 1212781357
+msg.up.list=12090400004849932d
+# SEARCH req 3, query = ASCII "deep house"
+msg.up.search=13036465657020686f757365
+# HELLO proto 1, app 0.1.0, flags 1
+msg.down.hello=810100010001
+# STATUS player 2, track 293, reason 0, flags 3
+msg.down.status=82020000000001250003
+# RESOLVED req 5, status 0, track 293, durationS 213, title "Flickermood", artist "Forss"
+msg.down.resolved=8305000000000001250000d50b466c69636b65726d6f6f6405466f727373
+# BULK serial 513, length 1000, crc 0xBEEF
+msg.down.bulk=8402010003e8beef
+# ACCOUNT signedIn 1, username "Sorgie"
+msg.down.account=850106536f72676965
+# ITEMS req 9, status 0, body = two lines, each ended by a line feed: T<tab>293<tab>213<tab>0<tab>Flickermood<tab>Forss and P<tab>1212781357<tab>12<tab>Late night
+msg.down.items=860900540932393309323133093009466c69636b65726d6f6f6409466f7273730a500931323132373831333537093132094c617465206e696768740a
+# The Inbox.lua line for serial 513 and the message msg.down.account (hex of the UTF-8 text, without a line end)
+inbox.line=6c6f63616c2072656365697665203d204775696c644c697374656e696e6750617274795f496e626f782069662072656365697665207468656e2072656365697665283531332c202268514547553239795a326c6c222920656e64

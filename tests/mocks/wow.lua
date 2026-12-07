@@ -209,12 +209,127 @@ function Mock.new(options)
     env.GetTime = function()
         return wow.uptime
     end
+    -- Addon states, as the game keeps them: on disk (the character's
+    -- AddOns.txt), the game's own copy of that file as it last read or wrote
+    -- it, and changes made since and not saved yet. An addon with no entry is
+    -- switched on. Saving writes the game's copy of EVERY installed addon,
+    -- so a change another program made to the file since the game last read
+    -- it is lost: the real client behaves so, and the bridge must cope.
+    -- `options.helpers` installs the helper addons of the bridge to the
+    -- companion app (docs/BRIDGE.md); tests/mocks/app.lua plays the app's
+    -- part on the "disk".
+    wow.addons = {
+        exists = {},
+        disk = {}, -- name -> false when switched off
+        view = nil, -- the game's copy of `disk`; nil until it first reads it
+        memory = {}, -- name -> true/false: changed and not saved
+        loaded = {},
+        saves = 0,
+        rereads = 0,
+        listOpen = false, -- the game's own addon list window is showing
+        inbox = nil, -- { serial, data }: what Inbox.lua holds
+        onSaved = nil, -- function(): the game wrote the file
+    }
+    wow.guid = options.guid or "Player-91-0A1B2C3D"
+    if options.helpers then
+        for index = 1, 448 do
+            wow.addons.exists[string.format("GuildListeningParty_Link%03d", index)] = true
+        end
+        if options.helpers ~= "noslots" then
+            for index = 1, 128 do
+                wow.addons.exists[string.format("GuildListeningParty_Slot%03d", index)] = true
+            end
+        end
+    end
+    local function switchedOn(name)
+        local addons = wow.addons
+        local value = addons.memory[name]
+        if value == nil then
+            value = (addons.view or addons.disk)[name]
+        end
+        return value ~= false
+    end
+    local function copy(map)
+        local out = {}
+        for key, value in pairs(map) do
+            out[key] = value
+        end
+        return out
+    end
+    env.UnitGUID = function(token)
+        if token == "player" and not wow.guidUnknown then
+            return wow.guid
+        end
+        return nil
+    end
+    env.AddonList = {
+        IsShown = function()
+            return wow.addons.listOpen
+        end,
+    }
     env.C_AddOns = {
         GetAddOnMetadata = function(_, field)
             if field == "Version" then
                 return options.addonVersion or "0.1.0"
             end
             return nil
+        end,
+        DoesAddOnExist = function(name)
+            return wow.addons.exists[name] == true
+        end,
+        GetAddOnEnableState = function(name, guid)
+            assert(guid == nil or guid == wow.guid, "addon state asked for another character")
+            if not wow.addons.exists[name] then
+                return 0
+            end
+            return switchedOn(name) and 2 or 0
+        end,
+        EnableAddOn = function(name, guid)
+            assert(guid == wow.guid, "EnableAddOn must name the character")
+            assert(wow.addons.exists[name], "EnableAddOn of an addon that is not installed: " .. tostring(name))
+            wow.addons.memory[name] = true
+        end,
+        DisableAddOn = function(name, guid)
+            assert(guid == wow.guid, "DisableAddOn must name the character")
+            assert(wow.addons.exists[name], "DisableAddOn of an addon that is not installed: " .. tostring(name))
+            wow.addons.memory[name] = false
+        end,
+        SaveAddOns = function()
+            local addons = wow.addons
+            -- The file is written whole from the game's copy; tests keep a
+            -- reference to `disk`, so it is changed in place.
+            for name in pairs(addons.exists) do
+                addons.disk[name] = switchedOn(name)
+            end
+            addons.view = copy(addons.disk)
+            addons.memory = {}
+            addons.saves = addons.saves + 1
+            if addons.onSaved then
+                addons.onSaved()
+            end
+        end,
+        ResetAddOns = function()
+            wow.addons.memory = {}
+            wow.addons.view = copy(wow.addons.disk)
+            wow.addons.rereads = wow.addons.rereads + 1
+        end,
+        LoadAddOn = function(name)
+            local addons = wow.addons
+            if not addons.exists[name] then
+                return false, "MISSING"
+            end
+            if not switchedOn(name) then
+                return false, "DISABLED"
+            end
+            if addons.loaded[name] then
+                return true -- an addon runs once per interface session
+            end
+            addons.loaded[name] = true
+            local receive = env.GuildListeningParty_Inbox
+            if name:find("^GuildListeningParty_Slot") and addons.inbox and receive then
+                receive(addons.inbox.serial, addons.inbox.data)
+            end
+            return true
         end,
     }
 
@@ -245,6 +360,13 @@ function Mock.new(options)
         end,
     }
 
+    -- Clocks are kept to the microsecond: adding up steps such as 0.1 s in
+    -- floating point would otherwise leave the realm clock a hair short of
+    -- a whole second (139.9999998), which the real client never reports.
+    local function snap(value)
+        return math.floor(value * 1000000 + 0.5) / 1000000
+    end
+
     --- Advances both clocks, firing due timers in chronological order.
     function wow:Advance(seconds)
         local target = self.uptime + seconds
@@ -269,8 +391,8 @@ function Mock.new(options)
             assert(guard < 100000, "timer storm in mock clock")
             local delta = nextTimer.at - self.uptime
             if delta > 0 then
-                self.uptime = self.uptime + delta
-                self.time = self.time + delta
+                self.uptime = snap(self.uptime + delta)
+                self.time = snap(self.time + delta)
             end
             if nextTimer.interval then
                 nextTimer.at = nextTimer.at + nextTimer.interval
@@ -280,8 +402,8 @@ function Mock.new(options)
             nextTimer.callback()
         end
         local remaining = target - self.uptime
-        self.uptime = target
-        self.time = self.time + remaining
+        self.uptime = snap(target)
+        self.time = snap(self.time + remaining)
         -- Drop finished timers so long tests stay fast.
         local alive = {}
         for _, timer in ipairs(self.timers) do

@@ -665,16 +665,18 @@ end)
 
 T.describe("Seek: the window", function()
     local function open(ctx)
-        ctx.ns.UI:ShowPage("station")
+        ctx.ns.UI:ShowPage("now")
         ctx.wow:Advance(0.2)
-        return ctx.ns.UI.window.pages.station
+        return ctx.ns.UI.window.pages.now
     end
 
     --- Puts the mouse at `fraction` of the bar's width (the mock's widgets
-    --- all have their left edge at 100; the bar is 380 wide).
+    --- all have their left edge at 100, and no width: the bar's own fallback
+    --- width is used).
     local function pointAt(ctx, fraction)
+        local width = ctx.ns.UI:GetWindow().pages.now.now.bar.fallbackWidth
         ctx.env.GetCursorPosition = function()
-            return 100 + 380 * fraction, 300
+            return 100 + width * fraction, 300
         end
     end
 

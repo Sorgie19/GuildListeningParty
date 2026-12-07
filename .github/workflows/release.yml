@@ -1,0 +1,153 @@
+name: Release
+
+# Builds, validates and publishes a release.
+#
+#   * Pushing a tag "v<version>" (for example v0.2.0) creates a GitHub
+#     release with the addon ZIP and the companion app's installer
+#     (GuildListeningParty-Setup.exe, the name the website links to), and
+#     uploads the same ZIP to CurseForge when that is configured.
+#   * Running the workflow manually only builds and validates, and keeps the
+#     files as workflow artifacts.
+#
+# Optional configuration for CurseForge (see docs/RELEASE.md):
+#   secret   CF_API_TOKEN    CurseForge API token
+# Without it the CurseForge step is skipped. The project id comes from the
+# TOC ("## X-Curse-Project-ID"); a CF_PROJECT_ID repository variable overrides
+# it. No credentials are needed to build the packages.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: powershell
+    env:
+      IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      TAG_NAME: ${{ github.ref_name }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      # The app and server tests use "node --test" with a glob (Node 21+).
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: companion/package-lock.json
+
+      - name: Cache development tools
+        uses: actions/cache@v6
+        with:
+          path: .tools
+          key: tools-${{ runner.os }}-${{ hashFiles('scripts/setup-dev.ps1') }}
+
+      - name: Install development tools
+        run: .\scripts\setup-dev.ps1
+
+      - name: Lua syntax, luacheck, formatting
+        run: .\scripts\lint.ps1
+
+      - name: Addon tests (mocked WoW client)
+        run: .\scripts\test.ps1
+
+      - name: Check that the tag matches the addon version
+        if: env.IS_TAG == 'true'
+        run: |
+          . .\scripts\common.ps1
+          $version = Get-AddonVersion
+          if ($env:TAG_NAME -ne "v$version") {
+            throw "Tag '$($env:TAG_NAME)' does not match the TOC version '$version' (expected 'v$version')."
+          }
+          Write-Host "Releasing $version"
+
+      - name: Build release ZIP
+        run: .\scripts\build.ps1 -CheckReproducible
+
+      - name: Validate TOC and package contents
+        run: .\scripts\validate-package.ps1
+
+      - name: Companion app tests and installer
+        working-directory: companion
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw 'companion tests failed' }
+          npm run dist
+          if ($LASTEXITCODE -ne 0) { throw 'the installer did not build' }
+          if (-not (Test-Path 'dist\GuildListeningParty-Setup.exe')) { throw 'dist\GuildListeningParty-Setup.exe is missing' }
+          Copy-Item 'dist\GuildListeningParty-Setup.exe' '..\dist\GuildListeningParty-Setup.exe'
+          $hash = (Get-FileHash '..\dist\GuildListeningParty-Setup.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  GuildListeningParty-Setup.exe" | Out-File -FilePath '..\dist\GuildListeningParty-Setup.exe.sha256' -Encoding ascii
+
+      - name: Write release notes from the changelog
+        run: |
+          . .\scripts\common.ps1
+          $version = Get-AddonVersion
+          $text = [System.IO.File]::ReadAllText((Join-Path $script:RepoRoot 'CHANGELOG.md'))
+          $pattern = '(?ms)^## \[' + [regex]::Escape($version) + '\][^\n]*\n(.*?)(?=^## \[|^\[[^\]]+\]: |\z)'
+          $match = [regex]::Match($text, $pattern)
+          if (-not $match.Success) { throw "CHANGELOG.md has no section for $version." }
+          $notes = $match.Groups[1].Value.Trim()
+          $notes += "`n`n---`n`n**Companion app:** download ``GuildListeningParty-Setup.exe`` below (Windows). It is not code-signed yet: if Windows says it protected your PC, choose More info, then Run anyway."
+          [System.IO.File]::WriteAllText((Join-Path $script:DistDir 'release-notes.md'), $notes, (New-Object System.Text.UTF8Encoding($false)))
+          "ADDON_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: GuildListeningParty-${{ env.ADDON_VERSION }}
+          path: |
+            dist/*.zip
+            dist/*.exe
+            dist/*.sha256
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        if: env.IS_TAG == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "dist\GuildListeningParty-$($env:ADDON_VERSION).zip"
+          $exe = 'dist\GuildListeningParty-Setup.exe'
+          $arguments = @(
+            'release', 'create', $env:TAG_NAME, $zip, "$zip.sha256", $exe, "$exe.sha256",
+            '--title', "Guild Listening Party $($env:ADDON_VERSION)",
+            '--notes-file', 'dist\release-notes.md',
+            '--verify-tag'
+          )
+          if ($env:ADDON_VERSION -match 'alpha|beta|rc') { $arguments += '--prerelease' }
+          & gh @arguments
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed.' }
+
+      - name: Publish to CurseForge (optional)
+        if: env.IS_TAG == 'true'
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_PROJECT_ID: ${{ vars.CF_PROJECT_ID }}
+        run: |
+          if (-not $env:CF_API_TOKEN) {
+            Write-Host 'CurseForge is not configured (no CF_API_TOKEN secret); skipping the upload.'
+            exit 0
+          }
+          . .\scripts\common.ps1
+          if (-not $env:CF_PROJECT_ID -and -not (Get-TocInfo).Metadata['X-Curse-Project-ID']) {
+            Write-Host 'No CurseForge project id yet (TOC "## X-Curse-Project-ID" or CF_PROJECT_ID); skipping the upload.'
+            exit 0
+          }
+          .\scripts\publish-curseforge.ps1

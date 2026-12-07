@@ -87,7 +87,12 @@ local HOLDS = {
         normal = "1",
         held = "0",
         wanted = function(self)
-            return audible(self) and settings():Get("muteGameMusic") and settings():Get("channel") ~= "Music"
+            if not audible(self) or not settings():Get("muteGameMusic") then
+                return false
+            end
+            -- A SoundCloud track sounds outside the game, whatever channel
+            -- the shipped songs are set to.
+            return self.current.remote == true or settings():Get("channel") ~= "Music"
         end,
     },
     {
@@ -240,7 +245,56 @@ end
 --- Plays `track` (a library entry) from its beginning. `key` identifies
 --- what the caller is playing it for. Returns whether the client accepted.
 function Player:Play(track, key)
+    if track.remote then
+        return false -- a SoundCloud track is the companion app's to play
+    end
     return (begin(self, track, key, ns:GetModule("Library"):Path(track)))
+end
+
+--- Notes that a SoundCloud track is on: the companion app plays it, in step
+--- with the programme, and this only keeps the books (what is on, since
+--- when, and the game's own music out of its way). `songStart` is when the
+--- song's first second was on the session clock, `duration` its length.
+--- Returns whether the app is there to play it.
+function Player:PlayRemote(trackId, key, songStart, duration)
+    halt(self, Constants.FADE_SWITCH_MS)
+    local now = Compat.Uptime()
+    local ready = ns:GetModule("Companion"):IsReady()
+    self.generation = self.generation + 1
+    local generation = self.generation
+    self.current = {
+        trackId = trackId,
+        key = key,
+        remote = true,
+        handleAt = now,
+        startedAt = songStart,
+        duration = duration,
+        willPlay = ready,
+    }
+    self.stats.plays = self.stats.plays + 1
+    sync(self)
+    ns:GetModule("Scheduler"):After(songStart + duration + 0.5 - now, function()
+        if self.generation == generation then
+            self.current = nil
+            self.generation = self.generation + 1
+            sync(self)
+            Events:Publish("STATION_CHANGED")
+        end
+    end)
+    return ready
+end
+
+--- The companion app came or went: a SoundCloud track that is on sounds, or
+--- no longer does.
+function Player:RefreshRemote()
+    local current = self.current
+    if current and current.remote then
+        local ready = ns:GetModule("Companion"):IsReady()
+        if current.willPlay ~= ready then
+            current.willPlay = ready
+            sync(self)
+        end
+    end
 end
 
 --- Arms the timer that starts the piece after the one sounding. Every piece
@@ -286,7 +340,7 @@ end
 --- kind of answer came back.
 function Player:Probe()
     local current = self.current
-    if not current then
+    if not current or current.remote then
         return nil
     end
     local answer = Compat.SoundIsPlaying(current.handle)
@@ -329,7 +383,7 @@ end
 --- because there "no" proves nothing.
 function Player:LooksCutOff()
     local current = self.current
-    if not current or not current.willPlay or not self.canProbe then
+    if not current or current.remote or not current.willPlay or not self.canProbe then
         return false
     end
     local now = Compat.Uptime()

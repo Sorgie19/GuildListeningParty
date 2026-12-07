@@ -1,5 +1,5 @@
 {
-  "revision": 12,
+  "revision": 19,
   "nextId": 14,
   "tracks": [
     {
@@ -67,83 +67,6 @@
       "source": "scripts/dev/generate-demo-music.mjs",
       "added": "2026-12-04",
       "parts": 7
-    },
-    {
-      "id": 7,
-      "file": "007-g-equencies.ogg",
-      "title": "G Equencies",
-      "artist": "",
-      "duration": 3583.3,
-      "license": "",
-      "source": "Downloads: G_Equencies_KLICKAUD (1).mp3",
-      "added": "2026-12-04",
-      "parts": 357
-    },
-    {
-      "id": 8,
-      "file": "008-lauder-too-syncopa-flip.ogg",
-      "title": "Lauder Too (Syncopa Flip)",
-      "artist": "JID",
-      "duration": 161.7,
-      "license": "",
-      "source": "",
-      "added": "2026-12-05",
-      "parts": 15
-    },
-    {
-      "id": 9,
-      "file": "009-let-s-get-lost-chum-flip.ogg",
-      "title": "Let's Get Lost (chum flip)",
-      "artist": "",
-      "duration": 207.19,
-      "license": "",
-      "source": "",
-      "added": "2026-12-05",
-      "parts": 20
-    },
-    {
-      "id": 10,
-      "file": "010-lvl-alique-remix.ogg",
-      "title": "LVL (ALIQUE remix)",
-      "artist": "A$AP Rocky",
-      "duration": 169.78,
-      "license": "",
-      "source": "",
-      "added": "2026-12-05",
-      "parts": 16
-    },
-    {
-      "id": 11,
-      "file": "011-old-soul-new-bugatti.ogg",
-      "title": "Old Soul New Bugatti",
-      "artist": "",
-      "duration": 1015.2,
-      "license": "",
-      "source": "",
-      "added": "2026-12-05",
-      "parts": 101
-    },
-    {
-      "id": 12,
-      "file": "012-lovers-on-lockdown-minimix.ogg",
-      "title": "Lovers on Lockdown (MiNiMiX)",
-      "artist": "",
-      "duration": 1076.06,
-      "license": "",
-      "source": "",
-      "added": "2026-12-05",
-      "parts": 107
-    },
-    {
-      "id": 13,
-      "file": "013-spenny-selects-vol-1.ogg",
-      "title": "SPENNY SELECTS Vol. 1",
-      "artist": "",
-      "duration": 4425.03,
-      "license": "",
-      "source": "",
-      "added": "2026-12-05",
-      "parts": 442
     }
   ],
   "partLength": 10,

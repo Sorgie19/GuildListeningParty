@@ -27,6 +27,7 @@ Constants.MSG = {
     QUERY = "Q", -- "what is on?", sent after login
     POLICY = "O", -- the guild's open decks setting
     LISTEN = "L", -- "I am listening to this set", or "I have stopped"
+    TRACK = "T", -- the title and artist of a SoundCloud track of the set
 }
 
 -- Bits of the `flags` field of a STATE message.
@@ -48,8 +49,29 @@ Constants.FLOOD_WINDOW = 10
 Constants.VERSION_MAX_LENGTH = 24
 Constants.NAME_MAX_LENGTH = 64
 Constants.MAX_TIME = 4102444800 -- 2100-01-01, an upper bound for timestamps
-Constants.MAX_TRACK_ID = 999999
-Constants.MAX_DURATION = 7200 -- two hours; longer "songs" are refused
+Constants.MAX_TRACK_ID = 999999 -- the highest number of a song shipped in the addon
+Constants.MAX_DURATION = 43200 -- twelve hours; longer "songs" are refused
+
+-- A song is a number. Numbers up to MAX_TRACK_ID are songs shipped in the
+-- addon. A SoundCloud track is REMOTE_BASE plus SoundCloud's own number for
+-- it, which the companion app plays (docs/BRIDGE.md). Nothing in between is
+-- a song.
+Constants.REMOTE_BASE = 1000000000000
+Constants.MAX_REMOTE_ID = 999999999999
+-- What a DJ may say about a SoundCloud track (the TRACK message).
+Constants.TITLE_MAX_LENGTH = 80
+Constants.ARTIST_MAX_LENGTH = 40
+-- SoundCloud tracks the player has saved to play from.
+Constants.CRATE_LIMIT = 2000
+-- Playlists the player saved from SoundCloud (a playlist link, or somebody's
+-- likes): their numbers start above this, and there are at most so many,
+-- of at most so many tracks each.
+Constants.SAVED_PLAYLIST_BASE = 100000
+Constants.SAVED_PLAYLIST_LIMIT = 50
+Constants.SAVED_PLAYLIST_TRACKS = 500
+Constants.PLAYLIST_NAME_LENGTH = 40
+-- Titles heard from DJs, kept for this session only.
+Constants.HEARD_LIMIT = 200
 
 -------------------------------------------------------------------------------
 -- Station timing (seconds unless noted)
@@ -166,3 +188,77 @@ Constants.CVAR_BACKGROUND_SOUND = "Sound_EnableSoundWhenGameIsInBG"
 
 Constants.MAX_ERROR_LOG = 20
 Constants.QUEUE_LIMIT = 50
+
+-------------------------------------------------------------------------------
+-- The bridge to the companion app (docs/BRIDGE.md is the contract)
+-------------------------------------------------------------------------------
+
+Constants.LINK = {
+    PROTOCOL = 1,
+    HELPER_FORMAT = "GuildListeningParty_Link%03d",
+    SLOT_FORMAT = "GuildListeningParty_Slot%03d",
+    -- Lanes: the first helper, and the frame's length in bytes (8 helpers
+    -- carry one byte).
+    UP_FIRST = 1,
+    UP_BYTES = 32,
+    DOWN_FIRST = 257,
+    DOWN_BYTES = 24,
+    SLOTS = 128,
+    MAGIC_UP = 197, -- 0xC5
+    MAGIC_UP_CLOSING = 198, -- 0xC6
+    MAGIC_DOWN = 92, -- 0x5C
+    HEADER_BYTES = 6,
+    CRC_BYTES = 2,
+    MAX_MESSAGE_BYTES = 4096,
+    -- How often the addon looks at the app's lane (seconds).
+    PACE_BUSY = 0.1,
+    PACE_IDLE = 1,
+    PACE_SEARCH = 3,
+    PACE_LOGIN = 0.5,
+    LOGIN_WINDOW = 30,
+    BUSY_LINGER = 2,
+    -- A fragment not acknowledged for this long starts the session over.
+    STALL = 5,
+    -- The app counts as gone when its lane has not changed for this long.
+    PEER_TIMEOUT = 45,
+}
+
+-- Message types (the first byte).
+Constants.LINK_MSG = {
+    HELLO = 1,
+    PING = 2,
+    STATE = 3,
+    RESOLVE = 4,
+    OPEN = 5,
+    BULKACK = 6,
+    SIGNIN = 16,
+    SIGNOUT = 17,
+    LIST = 18,
+    SEARCH = 19,
+    APP_HELLO = 129,
+    APP_STATUS = 130,
+    APP_RESOLVED = 131,
+    APP_BULK = 132,
+    APP_ACCOUNT = 133,
+    APP_ITEMS = 134,
+}
+
+-- The addon tells the app the realm time this often (seconds): while a
+-- SoundCloud track is on the programme, and otherwise.
+Constants.PING_PLAYING = 10
+Constants.PING_IDLE = 30
+-- A pasted link the app has not answered for this long is given up.
+Constants.RESOLVE_TIMEOUT = 15
+-- For this long after login (or /reload) the app is not told "silence": the
+-- station first has to hear from the DJ again (GREETING_DELAY, then the
+-- answer), and meanwhile the app plays on what it was playing.
+Constants.SILENCE_GRACE = 15
+Constants.URL_MAX_BYTES = 300
+
+-- The project's website, where the companion app is downloaded. The addon
+-- never opens it (it cannot): it only shows it for the player to copy into
+-- a browser. This is the one web address in the addon's code
+-- (tests/test_api_usage.lua checks that).
+Constants.WEBSITE = "https://guildlisteningparty.vercel.app"
+Constants.WEBSITE_SETUP = Constants.WEBSITE .. "/setup"
+Constants.DEFAULT_VOLUME = 70

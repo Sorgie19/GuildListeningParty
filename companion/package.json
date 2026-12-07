@@ -1,0 +1,51 @@
+{
+  "name": "guild-listening-party-companion",
+  "productName": "Guild Listening Party",
+  "version": "0.1.0",
+  "description": "Plays SoundCloud for the Guild Listening Party addon",
+  "author": "Sorgie",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "party.guildlistening.companion",
+    "productName": "Guild Listening Party",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "config.json",
+      "package.json"
+    ],
+    "protocols": [
+      {
+        "name": "Guild Listening Party sign-in",
+        "schemes": [
+          "glparty"
+        ]
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "GuildListeningParty-Setup.${ext}",
+      "shortcutName": "Guild Listening Party",
+      "uninstallDisplayName": "Guild Listening Party"
+    },
+    "directories": {
+      "output": "dist"
+    }
+  },
+  "homepage": "https://github.com/Sorgie19/GuildListeningParty"
+}

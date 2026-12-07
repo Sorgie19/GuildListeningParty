@@ -52,12 +52,35 @@ function kinds.count(text)
     return integer(text, 7, 9999999)
 end
 
+-- A song number: a shipped song, or a SoundCloud track (Constants.REMOTE_BASE
+-- plus SoundCloud's number for it). Nothing in between is a song.
 function kinds.track(text)
-    return integer(text, 6, Constants.MAX_TRACK_ID)
+    local value = integer(text, 13, Constants.REMOTE_BASE + Constants.MAX_REMOTE_ID)
+    if value and value > Constants.MAX_TRACK_ID and value <= Constants.REMOTE_BASE then
+        return nil
+    end
+    return value
 end
 
 function kinds.duration(text)
-    return integer(text, 4, Constants.MAX_DURATION)
+    return integer(text, 5, Constants.MAX_DURATION)
+end
+
+-- Text one player says to the others, shown and never run: no control
+-- characters, no separator, and not the character that starts a UI escape.
+local function words(text, maxLength, mayBeEmpty)
+    if #text > maxLength or text:find("[%c|;]") or (text == "" and not mayBeEmpty) then
+        return nil
+    end
+    return text
+end
+
+function kinds.title(text)
+    return words(text, Constants.TITLE_MAX_LENGTH, false)
+end
+
+function kinds.artist(text)
+    return words(text, Constants.ARTIST_MAX_LENGTH, true)
 end
 
 function kinds.bit(text)
@@ -116,6 +139,12 @@ local SCHEMAS = {
         { "on", "bit" },
         { "version", "version" },
     },
+    [MSG.TRACK] = {
+        { "session", "time" },
+        { "track", "track" },
+        { "title", "title" },
+        { "artist", "artist" },
+    },
 }
 
 local function split(text)
@@ -139,7 +168,7 @@ local function write(kind, value)
             return nil
         end
         return value and "1" or "0"
-    elseif kind == "version" or kind == "name" then
+    elseif kind == "version" or kind == "name" or kind == "title" or kind == "artist" then
         if type(value) ~= "string" then
             return nil
         end
@@ -253,8 +282,11 @@ function Comm.Decode(text)
     if messageType == MSG.STATE and not programmeIsSane(message) then
         return nil, "bad_value"
     end
-    if (messageType == MSG.END or messageType == MSG.LISTEN) and message.session < 1 then
+    if (messageType == MSG.END or messageType == MSG.LISTEN or messageType == MSG.TRACK) and message.session < 1 then
         return nil, "bad_value"
+    end
+    if messageType == MSG.TRACK and message.track <= Constants.REMOTE_BASE then
+        return nil, "bad_value" -- only a SoundCloud track needs naming
     end
     return message
 end
@@ -488,6 +520,21 @@ function Comm:SendListen(session, on, room)
     return self:Queue(MSG.LISTEN, Comm.Encode(MSG.LISTEN, values), room)
 end
 
+--- What a SoundCloud track of the set is called, for the listeners' windows.
+--- The text is cut to what a message may carry.
+function Comm:SendTrack(session, track, title, artist, room)
+    local values = {
+        session = session,
+        track = track,
+        title = Util.SanitizeText(title, Constants.TITLE_MAX_LENGTH),
+        artist = Util.SanitizeText(artist, Constants.ARTIST_MAX_LENGTH),
+    }
+    if values.title == "" then
+        return false
+    end
+    return self:Queue(MSG.TRACK, Comm.Encode(MSG.TRACK, values), room)
+end
+
 --- Logout: one last message, straight out, because no timer will run again.
 local function sendNow(self, text, room)
     local channel = ns:GetModule("Roster"):GetChannel(room or "guild")
@@ -616,5 +663,7 @@ function Comm:OnAddonMessage(prefix, text, channel, sender)
     elseif message.type == MSG.LISTEN then
         ns:GetModule("Updates"):Note(message.version)
         ns:GetModule("Audience"):OnListen(senderKey, message, room)
+    elseif message.type == MSG.TRACK then
+        ns:GetModule("Station"):OnTrackInfo(senderKey, message, room)
     end
 end

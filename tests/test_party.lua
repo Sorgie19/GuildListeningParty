@@ -666,15 +666,18 @@ T.describe("Party radio: the details", function()
 
     T.it("shows who a set is for in the window", function()
         local ctx = partied({ player = { name = "Olive", realm = "Officer", rankIndex = 1 } })
-        ctx.ns.UI:ShowPage("station")
+        ctx.ns.UI:ShowPage("now")
         ctx.wow:Advance(0.2)
-        local page = ctx.ns.UI.window.pages.station
+        local page = ctx.ns.UI.window.pages.now
         -- An officer in a party could play for either: the choice is offered.
         T.truthy(page.booth.room:IsShown())
         T.equal(page.booth.room.button.label:GetText(), "My guild")
         T.contains(page.booth.next:GetText(), "for the guild")
         page.booth.room.button:Click()
+        T.truthy(ctx.ns.UI.menu:IsShown(), "a click opens the list of choices")
+        page.booth.room:Choose("party")
         ctx.wow:Advance(0.2)
+        T.falsy(ctx.ns.UI.menu:IsShown())
         T.equal(ctx.ns.Settings:Get("djRoom"), "party")
         T.equal(page.booth.room.button.label:GetText(), "My party")
         T.contains(page.booth.next:GetText(), "for your party")
@@ -684,9 +687,9 @@ T.describe("Party radio: the details", function()
         T.falsy(page.booth.room.button:IsEnabled(), "a set stays with the room it began in")
         -- Somebody with one room only is not asked.
         local member = partied()
-        member.ns.UI:ShowPage("station")
+        member.ns.UI:ShowPage("now")
         member.wow:Advance(0.2)
-        local other = member.ns.UI.window.pages.station
+        local other = member.ns.UI.window.pages.now
         T.falsy(other.booth.room:IsShown())
         T.truthy(other.booth.air:IsShown(), "a plain guild member may DJ for the party")
         T.contains(other.booth.next:GetText(), "for your party")

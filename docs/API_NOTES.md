@@ -40,6 +40,32 @@ switching "Sound in Background" on takes effect for a window that is already
 in the background, and whether new audio files need a full client restart or
 only `/reload`. The addon tells players to restart.
 
+## Addon states: the bridge to the companion app
+
+The companion app and the addon talk through the character's `AddOns.txt`
+([BRIDGE.md](BRIDGE.md)). Every call below is in Blizzard's generated
+documentation for Forever (`tests/fixtures/forever_api.lua`).
+
+| Function | Used for | Source | Confidence | Live check |
+| --- | --- | --- | --- | --- |
+| `C_AddOns.DoesAddOnExist` | Whether the helper addons are installed | UI | High | Yes |
+| `C_AddOns.GetAddOnEnableState(name, guid)` | Reading a bit of the app's lane (2 = enabled) | UI | High | Yes |
+| `C_AddOns.EnableAddOn`, `DisableAddOn(name, guid)` | Setting a bit of the addon's lane | UI | High | Yes |
+| `C_AddOns.SaveAddOns()` | Writing the lane to disk at once | UI | High (exists) / **unknown: how long it takes, whether it hitches** | **Yes** |
+| `C_AddOns.ResetAddOns()` | Reading the file from disk again | UI | High (exists) / **unknown: whether it re-reads the file every time** | **Yes** |
+| `C_AddOns.LoadAddOn` | Running `Inbox.lua` through a slot helper | UI | High | Yes |
+| `UnitGUID("player")` | The character the states are kept under | UI | High | No |
+| `AddonList:IsShown()` | Leaving the player's addon list alone while it is open | Wisp AI's Forever addon reads it | Medium | No |
+
+The same mechanism runs on this client in another addon: on 7 December 2026
+the Wisp AI addon and its desktop app were running against the author's
+game, with 1,142 of its helper lines in one character's `AddOns.txt`. That
+shows the client allows it; it does not test this addon's code.
+
+Unknown until tried: whether the bridge keeps working in combat and inside
+dungeons (addon messages stop there, but this is not an addon message), how
+quickly a save reaches the disk, and Blizzard's view of a live side channel.
+
 ## Time
 
 | Function | Used for | Source | Confidence | Live check |

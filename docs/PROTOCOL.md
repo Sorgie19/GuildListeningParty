@@ -66,6 +66,7 @@ guild or that group:
 | `E` | END | `session`, `rev` | The DJ, going off air |
 | `Q` | QUERY | `version` | Anyone: 8 s after login, 2 s after joining a group, on tuning in to silence, before going on air, when a set that was followed ends while the other room has one, and after having been cut off by a restricted area |
 | `L` | LISTEN | `session`, `on`, `version` | A listener: a few seconds after tuning in to a set, every 60 s after that, when somebody asks what is on, and on tuning out or logging out |
+| `T` | TRACK | `session`, `track`, `title`, `artist` | The DJ, with every STATE whose current song is a SoundCloud track |
 | `O` | POLICY | `on`, `at`, `by` | An officer changing the open decks setting; anyone passing it on |
 
 ### STATE: the whole programme
@@ -94,6 +95,33 @@ Example, song 12 playing and song 4 announced:
 A programme that contradicts itself (a start time without a song, a next
 song that starts before the current one ends, a beginning that is not
 inside the song) is rejected whole.
+
+### Song numbers
+
+A song is a number, and there are two kinds:
+
+| Numbers | Song |
+| --- | --- |
+| 1 to 999,999 | A song shipped in the addon (its number in the song list) |
+| 1,000,000,000,001 to 1,999,999,999,999 | A SoundCloud track: 1,000,000,000,000 plus SoundCloud's own number for it |
+
+Anything in between is refused. A copy plays a shipped song from its own
+files, and a SoundCloud track through the companion app
+([BRIDGE.md](BRIDGE.md)), which streams it from the spot the programme has
+reached. A SoundCloud track can therefore begin at any second (`offset` is
+not limited to join points), and a late listener joins at once. A song may
+be up to twelve hours long.
+
+Copies of version 0.1.0 refuse a programme whose song is a SoundCloud track
+(`bad_value`): they hear nothing until the next shipped song.
+
+### TRACK: what a SoundCloud track is called
+
+A listener's copy cannot look a SoundCloud number up, so the DJ says it:
+`title` (1 to 80 bytes) and `artist` (0 to 40), text without control
+characters, `;` or `|`. Only the DJ being followed is believed, and only
+about the set being followed. A copy that has heard nothing shows "SoundCloud
+track".
 
 ### Timing
 

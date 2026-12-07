@@ -130,7 +130,7 @@ function Diagnostics:BuildReport()
         )
         for index, slot in ipairs(session.slots) do
             add(
-                "    %d: song %d at %.0f for %ds, begun %ds in (in library: %s)",
+                "    %d: song %.0f at %.0f for %ds, begun %ds in (in library: %s)",
                 index,
                 slot.track,
                 slot.startAt,
@@ -203,12 +203,55 @@ function Diagnostics:BuildReport()
     local current = Player:GetCurrent()
     if current then
         add(
-            "  playing song %d, %s of %s",
+            "  playing song %.0f, %s of %s",
             current.trackId,
             Util.FormatDuration(Player:GetElapsed()),
             Util.FormatDuration(current.duration)
         )
     end
+
+    add("[Companion app]")
+    local Link, Companion = ns:GetModule("Link"), ns:GetModule("Companion")
+    local app = Companion:GetView()
+    local linkStats = Link:GetStats()
+    add(
+        "  link: %s%s, app: %s%s, signed in: %s",
+        Link:IsAvailable() and "yes" or "no",
+        Link:GetReason() and (" (" .. Link:GetReason() .. ")") or "",
+        app.status,
+        app.appVersion and (" " .. app.appVersion) or "",
+        yesNo(app.signedIn)
+    )
+    add(
+        "  session %d, app session %d, frame %d/%d, peer alive: %s, slots left: %d",
+        Link.sid,
+        Link.peerSid,
+        Link.sendSeq,
+        Link.recvSeq,
+        yesNo(Link:IsPeerAlive()),
+        Link:SlotsLeft()
+    )
+    add(
+        "  reads=%d saves=%d sent=%d received=%d restarts=%d apps met=%d deliveries=%d failed=%d",
+        linkStats.reads,
+        linkStats.saves,
+        linkStats.sent,
+        linkStats.received,
+        linkStats.restarts,
+        linkStats.peers,
+        linkStats.bulk,
+        linkStats.bulkFailed
+    )
+    add(
+        "  app's player: state %d, track %.0f, reason %d, clock known: %s; volume %d%s",
+        app.player.state,
+        app.player.track,
+        app.player.reason,
+        yesNo(app.player.clock),
+        Settings:Get("volume"),
+        Settings:Get("muted") and " (muted)" or ""
+    )
+    add("  SoundCloud tracks saved: %d", #(ns.Database:Get().crate or {}))
 
     add("[Clock]")
     add(
