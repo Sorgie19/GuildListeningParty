@@ -53,8 +53,18 @@ jobs:
       - name: Addon tests (mocked WoW client)
         run: .\scripts\test.ps1
 
+      # The song check reads each song's codec and length with ffprobe, which
+      # the Windows runner does not have.
+      - name: Install ffmpeg
+        run: |
+          choco install ffmpeg --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'ffmpeg did not install' }
+
       - name: Song library
-        run: node scripts/library.mjs check
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + $env:Path
+          node scripts/library.mjs check
+          if ($LASTEXITCODE -ne 0) { throw 'the song library check failed' }
 
       - name: Companion app tests
         working-directory: companion
