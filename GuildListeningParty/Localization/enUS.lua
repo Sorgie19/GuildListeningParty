@@ -589,7 +589,8 @@ L.SET_MINI_PLAYER_TIP =
 -- Mini player -----------------------------------------------------------------
 L.MINI_OPEN = "Open"
 L.MINI_BACK = "Back"
-L.MINI_BACK_TIP = "Click once to start this song again for everyone. Click twice quickly to go back to the song before it."
+L.MINI_BACK_TIP =
+    "Click once to start this song again for everyone. Click twice quickly to go back to the song before it."
 L.MINI_OPEN_TIP = "Open the Guild Listening Party window"
 L.MINI_CLOSE_TIP = "Hide this until the next set (Settings can turn it off for good)"
 

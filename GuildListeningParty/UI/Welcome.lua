@@ -128,7 +128,7 @@ local function buildWelcome()
     local content = window.content
 
     window.heading = UI.Section(content, "", 490)
-    window.heading:SetPoint("TOPLEFT", content, "TOPLEFT", 12, -10)
+    window.heading:SetPoint("TOPLEFT", content, "TOPLEFT", 16, -16)
 
     window.body = UI.Label(content, "body", "")
     window.body:SetPoint("TOPLEFT", window.heading, "BOTTOMLEFT", 0, -14)
@@ -145,11 +145,12 @@ local function buildWelcome()
     window.getApp = UI.Button(content, L.WELCOME_GET_APP, 150, 24, function()
         UI:ShowAppLink()
     end)
+    window.getApp:SetStyle("primary")
     window.getApp:SetPoint("TOPLEFT", window.status, "BOTTOMLEFT", 0, -10)
     window.getApp:SetTip(L.WELCOME_GET_APP, L.WELCOME_GET_APP_TIP)
 
     window.stepText = UI.Label(content, "small", "", "textDim")
-    window.stepText:SetPoint("BOTTOMLEFT", content, "BOTTOMLEFT", 12, 12)
+    window.stepText:SetPoint("BOTTOMLEFT", content, "BOTTOMLEFT", 16, 18)
 
     window.next = UI.Button(content, L.WELCOME_NEXT, 110, 24, function()
         if window.step < STEPS then
@@ -160,7 +161,8 @@ local function buildWelcome()
             UI:ShowPage("now")
         end
     end)
-    window.next:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -10, 6)
+    window.next:SetStyle("primary")
+    window.next:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -12, 12)
     window.back = UI.Button(content, L.WELCOME_BACK, 90, 24, function()
         window.step = math.max(1, window.step - 1)
         UI:RefreshWelcome()
@@ -169,6 +171,7 @@ local function buildWelcome()
     window.skip = UI.Button(content, L.WELCOME_SKIP, 90, 24, function()
         window:Hide()
     end)
+    window.skip:SetStyle("ghost")
     window.skip:SetPoint("RIGHT", window.back, "LEFT", -8, 0)
 
     window.step = 1

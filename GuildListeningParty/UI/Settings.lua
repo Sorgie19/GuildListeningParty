@@ -184,6 +184,7 @@ function UI.BuildSettings(page)
     page.getApp = UI.Button(content, L.WELCOME_GET_APP, 150, 22, function()
         UI:ShowAppLink()
     end)
+    page.getApp:SetStyle("primary")
     page.getApp:SetPoint("LEFT", page.sign, "RIGHT", 8, 0)
     page.getApp:SetTip(L.WELCOME_GET_APP, L.WELCOME_GET_APP_TIP)
 
@@ -286,5 +287,6 @@ function UI.RefreshSettings(page)
         page.account:SetText(L.SC_SIGNIN_UNAVAILABLE)
     end
     page.sign:SetLabel(view.signedIn and L.SC_SIGN_OUT or L.SC_SIGN_IN)
+    page.sign:SetStyle(view.signedIn and "secondary" or "primary")
     page.sign:SetUsable(ready and (view.signedIn or view.signInAvailable))
 end

@@ -178,14 +178,15 @@ function UI.ShowTooltip(owner, title, text)
     end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:ClearLines()
-    GameTooltip:AddLine(title, 1, 0.82, 0)
+    GameTooltip:AddLine(title, Theme.Color("heading"))
     text = resolve(text)
+    local r, g, b = Theme.Color("textDim")
     if type(text) == "table" then
         for _, line in ipairs(text) do
-            GameTooltip:AddLine(line, 0.93, 0.90, 0.84, true)
+            GameTooltip:AddLine(line, r, g, b, true)
         end
     elseif text and text ~= "" then
-        GameTooltip:AddLine(text, 0.93, 0.90, 0.84, true)
+        GameTooltip:AddLine(text, r, g, b, true)
     end
     GameTooltip:Show()
 end
