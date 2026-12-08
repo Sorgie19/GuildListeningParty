@@ -10,6 +10,7 @@
 //                 { ok: true, kind: 'playlist', title, tracks: [ the same ] }
 //                 { ok: false, reason: 'notfound' | 'failed' }
 //   auth        Auth        api   SoundCloudApi
+//   global      GlobalRoom (global.js): the global room; optional
 //   openExternal(url)       fetch (short links, oEmbed)
 //   version     "0.1.0"     localNow () => monotonic ms
 
@@ -37,6 +38,7 @@ class Controller {
     this.resolver = options.resolver;
     this.auth = options.auth;
     this.api = options.api;
+    this.global = options.global || null;
     this.openExternal = options.openExternal || (() => {});
     this.fetch = options.fetch;
     this.version = parseVersion(options.version);
@@ -51,7 +53,12 @@ class Controller {
 
   /** The HELLO for a link; given to the Bridge as its `hello` option. */
   hello() {
-    return encodeDown.hello({ ...this.version, signedIn: this.signedIn, signInAvailable: Boolean(this.auth && this.auth.configured) });
+    return encodeDown.hello({
+      ...this.version,
+      signedIn: this.signedIn,
+      signInAvailable: Boolean(this.auth && this.auth.configured),
+      globalAvailable: Boolean(this.global && this.global.available),
+    });
   }
 
   get signedIn() {
@@ -64,7 +71,12 @@ class Controller {
       this._onMessage(link, bytes, seenAt).catch(() => {});
     });
     bridge.on('active', (link) => this._onActive(link));
-    bridge.on('down', () => this.onChange());
+    bridge.on('down', (link) => {
+      if (this.global) {
+        this.global.linkDown(link);
+      }
+      this.onChange();
+    });
     bridge.on('up', () => this.onChange());
   }
 
@@ -189,6 +201,11 @@ class Controller {
       case 'HELLO':
         link.addonVersion = `${message.major}.${message.minor}.${message.patch}`;
         link.slotsLeft = message.proto === PROTOCOL ? message.slotsLeft : 0;
+        // A new session of the addon says again which global station it
+        // follows, if any.
+        if (this.global) {
+          this.global.linkReset(link);
+        }
         // What was playing plays on (an interface reload must not cut the
         // music): the new session's first STATE says what it wants.
         this._sendAccount(link);
@@ -244,8 +261,46 @@ class Controller {
       case 'SEARCH':
         await this._answerWithItems(link, message.req, () => this.api.searchTracks(message.query));
         break;
+      case 'GSEND':
+        this._globalSend(link, message.text);
+        break;
+      case 'GFOLLOW':
+        if (this.global) {
+          this.global.follow(link, message.station);
+          this.onChange();
+        }
+        break;
+      case 'GLIST': {
+        const items = this.global ? await this.global.list() : null;
+        if (items === null) {
+          this._sendItemsStatus(link, message.req, ITEMS.FAILED);
+        } else {
+          await this._sendItems(link, message.req, items);
+        }
+        break;
+      }
+      case 'GREPORT':
+        if (this.global) {
+          await this.global.report(message.station, message.reason);
+        }
+        break;
       default:
         break;
+    }
+  }
+
+  /** A station-protocol message for the global room (docs/GLOBAL.md, section 2). */
+  _globalSend(link, text) {
+    if (!this.global) {
+      return;
+    }
+    const type = text.split(';')[1];
+    if (type === 'L') {
+      this.global.listen(text);
+    } else if (type === 'Q') {
+      this.global.repeat(link);
+    } else {
+      this.global.publish(link, text);
     }
   }
 

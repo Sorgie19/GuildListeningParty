@@ -19,6 +19,10 @@ const UP_TYPE = Object.freeze({
   SIGNOUT: 0x11,
   LIST: 0x12,
   SEARCH: 0x13,
+  GSEND: 0x14,
+  GFOLLOW: 0x15,
+  GLIST: 0x16,
+  GREPORT: 0x17,
 });
 
 const DOWN_TYPE = Object.freeze({
@@ -28,6 +32,8 @@ const DOWN_TYPE = Object.freeze({
   BULK: 0x84,
   ACCOUNT: 0x85,
   ITEMS: 0x86,
+  GRECV: 0x87,
+  GSTATUS: 0x88,
 });
 
 const PLAYER = Object.freeze({ IDLE: 0, LOADING: 1, PLAYING: 2, BUFFERING: 3, FAILED: 4, FINISHED: 5 });
@@ -36,6 +42,9 @@ const RESOLVED = Object.freeze({ TRACK: 0, PLAYLIST: 1, NOT_FOUND: 2, NOT_SOUNDC
 const ITEMS = Object.freeze({ OK: 0, NOT_SIGNED_IN: 1, FAILED: 2, MORE: 3 });
 const LIST = Object.freeze({ PLAYLISTS: 1, LIKES: 2, UPLOADS: 3, PLAYLIST_TRACKS: 4, FOLLOWING: 5 });
 const ACCESS = Object.freeze({ PLAYABLE: 0, PREVIEW: 1, BLOCKED: 2 });
+// GSTATUS: how publishing the player's own global station goes (docs/GLOBAL.md).
+const GLOBAL = Object.freeze({ LISTED: 0, SIGNIN: 1, NAME: 2, TAKEN: 3, BANNED: 4, OFFLINE: 5, ENDED: 6, RATE: 7 });
+const REPORT_REASONS = Object.freeze({ 1: 'name', 2: 'music', 3: 'spam', 4: 'other' });
 
 const MAX_ID = 2 ** 48 - 1;
 const MAX_URL_BYTES = 300;
@@ -45,6 +54,12 @@ const MAX_ARTIST_BYTES = 40;
 const MAX_ITEMS = 500;
 const MAX_LANE_MESSAGE = 4096;
 const MAX_BULK_MESSAGE = 262144;
+// One station-protocol message (docs/PROTOCOL.md), carried for the global room.
+const MAX_STATION_TEXT = 255;
+// A global station's number is the realm time it began, in epoch seconds.
+const MAX_STATION = 2 ** 32 - 1;
+const MAX_DJ_BYTES = 40;
+const MAX_SENDER_BYTES = 24;
 
 // ---------------------------------------------------------------------------
 // Bytes
@@ -156,6 +171,11 @@ function sanitizeText(text, maxBytes) {
   return out.trim();
 }
 
+/** A global DJ's key: "sc" and their SoundCloud user number. */
+function validSender(value) {
+  return typeof value === 'string' && /^sc[0-9]{1,20}$/.test(value);
+}
+
 function validId(value) {
   return Number.isInteger(value) && value >= 1 && value <= MAX_ID;
 }
@@ -227,6 +247,18 @@ const encodeUp = {
   },
   search({ req, query }) {
     return Buffer.concat([Buffer.from([UP_TYPE.SEARCH]), uint(req, 1), Buffer.from(query, 'utf8')]);
+  },
+  gsend({ text }) {
+    return Buffer.concat([Buffer.from([UP_TYPE.GSEND]), Buffer.from(text, 'utf8')]);
+  },
+  gfollow({ station }) {
+    return Buffer.concat([Buffer.from([UP_TYPE.GFOLLOW]), uint(station, 4)]);
+  },
+  glist({ req }) {
+    return Buffer.concat([Buffer.from([UP_TYPE.GLIST]), uint(req, 1)]);
+  },
+  greport({ station, reason }) {
+    return Buffer.concat([Buffer.from([UP_TYPE.GREPORT]), uint(station, 4), uint(reason, 1)]);
   },
 };
 
@@ -323,6 +355,30 @@ function decodeUp(bytes) {
       message = { type: 'SEARCH', req, query };
       break;
     }
+    case UP_TYPE.GSEND: {
+      const length = bytes.length - reader.at;
+      const text = reader.rest();
+      if (length < 1 || length > MAX_STATION_TEXT) {
+        return null;
+      }
+      message = { type: 'GSEND', text };
+      break;
+    }
+    case UP_TYPE.GFOLLOW:
+      message = { type: 'GFOLLOW', station: reader.uint(4) };
+      break;
+    case UP_TYPE.GLIST:
+      message = { type: 'GLIST', req: reader.uint(1) };
+      break;
+    case UP_TYPE.GREPORT: {
+      const station = reader.uint(4);
+      const reason = reader.uint(1);
+      if (station < 1 || !REPORT_REASONS[reason]) {
+        return null;
+      }
+      message = { type: 'GREPORT', station, reason };
+      break;
+    }
     default:
       return null;
   }
@@ -334,6 +390,15 @@ function decodeUp(bytes) {
 // ---------------------------------------------------------------------------
 
 function itemLine(item) {
+  if (item.kind === 'station') {
+    // A global station (docs/GLOBAL.md): G, station, listeners, track,
+    // startAt, duration, sender, dj, name, title, artist.
+    return (
+      `G\t${item.station}\t${item.listeners}\t${item.track}\t${item.startAt}\t${item.duration}\t` +
+      `${item.sender}\t${sanitizeText(item.dj, MAX_DJ_BYTES)}\t${sanitizeText(item.name, 96)}\t` +
+      `${sanitizeText(item.title, MAX_TITLE_BYTES)}\t${sanitizeText(item.artist, MAX_ARTIST_BYTES)}\n`
+    );
+  }
   if (item.kind === 'playlist') {
     return `P\t${item.id}\t${item.trackCount || 0}\t${sanitizeText(item.title, MAX_TITLE_BYTES)}\n`;
   }
@@ -344,7 +409,20 @@ function itemLine(item) {
   );
 }
 
+const wholeNumber = (value, max) => Number.isInteger(value) && value >= 0 && value <= max;
+
 function usableItem(item) {
+  if (item && item.kind === 'station') {
+    return (
+      wholeNumber(item.station, MAX_STATION) &&
+      item.station >= 1 &&
+      wholeNumber(item.listeners, 9999) &&
+      wholeNumber(item.track, 9999999999999) &&
+      wholeNumber(item.startAt, MAX_STATION) &&
+      wholeNumber(item.duration, 0xffffff) &&
+      validSender(item.sender)
+    );
+  }
   if (!item || !validId(item.id)) {
     return false;
   }
@@ -355,13 +433,30 @@ function usableItem(item) {
 }
 
 const encodeDown = {
-  hello({ major, minor, patch, signedIn, signInAvailable }) {
+  hello({ major, minor, patch, signedIn, signInAvailable, globalAvailable }) {
     return Buffer.concat([
       Buffer.from([DOWN_TYPE.HELLO, PROTOCOL]),
       uint(major, 1),
       uint(minor, 1),
       uint(patch, 1),
-      Buffer.from([(signedIn ? 1 : 0) | (signInAvailable ? 2 : 0)]),
+      Buffer.from([(signedIn ? 1 : 0) | (signInAvailable ? 2 : 0) | (globalAvailable ? 4 : 0)]),
+    ]);
+  },
+  /** One station-protocol message of the followed global station. */
+  grecv({ sender, dj, text }) {
+    return Buffer.concat([
+      Buffer.from([DOWN_TYPE.GRECV]),
+      str(sender),
+      str(sanitizeText(dj, MAX_DJ_BYTES)),
+      Buffer.from(text, 'utf8'),
+    ]);
+  },
+  gstatus({ station, result, listeners = 0 }) {
+    return Buffer.concat([
+      Buffer.from([DOWN_TYPE.GSTATUS]),
+      uint(station, 4),
+      uint(result, 1),
+      uint(Math.min(listeners, 0xffff), 2),
     ]);
   },
   status({ player, track = 0, reason = 0, signedIn, clockKnown }) {
@@ -444,6 +539,20 @@ function parseItemsBody(body) {
       });
     } else if (fields[0] === 'P' && fields.length >= 4) {
       items.push({ kind: 'playlist', id: Number(fields[1]), trackCount: Number(fields[2]), title: fields[3] });
+    } else if (fields[0] === 'G' && fields.length >= 11) {
+      items.push({
+        kind: 'station',
+        station: Number(fields[1]),
+        listeners: Number(fields[2]),
+        track: Number(fields[3]),
+        startAt: Number(fields[4]),
+        duration: Number(fields[5]),
+        sender: fields[6],
+        dj: fields[7],
+        name: fields[8],
+        title: fields[9],
+        artist: fields[10],
+      });
     }
   }
   return items;
@@ -464,7 +573,16 @@ function decodeDown(bytes) {
       const minor = reader.uint(1);
       const patch = reader.uint(1);
       const flags = reader.uint(1);
-      message = { type: 'HELLO', proto, major, minor, patch, signedIn: (flags & 1) !== 0, signInAvailable: (flags & 2) !== 0 };
+      message = {
+        type: 'HELLO',
+        proto,
+        major,
+        minor,
+        patch,
+        signedIn: (flags & 1) !== 0,
+        signInAvailable: (flags & 2) !== 0,
+        globalAvailable: (flags & 4) !== 0,
+      };
       break;
     }
     case DOWN_TYPE.STATUS: {
@@ -505,6 +623,20 @@ function decodeDown(bytes) {
       message = { type: 'ITEMS', req, status, body };
       break;
     }
+    case DOWN_TYPE.GRECV: {
+      const sender = reader.str();
+      const dj = reader.str();
+      const text = reader.rest();
+      message = { type: 'GRECV', sender, dj, text };
+      break;
+    }
+    case DOWN_TYPE.GSTATUS: {
+      const station = reader.uint(4);
+      const result = reader.uint(1);
+      const listeners = reader.uint(2);
+      message = { type: 'GSTATUS', station, result, listeners };
+      break;
+    }
     default:
       return null;
   }
@@ -528,7 +660,13 @@ module.exports = {
   ITEMS,
   LIST,
   ACCESS,
+  GLOBAL,
+  REPORT_REASONS,
   MAX_ID,
+  MAX_STATION_TEXT,
+  MAX_STATION,
+  MAX_DJ_BYTES,
+  MAX_SENDER_BYTES,
   MAX_URL_BYTES,
   MAX_QUERY_BYTES,
   MAX_TITLE_BYTES,
@@ -540,6 +678,7 @@ module.exports = {
   str,
   sanitizeText,
   validId,
+  validSender,
   encodeUp,
   decodeUp,
   encodeDown,

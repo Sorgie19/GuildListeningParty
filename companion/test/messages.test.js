@@ -69,7 +69,7 @@ test('numbers out of range are refused', () => {
 
 test('every app message survives the round trip', () => {
   assert.deepEqual(decodeDown(encodeDown.hello({ major: 0, minor: 1, patch: 0, signedIn: false })), {
-    type: 'HELLO', proto: 1, major: 0, minor: 1, patch: 0, signedIn: false, signInAvailable: false,
+    type: 'HELLO', proto: 1, major: 0, minor: 1, patch: 0, signedIn: false, signInAvailable: false, globalAvailable: false,
   });
   assert.deepEqual(decodeDown(encodeDown.status({ player: 4, track: 77, reason: 2, signedIn: false, clockKnown: true })), {
     type: 'STATUS', player: 4, track: 77, reason: 2, signedIn: false, clockKnown: true,

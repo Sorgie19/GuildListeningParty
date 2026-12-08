@@ -18,6 +18,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, shell, safeStorage, dialog, nat
 
 const { Bridge } = require('./bridge');
 const { Controller } = require('./controller');
+const { GlobalRoom } = require('./global');
 const { Programme } = require('./programme');
 const { Auth } = require('./auth');
 const { SoundCloudApi } = require('./soundcloud-api');
@@ -526,7 +527,17 @@ function build() {
     getToken: (options) => state.auth.getAccessToken(options),
     onTrack: (item) => state.controller.notePermalink(item.id, item.permalink),
   });
+  // The global room (docs/GLOBAL.md): carried through the same website
+  // that signs players in to SoundCloud.
+  state.global = new GlobalRoom({
+    baseUrl: state.config.brokerUrl,
+    fetch,
+    getToken: (options) => state.auth.getAccessToken(options),
+    now: monotonicMs,
+    onChange: refreshStatus,
+  });
   state.controller = new Controller({
+    global: state.global,
     programme: state.programme,
     resolver: state.host.resolver,
     auth: state.auth,
