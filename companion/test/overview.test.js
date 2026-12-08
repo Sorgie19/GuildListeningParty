@@ -91,7 +91,8 @@ test('the app: up to date, downloading, ready, failed, a development copy', () =
   const app = (updates) => byId(buildOverview(facts({ updates }))).app;
   assert.deepEqual(app({ status: 'current' }).action, { name: 'checkUpdates', label: 'Check now' });
   assert.equal(app({ status: 'downloading', version: '0.3.1', percent: 40 }).detail, 'Version 0.3.0. Downloading version 0.3.1 (40%)...');
-  assert.deepEqual(app({ status: 'ready', version: '0.3.1' }).action, { name: 'installUpdate', label: 'Restart to update' });
+  assert.equal(app({ status: 'ready', version: '0.3.1' }).detail, 'Version 0.3.1 downloaded. Restarting to install it...');
+  assert.equal(app({ status: 'ready', version: '0.3.1' }).action, null, 'nothing to click: it restarts by itself');
   assert.deepEqual(app({ status: 'failed' }).action, { name: 'checkUpdates', label: 'Try again' });
   assert.equal(app({ status: 'off' }).action, null);
 });

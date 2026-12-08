@@ -268,11 +268,6 @@ function applyStartWithWindows() {
   app.setLoginItemSettings({ openAtLogin: state.settings.get('startWithWindows'), args: ['--hidden'] });
 }
 
-function isBusy() {
-  const status = state.programme ? state.programme.status() : null;
-  const playing = status && [PLAYER.LOADING, PLAYER.PLAYING, PLAYER.BUFFERING].includes(status.player);
-  return Boolean((state.bridge && state.bridge.active) || playing);
-}
 
 function showPlayer() {
   if (state.playerWindow && !state.playerWindow.isDestroyed()) {
@@ -543,7 +538,13 @@ function build() {
     onChange: refreshStatus,
   });
   state.programme.setMasterVolume(state.settings.get('masterVolume'));
-  state.updates = new Updates({ updater: loadUpdater(), isBusy, onChange: refreshStatus });
+  state.updates = new Updates({
+    updater: loadUpdater(),
+    onChange: refreshStatus,
+    beforeInstall: () => {
+      state.quitting = true; // the windows close instead of hiding
+    },
+  });
 }
 
 /**

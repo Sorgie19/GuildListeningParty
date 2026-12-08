@@ -128,11 +128,7 @@ function appCheck(facts) {
     case 'downloading':
       return check(`Version ${version}. Downloading version ${updates.version || 'new'} (${updates.percent || 0}%)...`, 'busy');
     case 'ready':
-      return check(
-        `Version ${updates.version} is ready. It installs by itself when the game has been closed for a while, or now:`,
-        'warn',
-        { name: 'installUpdate', label: 'Restart to update' },
-      );
+      return check(`Version ${updates.version} downloaded. Restarting to install it...`, 'busy');
     case 'failed':
       return check(`Version ${version}. Could not check for updates.`, 'warn', { name: 'checkUpdates', label: 'Try again' });
     case 'off':

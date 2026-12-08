@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { Updates, FIRST_CHECK_MS, CHECK_EVERY_MS, QUIET_CHECK_MS, QUIET_BEFORE_INSTALL_MS } = require('../src/main/updates');
+const { Updates, FIRST_CHECK_MS, CHECK_EVERY_MS, INSTALL_DELAY_MS } = require('../src/main/updates');
 
 function fakeUpdater() {
   const updater = new EventEmitter();
@@ -72,10 +72,17 @@ test('checks soon after the start, then every 15 minutes', () => {
   assert.equal(updater.checks, 2);
 });
 
-test('follows a download through to "ready", and installs on request', () => {
+test('follows a download through, and installs it by itself a moment later', () => {
   const updater = fakeUpdater();
+  const clock = timers();
   const seen = [];
-  const updates = new Updates({ updater, onChange: (state) => seen.push(state.status) });
+  let prepared = 0;
+  const updates = new Updates({
+    updater,
+    onChange: (state) => seen.push(state.status),
+    beforeInstall: () => prepared++,
+    ...clock,
+  });
   updater.emit('checking-for-update');
   updater.emit('update-available', { version: '0.3.1' });
   updater.emit('download-progress', { percent: 41.6 });
@@ -83,13 +90,30 @@ test('follows a download through to "ready", and installs on request', () => {
   updater.emit('update-downloaded', { version: '0.3.1' });
   assert.equal(updates.state.status, 'ready');
   assert.deepEqual(seen, ['checking', 'downloading', 'downloading', 'ready']);
-  assert.equal(updates.installNow(), true);
+  clock.advance(INSTALL_DELAY_MS - 1);
+  assert.equal(updater.installs.length, 0, 'the window says so first');
+  clock.advance(1);
   assert.deepEqual(updater.installs, [[true, true]], 'silently, and starts the app again');
+  assert.equal(prepared, 1, 'the app is told first, so its windows close');
+  assert.equal(updates.installNow(), false, 'once only');
+  assert.equal(updater.installs.length, 1);
+});
+
+test('installs at once whatever the app is doing: nothing waits for the game or the music', () => {
+  const updater = fakeUpdater();
+  const clock = timers();
+  const updates = new Updates({ updater, ...clock });
+  updates.start();
+  clock.advance(FIRST_CHECK_MS);
+  updater.emit('update-downloaded', { version: '0.4.3' });
+  clock.advance(INSTALL_DELAY_MS);
+  assert.equal(updater.installs.length, 1);
 });
 
 test('a failed check is reported, and does not lose a downloaded update', async () => {
   const updater = fakeUpdater();
-  const updates = new Updates({ updater });
+  const clock = timers();
+  const updates = new Updates({ updater, ...clock });
   updater.emit('error', new Error('offline'));
   assert.deepEqual([updates.state.status, updates.state.error], ['failed', 'offline']);
   updater.checkForUpdates = async () => {
@@ -100,24 +124,6 @@ test('a failed check is reported, and does not lose a downloaded update', async 
   updater.emit('update-downloaded', { version: '0.3.1' });
   updater.emit('error', new Error('offline again'));
   assert.equal(updates.state.status, 'ready');
-});
-
-test('installs by itself only after the game has been quiet for ten minutes', () => {
-  const updater = fakeUpdater();
-  const clock = timers();
-  let busy = true;
-  const updates = new Updates({ updater, isBusy: () => busy, ...clock });
-  updates.start();
-  updater.emit('update-downloaded', { version: '0.3.1' });
-  clock.advance(QUIET_BEFORE_INSTALL_MS * 3);
-  assert.equal(updater.installs.length, 0, 'not while the game is connected or music plays');
-  busy = false;
-  clock.advance(QUIET_BEFORE_INSTALL_MS - QUIET_CHECK_MS);
-  busy = true;
-  clock.advance(QUIET_CHECK_MS);
-  busy = false;
-  clock.advance(QUIET_BEFORE_INSTALL_MS - QUIET_CHECK_MS);
-  assert.equal(updater.installs.length, 0, 'the quiet time starts again after the game was back');
-  clock.advance(QUIET_CHECK_MS * 2);
-  assert.equal(updater.installs.length, 1);
+  clock.advance(INSTALL_DELAY_MS);
+  assert.equal(updater.installs.length, 1, 'and still installs it');
 });

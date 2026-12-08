@@ -11,6 +11,17 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [Unreleased]
+
+### Changed
+
+- **The companion app installs an update the moment it has downloaded it**,
+  restarting by itself, instead of waiting until the game had been closed
+  for ten minutes. Nothing to click. SoundCloud music it is playing stops
+  for the few seconds the restart takes and then carries on where everyone
+  else is. If the addon was updated too, it says so in chat: restart the
+  game to load it.
+
 ## [0.4.2] - 2026-12-08
 
 ### Added
