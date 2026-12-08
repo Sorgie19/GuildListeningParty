@@ -179,6 +179,16 @@ function Audience:OnListen(senderKey, message, room)
     Events:Publish("AUDIENCE_CHANGED")
 end
 
+--- Whether `key` said lately that they listen to the station numbered `id`
+--- in `room` (a vote to skip counts only from such a listener).
+function Audience:Listens(key, room, id)
+    local entry = self.heard[key]
+    return entry ~= nil
+        and entry.station == id
+        and entry.room == room
+        and Compat.Uptime() - entry.at <= Constants.LISTEN_TIMEOUT
+end
+
 --- How many listeners the station numbered `id` in `room` has: those heard
 --- lately (never its host), and with `withSelf` this player too, when they
 --- listen to it and are listed.

@@ -78,6 +78,8 @@ local SCHEMA = {
     songGap = { default = Constants.TRACK_GAP, valid = wholeNumber(0, Constants.MAX_SONG_GAP) },
     -- DJ: listeners may ask for songs (song requests).
     takeRequests = { default = true, valid = isBoolean },
+    -- DJ: listeners may vote to skip a song, and how many have to.
+    skipVotes = { default = "off", valid = oneOf(Constants.SKIP_MODES) },
     -- DJ: what the player's station is called; empty is "<Name>'s Station".
     -- Only a name that is already clean (see Util.CleanName) is kept.
     stationName = {

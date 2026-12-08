@@ -183,6 +183,11 @@ local function wire()
         module("Companion"):Sync()
     end, Bootstrap)
 
+    Events:Subscribe("AUDIENCE_CHANGED", function()
+        -- A listener came or went: the votes to skip are measured afresh.
+        module("Booth"):CheckVotes()
+    end, Bootstrap)
+
     Events:Subscribe("COMPANION_CHANGED", function(readyChanged)
         if readyChanged then
             module("Station"):OnCompanionChanged()

@@ -38,6 +38,7 @@ local Booth = ns:NewModule("Booth")
 
 local HEARTBEAT_KEY = "booth.heartbeat"
 local REASSERT_KEY = "booth.reassert"
+local VOTES_KEY = "booth.votes"
 
 local function module(name)
     return ns:GetModule(name)
@@ -65,6 +66,8 @@ function Booth:Initialize()
     self.lastAssertAt = nil
     self.generation = 0 -- cancels the "song is over" timer
     self.requestedBy = {} -- song number -> name of the listener who asked for it
+    self.votes = { slot = nil, voters = {} } -- votes to skip the song that is on
+    self.votesSent = 0 -- the count the listeners were last told
 end
 
 -------------------------------------------------------------------------------
@@ -152,8 +155,45 @@ function Booth:GetStationName()
     return module("Station"):DefaultName(module("Roster"):GetPlayerKey() or "?")
 end
 
+--- The vote to skip setting as the STATE's `skip`: 0 off, 1 more than
+--- half, 2 two-thirds.
+local function skipMode()
+    for index, mode in ipairs(Constants.SKIP_MODES) do
+        if mode == ns.Settings:Get("skipVotes") then
+            return index - 1
+        end
+    end
+    return 0
+end
+
+--- The key of the song that is on ("track:startAt", as listeners write
+--- it), or nil.
+local function currentSlot(self)
+    if self.track == 0 then
+        return nil
+    end
+    return self.track .. ":" .. self.startAt
+end
+
+--- The votes to skip the song that is on, from players who still listen,
+--- and how many listen.
+local function tally(self)
+    local Audience = module("Audience")
+    local listeners = Audience:CountFor(self.room, self.station, false)
+    local votes = 0
+    if self.votes.slot ~= nil and self.votes.slot == currentSlot(self) then
+        for key in pairs(self.votes.voters) do
+            if Audience:Listens(key, self.room, self.station) then
+                votes = votes + 1
+            end
+        end
+    end
+    return votes, listeners
+end
+
 --- The programme as a STATE message's fields.
 function Booth:Snapshot()
+    local votes = tally(self)
     return {
         station = self.station,
         name = self:GetStationName(),
@@ -172,6 +212,8 @@ function Booth:Snapshot()
         -- QUERY included), so that a newcomer knows the busiest station
         -- from the answers alone.
         listeners = math.min(module("Audience"):CountFor(self.room, self.station, false), Constants.MAX_LISTENERS),
+        skip = skipMode(),
+        votes = math.min(votes, Constants.MAX_VOTES),
     }
 end
 
@@ -207,7 +249,9 @@ end
 --- Sends the programme, and the name of its song where the others need it.
 local function announce(self)
     self.lastAssertAt = Compat.Uptime()
-    module("Comm"):SendState(self:Snapshot(), self.room)
+    local snapshot = self:Snapshot()
+    self.votesSent = snapshot.votes
+    module("Comm"):SendState(snapshot, self.room)
     sayTitle(self)
 end
 
@@ -361,8 +405,10 @@ local function reset(self)
     clearProgramme(self)
     self.queue = {}
     self.requestedBy = {}
+    self.votes = { slot = nil, voters = {} }
     module("Scheduler"):StopTicker(HEARTBEAT_KEY)
     module("Scheduler"):CancelDebounce(REASSERT_KEY)
+    module("Scheduler"):CancelDebounce(VOTES_KEY)
     -- The requests that waited for this station are void.
     module("Requests"):ClearPending()
 end
@@ -691,6 +737,74 @@ function Booth:Skip()
     return self:Play(id)
 end
 
+-------------------------------------------------------------------------------
+-- Vote to skip
+--
+-- With the setting "skipVotes" on, listeners may vote to skip the song that
+-- is on (VOTE, naming the song). The DJ's copy counts the voters among the
+-- station's listeners of the moment (fresh LISTEN messages naming it): a
+-- vote from somebody who stopped listening no longer counts, and the
+-- listeners who are left are what the votes are measured against. It skips
+-- when the votes are more than half of the listeners ("half"), or at least
+-- two-thirds of them ("twothirds"), and at least SKIP_MIN_VOTES. The STATE
+-- carries the count, so that listeners see "2 of 5". Votes are for one
+-- song: a vote naming another is ignored.
+-------------------------------------------------------------------------------
+
+--- Whether `votes` of `listeners` are enough under `mode` (1 half, 2
+--- two-thirds).
+local function enough(mode, votes, listeners)
+    if votes < Constants.SKIP_MIN_VOTES then
+        return false
+    elseif mode == 1 then
+        return votes * 2 > listeners
+    elseif mode == 2 then
+        return votes * 3 >= listeners * 2
+    end
+    return false
+end
+
+--- A VOTE arrived from `senderKey` in `room`.
+function Booth:OnVote(senderKey, message, room)
+    if not self.onAir or room ~= self.room or message.station ~= self.station or skipMode() == 0 then
+        return
+    end
+    local slot = currentSlot(self)
+    if not slot or message.slot ~= slot then
+        return -- a vote about a song that is over, or not yet on
+    end
+    if self.votes.slot ~= slot then
+        self.votes = { slot = slot, voters = {} }
+    end
+    self.votes.voters[senderKey] = true
+    self:CheckVotes()
+end
+
+--- Skips when the votes are enough; otherwise tells the listeners the count
+--- when it changed (a vote came, or a voter or listener went).
+function Booth:CheckVotes()
+    local mode = skipMode()
+    if not self.onAir or mode == 0 or not currentSlot(self) then
+        return
+    end
+    local votes, listeners = tally(self)
+    if enough(mode, votes, listeners) then
+        self.votes = { slot = nil, voters = {} }
+        say(ns.L.BOOTH_MSG_VOTED_SKIP, votes, listeners)
+        self:Skip()
+        return
+    end
+    if votes ~= self.votesSent then
+        -- A moment later, so that a burst of votes goes out as one message.
+        module("Scheduler"):Debounce(VOTES_KEY, 0.5, function()
+            if self.onAir then
+                announce(self)
+                Events:Publish("BOOTH_CHANGED")
+            end
+        end)
+    end
+end
+
 --- Adds a song to the end of the queue. With nothing playing, the queue
 --- starts right away.
 function Booth:Enqueue(trackId)
@@ -808,6 +922,15 @@ function Booth:OnSettingChanged(key)
         else
             Events:Publish("BOOTH_CHANGED")
         end
+    elseif key == "skipVotes" then
+        -- Listeners see at once whether they may vote, and how many must.
+        self.votes = { slot = nil, voters = {} }
+        if self.onAir then
+            self.rev = self.rev + 1
+            broadcast(self)
+        else
+            Events:Publish("BOOTH_CHANGED")
+        end
     elseif key == "takeRequests" then
         -- Listeners see at once whether they may ask for songs.
         if not ns.Settings:Get("takeRequests") then
@@ -867,6 +990,11 @@ function Booth:GetView()
     view.canSeek = self.onAir and current and Library:SeekPoint(current, 0) ~= nil or false
     -- Who asked for a song, beside the queue (queueBy) and Up next (nextBy).
     view.queueBy, view.takeRequests = {}, ns.Settings:Get("takeRequests")
+    -- Votes to skip the song that is on, of how many listening.
+    view.skipVotes = ns.Settings:Get("skipVotes")
+    if self.onAir and skipMode() > 0 then
+        view.votes, view.voteOf = tally(self)
+    end
     for index, id in ipairs(self.queue) do
         view.queue[index] = Library:Get(id)
         view.queueBy[index] = self.requestedBy[id]

@@ -41,6 +41,11 @@ for players: what changed for them, in plain words.
   answers **Queue**, **Next** or **Decline**, and you are told in chat. The
   DJ's queue shows who asked for each song. A DJ who would rather not take
   requests unticks **Take requests**.
+- **Vote to skip.** A DJ can let listeners vote against the song that is
+  on ("Vote to skip" in the booth: more than half, or two-thirds, of the
+  listeners, and at least two). Listeners click **Vote to skip** on Now
+  Playing or in the mini player, or type `/glp vote`, and see how many have
+  voted. Off unless the DJ turns it on.
 
 ### Changed
 

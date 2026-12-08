@@ -143,6 +143,14 @@ function kinds.listeners(text)
     return integer(text, 4, Constants.MAX_LISTENERS)
 end
 
+-- A song of a programme: "<track>:<startAt>", what a vote to skip names.
+function kinds.slot(text)
+    if #text > Constants.SLOT_KEY_LENGTH or not text:find("^%d+:%d+$") then
+        return nil
+    end
+    return text
+end
+
 -- The DJ's answer to a request. A word this version does not know (a later
 -- one may add some) is read, and then left alone.
 function kinds.outcome(text)
@@ -220,6 +228,10 @@ local SCHEMAS = {
         { "requester", "name" },
         { "outcome", "outcome" },
     },
+    [MSG.VOTE] = {
+        { "station", "time" },
+        { "slot", "slot" }, -- the song voted against
+    },
 }
 
 -- Where a protocol-1 message carries its sender's version: the field's
@@ -255,6 +267,7 @@ local function write(kind, value)
         or kind == "stationName"
         or kind == "reason"
         or kind == "outcome"
+        or kind == "slot"
     then
         if type(value) ~= "string" then
             return nil
@@ -655,6 +668,11 @@ function Comm:SendDecision(values, room)
     return self:Queue(MSG.DECISION, Comm.Encode(MSG.DECISION, values), room, true)
 end
 
+--- A listener's vote to skip the song `slot` of the station `station`.
+function Comm:SendVote(station, slot, room)
+    return self:Queue(MSG.VOTE, Comm.Encode(MSG.VOTE, { station = station, slot = slot }), room)
+end
+
 --- The open decks setting. It is the guild's, so it only ever goes there.
 function Comm:SendPolicy(on, at, by)
     return self:Queue(MSG.POLICY, Comm.Encode(MSG.POLICY, { on = on, at = at, by = by }), "guild")
@@ -828,6 +846,8 @@ function Comm:OnAddonMessage(prefix, text, channel, sender)
         ns:GetModule("Requests"):OnRequest(senderKey, message, room)
     elseif message.type == MSG.DECISION then
         ns:GetModule("Requests"):OnDecision(senderKey, message, room)
+    elseif message.type == MSG.VOTE then
+        ns:GetModule("Booth"):OnVote(senderKey, message, room)
     end
 end
 

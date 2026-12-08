@@ -41,6 +41,7 @@ local files = {
     "test_guild_radio",
     "test_stations",
     "test_requests",
+    "test_votes",
     "test_regressions",
     "test_fuzz",
     "test_link",

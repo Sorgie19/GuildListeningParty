@@ -74,6 +74,7 @@ members of that guild or that group:
 | `K` | CLOSE | `station`, `host` | An officer ending somebody else's guild station (see [Closing a station](#closing-a-station)) |
 | `R` | REQUEST | `station`, `req`, `track`, `duration`, `title`, `artist` | A listener asking the station's DJ for a SoundCloud track (see [Song requests](#song-requests)) |
 | `D` | DECISION | `station`, `req`, `requester`, `outcome` | The DJ, answering a request |
+| `V` | VOTE | `station`, `slot` | A listener voting to skip the song that is on (see [Vote to skip](#vote-to-skip)) |
 
 In protocol 1 the first field of STATE, END, LISTEN and TRACK was called
 `session` (a "set"); it is the same number. The fields after `offset`, the
@@ -97,8 +98,8 @@ one of them brings a listener fully up to date and a lost one does no harm.
 | `offset` | Where in the song the DJ began it, in whole seconds; `0` for its start. The sound begins at `startAt + offset` |
 | `name` | What the station is called: at most 32 characters (and 96 bytes), no control characters, no `;` and no `\|`. Empty means "not named", which a listener shows as "<first name>'s Station". The DJ's copy sends "<first name>'s Station" itself until the DJ names it |
 | `crossfade` | Kept for a later version (seconds of crossfade, 0 to 12). Always `0` for now |
-| `skip` | Kept for a later version (vote to skip: 0 off, 1 more than half, 2 two-thirds). Always `0` for now |
-| `votes` | Kept for a later version (votes to skip the song that is on, 0 to 999). Always `0` for now |
+| `skip` | Vote to skip: `0` off, `1` more than half of the listeners, `2` at least two-thirds |
+| `votes` | Votes to skip the song that is on, as the host counts them (0 to 999) |
 | `listeners` | How many listen to the station, as its host counts them (fresh LISTEN messages naming it, see [Who is listening](#who-is-listening)), 0 to 9999. Counted afresh for every STATE, heartbeats and answers to QUERY included, so that a copy that has just asked knows the busiest station from the answers alone |
 
 Every field from `offset` on may be left off the end of the message, which
@@ -395,6 +396,34 @@ while the station's STATE says it takes requests (`flags` bit 2).
   ends, and when the DJ stops taking requests (both sides).
 - Who asked for a song is kept by the DJ's copy, which shows it in the
   queue and in Up next; the other listeners are not told.
+
+### Vote to skip
+
+A DJ may let the listeners vote to skip the song that is on (the STATE's
+`skip`: 1 more than half of the listeners, 2 at least two-thirds of them;
+0 no votes).
+
+- A listener votes once per song with VOTE: `station` and `slot`, the
+  song's key `<track>:<startAt>` as the programme gives it (the song whose
+  turn it is). Only a listener of that station (not its DJ), tuned in, can
+  vote.
+- The host counts the voters for the song that is on who are among the
+  station's listeners of the moment (fresh LISTEN messages naming it, as in
+  [Who is listening](#who-is-listening)): a vote from somebody who stopped
+  listening no longer counts, and the listeners who are left are what the
+  votes are measured against. A second vote by the same listener, a vote
+  for another song or another station, and any vote while `skip` is 0 are
+  ignored.
+- It skips (as its Next song button does) when the votes are more than half
+  of the listeners (`skip` 1), or at least two-thirds of them (`skip` 2),
+  and at least 2; its DJ is told in chat. It checks again whenever a vote
+  comes or a listener comes or goes.
+- Every STATE carries the count for the song that is on (`votes`), and the
+  host sends one half a second after the count changes, so that listeners
+  show "Vote to skip (2 of 5)" (of the host's `listeners`). With a new song
+  the count starts at 0.
+- A listener who chose not to be on the list of listeners sends no LISTEN,
+  so their vote does not count.
 
 ## Open decks
 

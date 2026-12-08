@@ -83,6 +83,11 @@ local function build()
     end)
     frame.tune:SetPoint("RIGHT", frame.open, "LEFT", -6, 0)
 
+    -- Vote to skip, shown while there is a vote to cast; the volume moves
+    -- along for it.
+    frame.vote = UI.VoteButton(frame, 76, 20, L.MINI_VOTE, L.MINI_VOTED)
+    frame.vote:SetPoint("RIGHT", frame.tune, "LEFT", -6, 0)
+
     frame.volumeControls = UI.VolumeControls(frame)
     frame.volumeControls.mute:SetPoint("RIGHT", frame.tune, "LEFT", -8, 0)
 
@@ -165,6 +170,13 @@ function Mini:Refresh()
     end
     frame.tune:SetLabel(view.tunedIn and L.TUNE_OUT or L.TUNE_IN)
     frame.tune:SetActive(view.tunedIn)
+    local voting = frame.vote:Update(view)
+    if frame.voting ~= voting then
+        frame.voting = voting
+        local mute = frame.volumeControls.mute
+        mute:ClearAllPoints()
+        mute:SetPoint("RIGHT", voting and frame.vote or frame.tune, "LEFT", -8, 0)
+    end
     UI.RefreshVolume(frame.volumeControls)
     frame:Show()
 end

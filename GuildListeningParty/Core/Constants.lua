@@ -35,7 +35,16 @@ Constants.MSG = {
     CLOSE = "K", -- an officer ends somebody's guild station
     REQUEST = "R", -- a listener asks the DJ to play a SoundCloud track
     DECISION = "D", -- the DJ's answer to a request
+    VOTE = "V", -- a listener's vote to skip the song that is on
 }
+
+-- Vote to skip, the DJ's setting "skipVotes", in the order of the STATE's
+-- `skip` field (0, 1, 2): off, more than half of the listeners, at least
+-- two-thirds of them. Either way it takes at least SKIP_MIN_VOTES.
+Constants.SKIP_MODES = { "off", "half", "twothirds" }
+Constants.SKIP_MIN_VOTES = 2
+-- A song's key ("track:startAt") in a VOTE is at most this long.
+Constants.SLOT_KEY_LENGTH = 32
 
 -- Song requests. A DJ's answer is one of these outcomes.
 Constants.REQUEST_OUTCOMES = { queued = true, next = true, declined = true }

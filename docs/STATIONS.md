@@ -219,6 +219,26 @@ the tuned station.
 
 ## Phase C: vote to skip
 
+**Status: done** (2026-12-07; `Booth.lua` counts, `Station.lua` votes,
+tests in `tests/test_votes.lua`). Settled or different from the plan below:
+
+- **Thresholds**: "half" means *more than* half of the listeners, "two-thirds"
+  *at least* two-thirds; always at least 2 votes. The listeners are those of
+  the moment (fresh L), checked again whenever one comes or goes, so a
+  listener leaving can tip a vote, and a voter who leaves takes their vote
+  along. A player who chose not to be listed sends no L, so their vote does
+  not count (the tooltip says so).
+- **The count** goes out half a second after it changes (a STATE without a
+  new rev; listeners take `skip`, `votes` and `listeners` from every STATE)
+  and with every heartbeat; the "of" in "2 of 5" is the host's `listeners`
+  (or the copy's own count, when that is higher).
+- **Where**: **Vote to skip (n of m)** next to Tune out on Now Playing, and a
+  short "Skip? n/m" in the mini player (the volume moves along for it);
+  `/glp vote` does the same. The DJ's setting is a "Vote to skip:" drop-down
+  in the booth, and the booth's hint shows the count to the DJ.
+- On skipping, only the DJ is told in chat; listeners simply hear the next
+  song.
+
 - The DJ's setting `skipVotes`: off (default), half, two-thirds. It is sent
   in STATE (`skip`: 0, 1, 2).
 - A listener clicks **Vote to skip** (once per song): `V` with the slot's

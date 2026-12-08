@@ -197,6 +197,13 @@ function Diagnostics:BuildReport()
         Requests.counters.asked
     )
 
+    add(
+        "  vote to skip: %s; this song %s of %s",
+        Settings:Get("skipVotes"),
+        tostring(booth.votes or view.votes or 0),
+        tostring(booth.voteOf or view.voteOf or 0)
+    )
+
     add("[Sound]")
     local channel = Settings:Get("channel")
     add("  can play files: %s, channel: %s", yesNo(Compat.CanPlayFiles()), channel)

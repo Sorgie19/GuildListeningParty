@@ -44,6 +44,7 @@ local HANDOVER_WINDOW = 5
 function Station:Initialize()
     self.stations = {} -- key ("room:number") -> station (see newStation)
     self.closed = {} -- key -> true: stations an officer closed, never taken back
+    self.voted = {} -- station key -> key of the song this player voted to skip
     self.session = nil -- the tuned station: one of self.stations, played here
     self.choice = nil -- key of the station the player picked; nil: automatic
     self.settleUntil = nil -- an automatic choice waits until then (uptime)
@@ -272,6 +273,8 @@ local function newStation(self, djKey, state, tier, mine, room)
         flags = state.flags,
         tier = tier,
         reported = state.listeners or 0, -- how many listen, as its host says
+        skip = state.skip or 0, -- vote to skip: 0 off, 1 half, 2 two-thirds
+        votes = state.votes or 0, -- votes to skip the song that is on
         lastHeard = Compat.Uptime(),
         lost = false,
         slots = buildSlots(state),
@@ -364,6 +367,7 @@ end
 --- was the one heard here.
 local function forget(self, station)
     self.stations[station.key] = nil
+    self.voted[station.key] = nil
     if self.session == station then
         self.session = nil
         return true
@@ -598,13 +602,16 @@ function Station:Accept(senderKey, state, tier, room)
         known.lastHeard, known.tier, known.flags, known.lost = Compat.Uptime(), tier, state.flags, false
         known.name = nameFor(self, state.name, senderKey)
         known.reported = state.listeners or 0
+        -- The vote count can change without a new programme (rev).
+        local counted = known.skip ~= (state.skip or 0) or known.votes ~= (state.votes or 0)
+        known.skip, known.votes = state.skip or 0, state.votes or 0
         local changed = state.rev > known.rev
         if changed then
             updateProgramme(known, state)
         end
         if known == self.session and (changed or wasLost) then
             self:Refresh()
-        elseif changed or wasLost then
+        elseif changed or wasLost or counted then
             Events:Publish("STATION_CHANGED")
         end
         return
@@ -1239,6 +1246,37 @@ function Station:TuneTo(key)
     return true
 end
 
+--- Votes to skip the song that is on, on the station heard here. Returns
+--- true, or false and why: "onair" (the player's own station: Next song),
+--- "tunedout", "off" (its DJ takes no votes), "nosong", "voted" (once a
+--- song).
+function Station:Vote()
+    local session = self.session
+    if not session then
+        return false, "tunedout"
+    end
+    if session.mine then
+        return false, "onair"
+    end
+    if not ns.Settings:Get("tunedIn") then
+        return false, "tunedout"
+    end
+    local view = self:GetView()
+    if view.skipMode == 0 then
+        return false, "off"
+    end
+    if not view.voteSlot then
+        return false, "nosong"
+    end
+    if view.voted then
+        return false, "voted"
+    end
+    self.voted[session.key] = view.voteSlot
+    module("Comm"):SendVote(session.id, view.voteSlot, session.room)
+    Events:Publish("STATION_CHANGED")
+    return true
+end
+
 --- An officer ends somebody else's guild station: it is closed for everyone
 --- (CLOSE), and its host is expected to go off air. Returns true, or false
 --- and why: "unknown", "rank" (not an officer), "mine" (their own station:
@@ -1413,6 +1451,16 @@ function Station:GetView()
     local now = module("Clock"):Now()
     local active, upcoming = locate(session.slots, now)
     local playing = Player:GetCurrent()
+
+    -- Vote to skip: for a listener of somebody else's station that allows it,
+    -- while a song is on. voteSlot is that song's key.
+    view.skipMode = session.skip or 0
+    if not session.mine and view.skipMode > 0 and active then
+        view.voteSlot = active.key
+        view.votes = session.votes or 0
+        view.voteOf = audienceOf(session, true)
+        view.voted = self.voted[session.key] == active.key
+    end
 
     local heard -- the slot of the song actually sounding here
     if playing then

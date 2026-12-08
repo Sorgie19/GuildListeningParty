@@ -112,6 +112,12 @@ minutes or when the station ends. The DJ's **Take requests** tick (or
 `/glp requests on`, `/glp requests off`) opens and closes them; they are
 open by default.
 
+**Vote to skip.** In the booth, "Vote to skip" lets your listeners vote
+against the song that is on: **More than half** or **Two-thirds** of those
+listening (and at least two) skip it for everyone. Listeners get a **Vote to
+skip (2 of 5)** button on Now Playing and in the mini player (or
+`/glp vote`), one vote per song. It is off by default.
+
 **Starting anywhere in a song.** While you are on air and a song is on,
 **click on the progress bar** and the song jumps to that spot for everyone,
 to the nearest ten seconds. It works while the song is still counting down
@@ -172,6 +178,7 @@ can take over from whoever is.
 | `/glp station name <text>` | Name your station; with no text it is called after you again |
 | `/glp request <link>` | Ask the DJ of the station you hear to play a SoundCloud track (needs the companion app) |
 | `/glp requests`, `/glp requests on`, `/glp requests off` | DJ: list the requests waiting; take requests or not |
+| `/glp vote` | Vote to skip the song that is on, when the DJ lets listeners vote |
 | `/glp now` | Say what is on air |
 | `/glp who` | Say who is on air and who is listening |
 | `/glp songs` | List the songs |

@@ -99,6 +99,19 @@ A DJ and a listener, both with the companion app running.
 | R7 | The DJ unticks **Take requests** | The listener's Request button greys out within a second or two; what waited is gone | - |
 | R8 | A listener without the app tries `/glp request <link>` | "The companion app is not running." | - |
 
+## 2e. Vote to skip (ten minutes)
+
+A DJ and three or four listeners, all on the list of listeners.
+
+| # | Do | Expect | If not |
+| --- | --- | --- | --- |
+| V1 | The DJ sets **Vote to skip** to **More than half** in the booth | Within a second or two every listener has **Vote to skip (0 of N)** next to Tune out, and "Skip? 0/N" in the mini player | No button: the listener is tuned out, or no song is on |
+| V2 | One listener votes | Their button reads "Voted (1 of N)" and greys out; the others see 1 of N within a second or two; the DJ's booth says "Votes to skip this song: 1 of N" | - |
+| V3 | Enough listeners vote (3 of 4, or 2 of 3) | The song changes for everyone within a few seconds; the DJ is told "Your listeners voted to skip the song" | Not skipped: compare N with the DJ's Stations tab count; hidden listeners do not count |
+| V4 | With 2 of 4 votes, a listener who did not vote tunes out | 2 of 3: the song is skipped | - |
+| V5 | **Two-thirds**, four listening: two vote | Nothing; a third vote skips | - |
+| V6 | `/glp vote` twice on one song; the DJ types `/glp vote` | "You already voted"; the DJ is told to use Next song | - |
+
 ## 2a. In a party (ten minutes)
 
 Two characters in one party, both with the addon and both outside any

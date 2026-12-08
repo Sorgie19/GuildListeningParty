@@ -347,6 +347,29 @@ function SlashCommands.Request(text, done)
     end)
 end
 
+--- Why a vote to skip could not be cast, in words.
+local VOTE_ERRORS = {
+    onair = "VOTE_ERR_ONAIR",
+    tunedout = "REQUEST_ERR_NOSTATION",
+    off = "VOTE_ERR_OFF",
+    nosong = "VOTE_ERR_NOSONG",
+    voted = "VOTE_ERR_VOTED",
+}
+
+--- Votes to skip the song that is on, and says how it went. Shared by
+--- `/glp vote` and the Vote to skip buttons.
+function SlashCommands.Vote()
+    local Station = module("Station")
+    local ok, why = Station:Vote()
+    if not ok then
+        say(ns.L[VOTE_ERRORS[why] or "VOTE_ERR_NOSONG"])
+        return false
+    end
+    local view = Station:GetView()
+    say(ns.L.CMD_MSG_VOTED, (view.votes or 0) + 1, math.max(view.voteOf or 0, 1))
+    return true
+end
+
 --- The DJ answers a request (see Requests:Answer), and says why when that
 --- did not work. Shared by the Requests list on Now Playing.
 function SlashCommands.AnswerRequest(requesterKey, outcome)
@@ -513,6 +536,10 @@ define("request", "HELP_REQUEST", function(argument)
     if SlashCommands.Request(argument) then
         say(ns.L.SC_MSG_WORKING)
     end
+end)
+
+define("vote", "HELP_VOTE", function()
+    SlashCommands.Vote()
 end)
 
 define("requests", "HELP_REQUESTS", function(argument)

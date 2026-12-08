@@ -243,6 +243,31 @@ function UI.VolumeControls(parent)
     return controls
 end
 
+--- The Vote to skip button, for any frame: the page and the mini player.
+--- `format` and `votedFormat` are its labels before and after voting, with
+--- the count ("%d of %d"). button:Update(view) shows it while there is a
+--- vote to cast (a listener of a station that takes votes, a song on), and
+--- returns whether it is shown.
+function UI.VoteButton(parent, width, height, format, votedFormat)
+    local button = UI.Button(parent, "", width, height, function()
+        ns.SlashCommands.Vote()
+    end)
+    button:SetTip(L.VOTE_TIP_TITLE, L.VOTE_TIP)
+    button:Hide()
+    function button:Update(view)
+        local shown = view.voteSlot ~= nil and view.tunedIn == true
+        self:SetShown(shown)
+        if shown then
+            local votes = view.votes or 0
+            local of = math.max(view.voteOf or 0, votes, 1)
+            self:SetLabel(string.format(view.voted and votedFormat or format, votes, of))
+            self:SetUsable(not view.voted)
+        end
+        return shown
+    end
+    return button
+end
+
 --- Shows the volume, and hides it where there is no companion app to play
 --- SoundCloud (the game's own songs follow the game's sliders).
 function UI.RefreshVolume(controls)
@@ -270,6 +295,14 @@ local function roomOptions()
     return {
         { value = "guild", text = L.ROOM_GUILD },
         { value = "party", text = L.ROOM_PARTY },
+    }
+end
+
+local function skipOptions()
+    return {
+        { value = "off", text = L.SKIP_OFF },
+        { value = "half", text = L.SKIP_HALF },
+        { value = "twothirds", text = L.SKIP_TWOTHIRDS },
     }
 end
 
@@ -373,8 +406,16 @@ local function buildBooth(page, anchor)
     box.autoplay:SetPoint("TOPLEFT", box.playlist, "BOTTOMLEFT", 0, -6)
     box.autoplay:SetTip(L.BOOTH_AUTOPLAY, L.BOOTH_AUTOPLAY_TIP)
 
+    box.skipVotes = UI.LabeledDropdown(box, L.BOOTH_SKIP_VOTES, skipOptions(), function()
+        return ns.Settings:Get("skipVotes")
+    end, function(value)
+        ns.Settings:Set("skipVotes", value)
+    end, rowWidth, 150)
+    box.skipVotes:SetPoint("TOPLEFT", box.autoplay, "BOTTOMLEFT", 0, -6)
+    box.skipVotes:SetTip(L.BOOTH_SKIP_VOTES, L.BOOTH_SKIP_VOTES_TIP)
+
     box.next = UI.Label(box, "small", "", "textDim")
-    box.next:SetPoint("TOPLEFT", box.autoplay, "BOTTOMLEFT", 0, -10)
+    box.next:SetPoint("TOPLEFT", box.skipVotes, "BOTTOMLEFT", 0, -10)
     box.next:SetPoint("RIGHT", box, "RIGHT", -10, 0)
     box.next:SetWordWrap(true)
     box.next:SetJustifyV("TOP")
@@ -403,7 +444,7 @@ local function refreshBooth(box, booth)
             end
         end
     end
-    for _, control in ipairs({ box.air, box.stop, box.skip, box.playlist, box.autoplay, box.next }) do
+    for _, control in ipairs({ box.air, box.stop, box.skip, box.playlist, box.autoplay, box.skipVotes, box.next }) do
         control:SetShown(shown)
     end
     box.hint:SetShown(not shown)
@@ -436,10 +477,14 @@ local function refreshBooth(box, booth)
     box.skip:SetUsable(booth.onAir)
     box.playlist:Refresh()
     box.autoplay:Refresh()
+    box.skipVotes:Refresh()
 
     local text
     if booth.onAir then
         text = L.BOOTH_ON_AIR_HINT
+        if booth.votes and booth.votes > 0 then
+            text = string.format(L.BOOTH_VOTES, booth.votes, booth.voteOf)
+        end
     elseif not guild then
         text = L.BOOTH_NEXT_OFF_AIR_PARTY
     elseif booth.full then
@@ -665,6 +710,9 @@ function UI.BuildNowPlaying(page)
     page.volumeControls = volume
     page.mute, page.volume, page.volumeSlider = volume.mute, volume.volume, volume.slider
 
+    page.vote = UI.VoteButton(page, 150, 22, L.VOTE_SKIP, L.VOTE_VOTED)
+    page.vote:SetPoint("LEFT", page.tune, "RIGHT", 6, 0)
+
     page.tuneHint = UI.Label(page, "small", "", "textDim")
     page.tuneHint:SetPoint("LEFT", page.tune, "RIGHT", 8, 0)
     page.tuneHint:SetPoint("RIGHT", volume.left, "LEFT", -8, 0)
@@ -684,6 +732,14 @@ function UI.RefreshNowPlaying(page, view, booth)
     refreshCard(page.now, view, booth)
     page.tune:SetLabel(view.tunedIn and L.TUNE_OUT or L.TUNE_IN)
     page.tune:SetActive(view.tunedIn)
+    -- The vote button, when there is a vote to cast, pushes the hint along.
+    local voting = page.vote:Update(view)
+    if page.voting ~= voting then
+        page.voting = voting
+        page.tuneHint:ClearAllPoints()
+        page.tuneHint:SetPoint("LEFT", voting and page.vote or page.tune, "RIGHT", 8, 0)
+        page.tuneHint:SetPoint("RIGHT", page.volumeControls.left, "LEFT", -8, 0)
+    end
     if view.elsewhere then
         -- The other room has a set too; say so where the eye already is.
         local also = view.elsewhere.room == "party" and L.NOW_ELSEWHERE_PARTY or L.NOW_ELSEWHERE_GUILD
