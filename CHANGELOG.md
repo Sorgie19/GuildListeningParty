@@ -28,6 +28,11 @@ for players: what changed for them, in plain words.
   with guild and party stations for now. **Report** tells the website's
   keepers about a station that is offensive or spam.
 
+### Changed
+
+- **Going on air tunes you in.** A DJ who had tuned out heard nothing of
+  their own station; starting a station now tunes you in.
+
 ## [0.5.0] - 2026-12-08
 
 ### Changed

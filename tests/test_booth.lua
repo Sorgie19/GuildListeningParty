@@ -42,6 +42,21 @@ end
 
 -- Library used here: song 1 = 101 s, song 2 = 60 s, song 5 = 31 s.
 
+T.describe("Booth: going on air", function()
+    T.it("tunes a DJ who had tuned out in again, so that they hear their station", function()
+        local ctx = boot()
+        ctx.ns.Settings:Set("tunedIn", false)
+        T.equal(ctx:Module("Booth"):Request(), "checking")
+        ctx.wow:Advance(5)
+        T.truthy(ctx:Module("Booth"):IsOnAir())
+        T.truthy(ctx.ns.Settings:Get("tunedIn"))
+        ctx:Module("Booth"):Play(1)
+        ctx.wow:Advance(5)
+        T.equal(playing(ctx), 1)
+        ctx:AssertNoErrors()
+    end)
+end)
+
 T.describe("Booth: who may DJ", function()
     T.it("lets the guild master and officers DJ", function()
         T.truthy(boot():Module("Booth"):CanDJ())

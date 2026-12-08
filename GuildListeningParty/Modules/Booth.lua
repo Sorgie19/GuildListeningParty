@@ -516,6 +516,10 @@ local function newNumber(self, room)
 end
 
 local function start(self, room)
+    -- A DJ hears their own station: going on air tunes them in.
+    if not ns.Settings:Get("tunedIn") then
+        ns.Settings:Set("tunedIn", true)
+    end
     self.onAir = true
     self.checking = false
     self.room = room
