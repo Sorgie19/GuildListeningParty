@@ -84,6 +84,21 @@ end.
 | ST11 | A player still on 0.3 logs in while a 0.4 copy is online, or the other way round | The 0.3 player gets "A guild member runs version 0.4.0 ... Update". The 0.4 copy's `/glp stations` names the 0.3 player under "On an old version", and `/glp status` counts them | No notice on 0.3: the 0.4 copy's status should show "sent: ... Q1=1" |
 | ST12 | With four or more stations on air for five minutes, `/glp status copy` on a listener | "rejected:" shows no `flood`; "sent:" is a few L and Q only | - |
 
+## 2d. Song requests (ten minutes)
+
+A DJ and a listener, both with the companion app running.
+
+| # | Do | Expect | If not |
+| --- | --- | --- | --- |
+| R1 | The listener opens the **Music** tab | **Request** where Play and Queue were; the line under the box says "... click Request to ask <DJ> for it" | Request greyed out: the DJ's "Take requests" is unticked, or the app is not connected |
+| R2 | The listener pastes a SoundCloud track link and clicks **Request** | "Request sent: <title>. <DJ> will answer it." The DJ gets "Song request from <listener>: <title>" and a row under **Requests** on Now Playing | Nothing at the DJ: both `/glp status copy`, "requests:" line and "[Messages]" (R sent, received) |
+| R3 | The DJ clicks **Queue** on the row | The listener is told "... added your request to the queue"; the DJ's queue shows "requested by <listener>", and the song plays in its turn for everyone | - |
+| R4 | The listener requests two more, one after the other | Only the second waits at the DJ (one per listener) | - |
+| R5 | The DJ clicks **Next** on one, **Decline** on another | Next: it is the next song; Decline: the listener is told it was declined | - |
+| R6 | The listener pastes a playlist link and clicks Request | "Only a track can be requested ..." | - |
+| R7 | The DJ unticks **Take requests** | The listener's Request button greys out within a second or two; what waited is gone | - |
+| R8 | A listener without the app tries `/glp request <link>` | "The companion app is not running." | - |
+
 ## 2a. In a party (ten minutes)
 
 Two characters in one party, both with the addon and both outside any

@@ -183,6 +183,30 @@ the tuned station.
 
 ## Phase B: song requests
 
+**Status: done** (2026-12-07; `Modules/Requests.lua`, tests in
+`tests/test_requests.lua`). Settled or different from the plan below:
+
+- **"Requested by"** is kept by the DJ's copy only: its queue rows and Up
+  next show it, and the listener who asked is told in chat. Other listeners
+  are not told (the DECISION does not carry the track, and nothing else
+  would need it); a later phase can add it.
+- **Who may ask**: the host takes a request from anybody heard in the
+  station's room (the channel proves it), not only from fresh listeners;
+  the requester's own copy only asks while tuned in to that station. At most
+  30 requests wait at the host (the oldest go); the DJ's chat notice comes
+  at most every 10 s.
+- **A queued request is saved** to the DJ's SoundCloud song list (the queue
+  only plays songs the list has), as playing a pasted link does.
+- **Buttons**: the Music tab shows **Request** in place of Play and Queue
+  while the player is not on air. The DJ's answers are labelled **Queue**,
+  **Next** and **Decline** (tooltips: Add to queue, Play next). "Take
+  requests" is a tick beside the Requests list on Now Playing, not in the
+  booth, which has no room left; `/glp requests on|off` sets it too, and
+  `/glp requests` lists what waits.
+- **DECISIONs are never merged** in the send queue (several answers in a row
+  must all go out); everything else keeps one waiting message per type.
+- There are no co-DJs yet (phase E): only the host answers.
+
 - A listener of a station whose requests are open pastes a SoundCloud link
   on the Music tab and clicks **Request** (or `/glp request <link>`). Their
   companion app looks it up; the copy sends `R` to the room. One pending

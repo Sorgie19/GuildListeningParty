@@ -18,6 +18,7 @@ Events.Names = {
     BOOTH_CHANGED = "BOOTH_CHANGED", -- the local DJ booth changed (on air, queue, autoplay)
     POLICY_CHANGED = "POLICY_CHANGED", -- (isOpen) the guild's open decks setting
     AUDIENCE_CHANGED = "AUDIENCE_CHANGED", -- who is listening changed
+    REQUESTS_CHANGED = "REQUESTS_CHANGED", -- a song request came, was answered or went
     SETTINGS_CHANGED = "SETTINGS_CHANGED", -- (key, value)
     COMM_STATE_CHANGED = "COMM_STATE_CHANGED", -- (state)
     UPDATE_AVAILABLE = "UPDATE_AVAILABLE", -- (version)

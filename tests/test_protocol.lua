@@ -221,6 +221,41 @@ T.describe("Protocol: decoding", function()
         T.equal(reason("2;K;1796000000;"), "bad_value")
     end)
 
+    T.it("checks song requests and the DJ's answers", function()
+        local request = assert(Comm.Decode("2;R;1796000000;7;1000000000293;213;Flickermood;Forss"))
+        T.same({
+            request.type,
+            request.station,
+            request.req,
+            request.track,
+            request.duration,
+            request.title,
+            request.artist,
+        }, { "R", 1796000000, 7, 1000000000293, 213, "Flickermood", "Forss" })
+        T.truthy(Comm.Decode("2;R;1796000000;7;1000000000293;213;Untitled;"), "an artist may be missing")
+        T.equal(reason("2;R;1796000000;7;12;213;A shipped song;x"), "bad_value", "requests are for SoundCloud")
+        T.equal(reason("2;R;1796000000;7;1000000000293;0;No length;x"), "bad_value")
+        T.equal(reason("2;R;1796000000;7;1000000000293;213;;x"), "bad_value", "no title")
+        T.equal(reason("2;R;1796000000;7;1000000000293;213;|cffff0000Red|r;x"), "bad_value")
+        T.equal(reason("2;R;0;7;1000000000293;213;T;x"), "bad_value")
+        T.equal(reason("2;R;1796000000;7;1000000000293;213"), "bad_schema")
+        local decision = assert(Comm.Decode("2;D;1796000000;7;Mo-Member;queued"))
+        T.same({ decision.requester, decision.outcome }, { "Mo-Member", "queued" })
+        T.equal(assert(Comm.Decode("2;D;1796000000;7;Mo-Member;somethingnew")).outcome, "somethingnew")
+        T.equal(reason("2;D;1796000000;7;Mo-Member;Queued"), "bad_value")
+        T.equal(reason("2;D;1796000000;7;;queued"), "bad_value")
+        T.equal(reason("2;D;1796000000;7;Mo-Member"), "bad_schema")
+        local longest = Comm.Encode("R", {
+            station = 4102444800,
+            req = 9999999,
+            track = 1999999999999,
+            duration = 43200,
+            title = string.rep("t", 80),
+            artist = string.rep("a", 40),
+        })
+        T.truthy(longest and #longest <= 255)
+    end)
+
     T.it("finds the sender's version in a message of the old protocol, and nothing else", function()
         T.equal(Comm.LegacyVersion("1;Q;0.3.1"), "0.3.1")
         T.equal(Comm.LegacyVersion("1;S;1796000000;3;12;1796000100;187;0;0;0;1;0.3.0;0"), "0.3.0")

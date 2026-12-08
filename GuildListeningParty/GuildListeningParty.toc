@@ -42,6 +42,7 @@ Modules\Updates.lua
 Modules\Station.lua
 Modules\Booth.lua
 Modules\Audience.lua
+Modules\Requests.lua
 Modules\Companion.lua
 
 # Commands and diagnostics

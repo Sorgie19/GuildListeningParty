@@ -143,6 +143,15 @@ function kinds.listeners(text)
     return integer(text, 4, Constants.MAX_LISTENERS)
 end
 
+-- The DJ's answer to a request. A word this version does not know (a later
+-- one may add some) is read, and then left alone.
+function kinds.outcome(text)
+    if #text < 1 or #text > 16 or text:find("[^%l]") then
+        return nil
+    end
+    return text
+end
+
 local SCHEMAS = {
     [MSG.STATE] = {
         { "station", "time" },
@@ -197,6 +206,20 @@ local SCHEMAS = {
         { "station", "time" },
         { "host", "name" },
     },
+    [MSG.REQUEST] = {
+        { "station", "time" },
+        { "req", "count" }, -- the requester's own number for it
+        { "track", "track" },
+        { "duration", "duration" },
+        { "title", "title" },
+        { "artist", "artist" },
+    },
+    [MSG.DECISION] = {
+        { "station", "time" },
+        { "req", "count" },
+        { "requester", "name" },
+        { "outcome", "outcome" },
+    },
 }
 
 -- Where a protocol-1 message carries its sender's version: the field's
@@ -231,6 +254,7 @@ local function write(kind, value)
         or kind == "artist"
         or kind == "stationName"
         or kind == "reason"
+        or kind == "outcome"
     then
         if type(value) ~= "string" then
             return nil
@@ -350,6 +374,9 @@ function Comm.Decode(text)
     end
     if messageType == MSG.TRACK and message.track <= Constants.REMOTE_BASE then
         return nil, "bad_value" -- only a SoundCloud track needs naming
+    end
+    if messageType == MSG.REQUEST and (message.track <= Constants.REMOTE_BASE or message.duration < 1) then
+        return nil, "bad_value" -- requests are for SoundCloud tracks
     end
     return message
 end
@@ -540,15 +567,16 @@ end
 
 --- Queues a message for `room` ("guild" when not given). Only the newest
 --- message of each type matters in a room (a newer programme replaces an
---- older one), so a waiting one is overwritten.
-function Comm:Queue(messageType, text, room)
+--- older one), so a waiting one is overwritten; with `keepAll` (answers to
+--- several requests, each of which matters) it is not.
+function Comm:Queue(messageType, text, room, keepAll)
     if not text then
         ns.Logger:Error("refused to send a malformed %s message", tostring(messageType))
         return false
     end
     room = room or "guild"
     local replaced = false
-    for _, entry in ipairs(self.queue) do
+    for _, entry in ipairs(keepAll and {} or self.queue) do
         if entry.type == messageType and entry.room == room then
             entry.text = text
             replaced = true
@@ -605,6 +633,26 @@ end
 --- `host` the key of the player whose station it is.
 function Comm:SendClose(station, host)
     return self:Queue(MSG.CLOSE, Comm.Encode(MSG.CLOSE, { station = station, host = host }), "guild")
+end
+
+--- A listener asks the DJ of a station to play a SoundCloud track. `values`
+--- holds the REQUEST fields; the text is cut to what a message may carry.
+function Comm:SendRequest(values, room)
+    local fields = {}
+    for key, value in pairs(values) do
+        fields[key] = value
+    end
+    fields.title = Util.SanitizeText(values.title, Constants.TITLE_MAX_LENGTH)
+    fields.artist = Util.SanitizeText(values.artist, Constants.ARTIST_MAX_LENGTH)
+    if fields.title == "" then
+        fields.title = ns.L.TRACK_UNNAMED
+    end
+    return self:Queue(MSG.REQUEST, Comm.Encode(MSG.REQUEST, fields), room)
+end
+
+--- The DJ's answer to a request: `values` holds the DECISION fields.
+function Comm:SendDecision(values, room)
+    return self:Queue(MSG.DECISION, Comm.Encode(MSG.DECISION, values), room, true)
 end
 
 --- The open decks setting. It is the guild's, so it only ever goes there.
@@ -776,6 +824,10 @@ function Comm:OnAddonMessage(prefix, text, channel, sender)
         ns:GetModule("Station"):OnTrackInfo(senderKey, message, room)
     elseif message.type == MSG.CLOSE then
         ns:GetModule("Station"):OnClose(senderKey, message)
+    elseif message.type == MSG.REQUEST then
+        ns:GetModule("Requests"):OnRequest(senderKey, message, room)
+    elseif message.type == MSG.DECISION then
+        ns:GetModule("Requests"):OnDecision(senderKey, message, room)
     end
 end
 

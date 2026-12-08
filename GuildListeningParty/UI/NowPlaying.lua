@@ -3,7 +3,7 @@
 -- Top: what is on air, how far it has got, and the listener's own controls
 -- (tune in or out, SoundCloud volume). Below, side by side: the DJ booth,
 -- shown only to somebody who may DJ, and what comes next (for the DJ, the
--- queue, which they can reorder).
+-- song requests to answer and the queue, which they can reorder).
 
 local _, ns = ...
 
@@ -454,8 +454,45 @@ end
 -- Up next
 -------------------------------------------------------------------------------
 
+--- The songs listeners asked for, with the DJ's three answers.
+local function createRequestRow(list)
+    local row = CreateFrame("Frame", nil, list)
+    local function answer(outcome)
+        return function()
+            if row.item then
+                ns.SlashCommands.AnswerRequest(row.item.key, outcome)
+            end
+        end
+    end
+    row.decline = UI.Button(row, L.REQUEST_DECLINE, 50, 16, answer("declined"))
+    row.decline:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+    row.decline:SetTip(L.REQUEST_DECLINE, L.REQUEST_DECLINE_TIP)
+    row.playNext = UI.Button(row, L.REQUEST_NEXT, 36, 16, answer("next"))
+    row.playNext:SetPoint("RIGHT", row.decline, "LEFT", -2, 0)
+    row.playNext:SetTip(L.REQUEST_NEXT, L.REQUEST_NEXT_TIP)
+    row.add = UI.Button(row, L.REQUEST_ADD, 44, 16, answer("queued"))
+    row.add:SetPoint("RIGHT", row.playNext, "LEFT", -2, 0)
+    row.add:SetTip(L.REQUEST_ADD, L.REQUEST_ADD_TIP)
+
+    row.title = UI.Label(row, "small", "")
+    row.title:SetPoint("LEFT", row, "LEFT", 4, 0)
+    row.title:SetPoint("RIGHT", row.add, "LEFT", -6, 0)
+    row.title:SetWordWrap(false)
+    return row
+end
+
+local function updateRequestRow(row, request)
+    row.item = request
+    local text = request.title
+    if request.artist ~= "" then
+        text = text .. "  " .. Theme.Colorize(request.artist, "textDim")
+    end
+    row.title:SetText(text .. "  " .. Theme.Colorize(string.format(L.REQUEST_FROM, request.name), "accentDim"))
+end
+
 local function createQueueRow(list)
     local row = CreateFrame("Frame", nil, list)
+    row.list = list
     row.index = UI.Label(row, "small", "", "textDim")
     row.index:SetPoint("LEFT", row, "LEFT", 4, 0)
     row.index:SetWidth(20)
@@ -501,6 +538,10 @@ local function updateQueueRow(row, track, index)
     if track.artist ~= "" then
         text = text .. "  " .. Theme.Colorize(track.artist, "textDim")
     end
+    local by = row.list.queueBy and row.list.queueBy[index]
+    if by then
+        text = text .. "  " .. Theme.Colorize(string.format(L.UPNEXT_REQUESTED_BY, by), "accentDim")
+    end
     row.title:SetText(text)
     row.duration:SetText(Util.FormatDuration(track.duration))
 end
@@ -519,8 +560,28 @@ local function buildUpNext(page, booth)
     box.next:SetPoint("RIGHT", box, "RIGHT", -10, 0)
     box.next:SetWordWrap(false)
 
+    -- The DJ's song requests: who asked for what, and the answers.
+    box.requestsHeader = UI.Label(box, "small", "", "gold")
+    box.requestsHeader:SetPoint("TOPLEFT", box.next, "BOTTOMLEFT", 0, -12)
+    box.take = UI.Checkbox(box, L.UPNEXT_TAKE_REQUESTS, function()
+        return ns.Settings:Get("takeRequests")
+    end, function(value)
+        ns.Settings:Set("takeRequests", value)
+    end)
+    box.take:SetSize(110, 16)
+    box.take:SetPoint("RIGHT", box, "RIGHT", -10, 0)
+    box.take:SetPoint("TOP", box.requestsHeader, "TOP", 0, 2)
+    box.take:SetTip(L.UPNEXT_TAKE_REQUESTS, L.UPNEXT_TAKE_REQUESTS_TIP)
+    box.requests = UI.List(box, 18, createRequestRow, updateRequestRow)
+    box.requests.fallbackHeight = 54
+    box.requests:SetPoint("TOPLEFT", box.requestsHeader, "BOTTOMLEFT", -4, -4)
+    box.requests:SetPoint("RIGHT", box, "RIGHT", -4, 0)
+    box.requests:SetHeight(54)
+    box.requestsEmpty = UI.Label(box, "small", L.UPNEXT_REQUESTS_NONE, "textDim")
+    box.requestsEmpty:SetPoint("TOPLEFT", box.requestsHeader, "BOTTOMLEFT", 0, -6)
+
     box.queueHeader = UI.Label(box, "small", "", "gold")
-    box.queueHeader:SetPoint("TOPLEFT", box.next, "BOTTOMLEFT", 0, -14)
+    box.queueHeader:SetPoint("TOPLEFT", box.requestsHeader, "BOTTOMLEFT", 0, -64)
 
     box.clear = UI.Button(box, L.BOOTH_CLEAR_QUEUE, 84, 18, function()
         module("Booth"):ClearQueue()
@@ -554,13 +615,26 @@ local function refreshUpNext(box, view, booth)
     local dj = booth.onAir
     local next = dj and booth.next or view.nextTrack
     local text = describe(next)
+    if text and dj and booth.nextBy then
+        text = text .. "  " .. Theme.Colorize(string.format(L.UPNEXT_REQUESTED_BY, booth.nextBy), "accentDim")
+    end
     box.next:SetText(text or (view.onAir and L.UPNEXT_NOTHING or L.UPNEXT_OFF_AIR))
     box.next:SetTextColor(Theme.Color(text and "text" or "textDim"))
     box.queueHeader:SetShown(dj)
     box.clear:SetShown(dj and #booth.queue > 0)
     box.list:SetShown(dj)
+    local requests = dj and module("Requests"):GetPending() or {}
+    for _, control in ipairs({ box.requestsHeader, box.take, box.requests }) do
+        control:SetShown(dj)
+    end
+    box.requestsEmpty:SetShown(dj and #requests == 0)
+    box.requests:SetItems(requests)
     if dj then
+        box.requestsHeader:SetText(string.format(L.UPNEXT_REQUESTS, #requests))
+        box.requestsEmpty:SetText(booth.takeRequests and L.UPNEXT_REQUESTS_NONE or L.CMD_MSG_REQUESTS_OFF)
+        box.take:Refresh()
         box.queueHeader:SetText(string.format(L.UPNEXT_QUEUE, #booth.queue))
+        box.list.queueBy = booth.queueBy
         box.list:SetItems(booth.queue)
         box.hint:SetText(#booth.queue == 0 and L.UPNEXT_HINT_EMPTY or L.UPNEXT_HINT_DJ)
     else

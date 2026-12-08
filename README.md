@@ -101,6 +101,17 @@ queue is empty (next in the list, random, or stop). You hear exactly what
 your listeners hear. A guild can have eight stations on air at once; a ninth
 has to wait until one ends.
 
+**Song requests.** A listener with the companion app can ask the DJ for a
+SoundCloud track: paste its link on the **Music** tab and click **Request**
+(or `/glp request <link>`). The DJ sees it under **Requests** on Now Playing,
+with who asked, and answers **Queue** (to the end of the queue), **Next**
+(before the rest of the queue) or **Decline**; the listener is told in chat,
+and the DJ's queue says who asked for the song. One request per listener
+waits at a time (a new one replaces it); requests are dropped after fifteen
+minutes or when the station ends. The DJ's **Take requests** tick (or
+`/glp requests on`, `/glp requests off`) opens and closes them; they are
+open by default.
+
 **Starting anywhere in a song.** While you are on air and a song is on,
 **click on the progress bar** and the song jumps to that spot for everyone,
 to the nearest ten seconds. It works while the song is still counting down
@@ -159,6 +170,8 @@ can take over from whoever is.
 | `/glp stations` | List the stations on air, with their DJs, songs and listeners |
 | `/glp tune 2`, `/glp tune <name>` | Hear another station: its number on that list, or its name (or its DJ's) |
 | `/glp station name <text>` | Name your station; with no text it is called after you again |
+| `/glp request <link>` | Ask the DJ of the station you hear to play a SoundCloud track (needs the companion app) |
+| `/glp requests`, `/glp requests on`, `/glp requests off` | DJ: list the requests waiting; take requests or not |
 | `/glp now` | Say what is on air |
 | `/glp who` | Say who is on air and who is listening |
 | `/glp songs` | List the songs |

@@ -72,6 +72,8 @@ members of that guild or that group:
 | `T` | TRACK | `station`, `track`, `title`, `artist` | The DJ, with every STATE whose current song is a SoundCloud track |
 | `O` | POLICY | `on`, `at`, `by` | An officer changing the open decks setting; anyone passing it on |
 | `K` | CLOSE | `station`, `host` | An officer ending somebody else's guild station (see [Closing a station](#closing-a-station)) |
+| `R` | REQUEST | `station`, `req`, `track`, `duration`, `title`, `artist` | A listener asking the station's DJ for a SoundCloud track (see [Song requests](#song-requests)) |
+| `D` | DECISION | `station`, `req`, `requester`, `outcome` | The DJ, answering a request |
 
 In protocol 1 the first field of STATE, END, LISTEN and TRACK was called
 `session` (a "set"); it is the same number. The fields after `offset`, the
@@ -90,7 +92,7 @@ one of them brings a listener fully up to date and a lost one does no harm.
 | `startAt` | Realm time of the song's first second, always a whole second. When the song is begun partway (`offset`), that moment lies in the past and nothing sounded then |
 | `duration` | Its length in whole seconds (rounded up) |
 | `next`, `nextStartAt`, `nextDuration` | The song after it, when known; `0` otherwise |
-| `flags` | Bit 1: the sender's own client says it is guild leadership |
+| `flags` | Bit 1: the sender's own client says it is guild leadership. Bit 2: the station takes song requests |
 | `version` | The sender's addon version, for the update notice |
 | `offset` | Where in the song the DJ began it, in whole seconds; `0` for its start. The sound begins at `startAt + offset` |
 | `name` | What the station is called: at most 32 characters (and 96 bytes), no control characters, no `;` and no `\|`. Empty means "not named", which a listener shows as "<first name>'s Station". The DJ's copy sends "<first name>'s Station" itself until the DJ names it |
@@ -363,6 +365,37 @@ is refused.
   copy ignores the CLOSE is not followed. A new station of theirs has a new
   number and is heard as usual.
 
+### Song requests
+
+A listener may ask the DJ of the station they hear for a SoundCloud track,
+while the station's STATE says it takes requests (`flags` bit 2).
+
+- The listener's copy looks the pasted link up through its own companion
+  app ([BRIDGE.md](BRIDGE.md), RESOLVE): only a track will do, not a
+  playlist or a profile. It sends REQUEST to the station's room: `station`,
+  `req` (the listener's own number for the request, 1 to 9,999,999),
+  `track` (a SoundCloud track's number), `duration`, `title` (1 to 80
+  bytes) and `artist` (0 to 40), text as in TRACK.
+- One request per listener and station waits at a time: a new one replaces
+  the one before, on both sides.
+- The host takes a REQUEST from anybody heard in the station's room (the
+  channel proves they are in it), about its own station, while it takes
+  requests. At most 30 wait (the oldest go); the incoming flood limit holds
+  back a listener who sends over and over. The DJ is told in chat of a new
+  one at most every 10 s.
+- The DJ answers with DECISION to the room: `station`, `req`, `requester`
+  (the listener's key, "First-Surname") and `outcome`: `queued` (added to
+  the end of the queue), `next` (to its head) or `declined`. A track that is
+  queued is saved to the DJ's own SoundCloud song list, to be played like
+  any other. A DECISION is not merged with another one waiting to be sent.
+- The listener's copy believes a DECISION only from the station's host, and
+  only about its latest request (`req`); it tells its player in chat. An
+  outcome it does not know is ignored.
+- A request is dropped without an answer after 15 minutes, when the station
+  ends, and when the DJ stops taking requests (both sides).
+- Who asked for a song is kept by the DJ's copy, which shows it in the
+  queue and in Up next; the other listeners are not told.
+
 ## Open decks
 
 The setting is one record per guild, `{ on, at, by }`: open or closed, the
@@ -396,6 +429,8 @@ it has heard. With equal stamps, closed wins.
   believed only when that roster does not name the sender.
 - A fresh open decks change by somebody the roster knows is **not**
   leadership is refused.
+- A DECISION is believed only from the station's host, about the
+  receiver's own latest request.
 - A CLOSE is believed only from somebody the receiver's roster shows as
   tier 2; it carries no flags to take a word for.
 - This is **not tamper-proof.** A modified copy can pass on an open decks
@@ -409,7 +444,7 @@ it has heard. With equal stamps, closed wins.
 | Limit | Value |
 | --- | --- |
 | Outgoing | 5 messages at once, then one per 1.25 s (the client allows 10, then 1 per second) |
-| Waiting messages | One per type and room; a newer programme replaces an older one. What waits for a room the player has left is dropped. The protocol-1 QUERY has a place of its own |
+| Waiting messages | One per type and room; a newer programme replaces an older one. What waits for a room the player has left is dropped. The protocol-1 QUERY has a place of its own, and every DECISION is kept |
 | DJ's answer to QUERY | At a random moment within 2 s, at most one per 1.5 s, and never later than 2 s |
 | Open decks reminders | At most one per 20 s per copy |
 | Incoming | More than 20 messages from one member in 10 s are dropped |

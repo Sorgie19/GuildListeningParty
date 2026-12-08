@@ -320,6 +320,47 @@ function SlashCommands.TuneTo(key)
     return true
 end
 
+--- Why a request could not be made, in words.
+local REQUEST_ERRORS = {
+    onair = "REQUEST_ERR_ONAIR",
+    nostation = "REQUEST_ERR_NOSTATION",
+    closed = "REQUEST_ERR_CLOSED",
+    notatrack = "REQUEST_ERR_NOTATRACK",
+}
+
+--- Asks the DJ of the station heard here for the SoundCloud track at the
+--- link `text`, and says how it went. Shared by `/glp request` and the
+--- Music page's Request button. `done(ok)` is called once it is sent or has
+--- failed.
+function SlashCommands.Request(text, done)
+    local L = ns.L
+    done = done or function() end
+    return module("Requests"):Ask(text, function(ok, result, asked)
+        if ok then
+            say(L.REQUEST_MSG_SENT, asked.title, result.djName)
+        elseif REQUEST_ERRORS[result] then
+            say(L[REQUEST_ERRORS[result]])
+        else
+            say(SlashCommands.SoundCloudError(result))
+        end
+        done(ok)
+    end)
+end
+
+--- The DJ answers a request (see Requests:Answer), and says why when that
+--- did not work. Shared by the Requests list on Now Playing.
+function SlashCommands.AnswerRequest(requesterKey, outcome)
+    local ok, why = module("Requests"):Answer(requesterKey, outcome)
+    if ok then
+        return true
+    end
+    if why == "cratefull" then
+        say(ns.L.SC_MSG_FULL)
+        return false
+    end
+    return SlashCommands.BoothResult(false, why)
+end
+
 --- Closes somebody's guild station (officers), and says why when it could
 --- not. Shared by the Stations page's End button.
 function SlashCommands.CloseStation(key)
@@ -462,6 +503,36 @@ define("station", "HELP_STATION", function(argument)
         return
     end
     say(L.CMD_MSG_STATION_NAMED, Booth:SetStationName(rest))
+end)
+
+define("request", "HELP_REQUEST", function(argument)
+    if Util.Trim(argument) == "" then
+        say(ns.L.CMD_MSG_REQUEST_USAGE)
+        return
+    end
+    if SlashCommands.Request(argument) then
+        say(ns.L.SC_MSG_WORKING)
+    end
+end)
+
+define("requests", "HELP_REQUESTS", function(argument)
+    local L = ns.L
+    argument = argument:lower()
+    if argument == "on" or argument == "off" then
+        ns.Settings:Set("takeRequests", argument == "on")
+        say(argument == "on" and L.CMD_MSG_REQUESTS_ON or L.CMD_MSG_REQUESTS_OFF)
+        return
+    end
+    say(ns.Settings:Get("takeRequests") and L.CMD_MSG_REQUESTS_ON or L.CMD_MSG_REQUESTS_OFF)
+    local list = module("Requests"):GetPending()
+    if #list == 0 then
+        say(L.CMD_MSG_REQUESTS_NONE)
+        return
+    end
+    say(L.CMD_MSG_REQUESTS, #list)
+    for index, request in ipairs(list) do
+        Compat.Print(string.format("  %d. %s (%s)", index, request.title, request.name))
+    end
 end)
 
 define("songs", "HELP_SONGS", function()

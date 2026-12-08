@@ -507,8 +507,39 @@ function UI.BuildMusic(page)
     end)
     page.save:SetPoint("LEFT", page.queue, "RIGHT", 4, 0)
     page.save:SetTip(L.SC_SAVE, L.SC_SAVE_TIP)
+
+    -- A listener asks the station's DJ for the track instead (in the place
+    -- of Play and Queue, which only a DJ on air can use).
+    local function request()
+        local text = page.link:GetText() or ""
+        page.link:ClearFocus()
+        page.status = L.SC_MSG_WORKING
+        refresh(page)
+        local sent = ns.SlashCommands.Request(text, function(ok)
+            page.status = nil
+            if ok then
+                page.link:SetText("")
+            end
+            refresh(page)
+        end)
+        if not sent then
+            page.status = nil
+            refresh(page)
+        end
+    end
+    page.request = UI.Button(page, L.SC_REQUEST, 124, 20, request)
+    page.request:SetPoint("LEFT", page.link, "RIGHT", 6, 0)
+    page.request:SetTip(L.SC_REQUEST, L.SC_REQUEST_TIP)
+    page.request:Hide()
+
     page.link:SetScript("OnEnterPressed", function()
-        useLink(module("Booth"):IsOnAir() and "play" or "save")
+        if module("Booth"):IsOnAir() then
+            useLink("play")
+        elseif module("Requests"):Target() and module("Companion"):IsReady() then
+            request()
+        else
+            useLink("save")
+        end
     end)
 
     page.getApp = UI.Button(page, L.WELCOME_GET_APP, 130, 18, function()
@@ -619,14 +650,26 @@ function UI.RefreshMusic(page)
     local view = module("Companion"):GetView()
     local ready = view.status == "ready"
     local onAir = module("Booth"):IsOnAir()
+    -- The DJ plays and queues; a listener asks the DJ (Request).
+    local Requests = module("Requests")
+    local target = not onAir and Requests:Target() or nil
+    page.play:SetShown(onAir)
+    page.queue:SetShown(onAir)
+    page.request:SetShown(not onAir)
     page.play:SetUsable(ready and onAir)
     page.queue:SetUsable(ready and onAir)
+    page.request:SetUsable(ready and target ~= nil and not page.status)
     page.save:SetUsable(ready)
     page.getApp:SetShown(view.status == "helpers" or view.status == "searching")
+    local asked = target and Requests:GetAsked()
     if page.status then
         page.statusLine:SetText(page.status)
     elseif not ready then
         page.statusLine:SetText(L.MUSIC_APP_NEEDED)
+    elseif asked then
+        page.statusLine:SetText(string.format(L.MUSIC_HINT_REQUEST_WAITING, target.djName, asked.title))
+    elseif target then
+        page.statusLine:SetText(string.format(L.MUSIC_HINT_REQUEST, target.djName))
     else
         page.statusLine:SetText(onAir and L.MUSIC_HINT_DJ or L.MUSIC_HINT_OFF_AIR)
     end

@@ -186,6 +186,17 @@ function Diagnostics:BuildReport()
         booth.autoplay
     )
 
+    local Requests = module("Requests")
+    add(
+        "  requests: taken: %s, waiting %d, received=%d refused=%d answered=%d; asked by me=%d",
+        yesNo(Settings:Get("takeRequests")),
+        #Requests:GetPending(),
+        Requests.counters.received,
+        Requests.counters.refused,
+        Requests.counters.answered,
+        Requests.counters.asked
+    )
+
     add("[Sound]")
     local channel = Settings:Get("channel")
     add("  can play files: %s, channel: %s", yesNo(Compat.CanPlayFiles()), channel)

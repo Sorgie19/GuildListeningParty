@@ -35,6 +35,12 @@ for players: what changed for them, in plain words.
   goes off air, and everybody else stops hearing it.
 - Now Playing, the mini player and the minimap button's tooltip say which
   station you hear.
+- **Song requests.** Listeners with the companion app can ask the DJ for a
+  SoundCloud track: paste the link on the Music tab and click **Request**,
+  or type `/glp request <link>`. The DJ sees the requests on Now Playing and
+  answers **Queue**, **Next** or **Decline**, and you are told in chat. The
+  DJ's queue shows who asked for each song. A DJ who would rather not take
+  requests unticks **Take requests**.
 
 ### Changed
 

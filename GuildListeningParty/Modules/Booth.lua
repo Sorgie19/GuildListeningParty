@@ -64,6 +64,7 @@ function Booth:Initialize()
     self.lastStation = 0
     self.lastAssertAt = nil
     self.generation = 0 -- cancels the "song is over" timer
+    self.requestedBy = {} -- song number -> name of the listener who asked for it
 end
 
 -------------------------------------------------------------------------------
@@ -164,7 +165,8 @@ function Booth:Snapshot()
         nextStartAt = self.nextStartAt,
         nextDuration = self.nextDuration,
         offset = self.offset,
-        flags = tierIn(self.room) == 2 and Constants.FLAG_LEADER or 0,
+        flags = (tierIn(self.room) == 2 and Constants.FLAG_LEADER or 0)
+            + (ns.Settings:Get("takeRequests") and Constants.FLAG_REQUESTS or 0),
         version = Compat.GetAddOnVersion(),
         -- Counted afresh for every message (heartbeats and answers to a
         -- QUERY included), so that a newcomer knows the busiest station
@@ -358,8 +360,11 @@ local function reset(self)
     self.generation = self.generation + 1
     clearProgramme(self)
     self.queue = {}
+    self.requestedBy = {}
     module("Scheduler"):StopTicker(HEARTBEAT_KEY)
     module("Scheduler"):CancelDebounce(REASSERT_KEY)
+    -- The requests that waited for this station are void.
+    module("Requests"):ClearPending()
 end
 
 --- A number for a new station in `room`: the realm time it begins, but later
@@ -711,6 +716,33 @@ function Booth:ClearQueue()
     self:Replan()
 end
 
+--- Puts a song at the head of the queue, so that it plays next (a request
+--- the DJ answered with Play next). With nothing playing it starts at once.
+function Booth:PlayNext(trackId)
+    if not self.onAir then
+        return false, "offair"
+    end
+    if not module("Library"):Get(trackId) then
+        return false, "unknown"
+    end
+    if #self.queue >= Constants.QUEUE_LIMIT then
+        return false, "full"
+    end
+    table.insert(self.queue, 1, trackId)
+    if self.track == 0 then
+        return self:Play(table.remove(self.queue, 1))
+    end
+    self:Replan()
+    return true
+end
+
+--- A listener asked for the song `trackId`, and the DJ took it: their
+--- name goes with it in the queue and in Up next.
+function Booth:NoteRequested(trackId, name)
+    self.requestedBy[trackId] = name
+    Events:Publish("BOOTH_CHANGED")
+end
+
 --- Moves the song at place `index` of the queue up (-1) or down (1).
 function Booth:MoveQueued(index, delta)
     local target = index + delta
@@ -776,6 +808,17 @@ function Booth:OnSettingChanged(key)
         else
             Events:Publish("BOOTH_CHANGED")
         end
+    elseif key == "takeRequests" then
+        -- Listeners see at once whether they may ask for songs.
+        if not ns.Settings:Get("takeRequests") then
+            module("Requests"):ClearPending()
+        end
+        if self.onAir then
+            self.rev = self.rev + 1
+            broadcast(self)
+        else
+            Events:Publish("BOOTH_CHANGED")
+        end
     elseif key == "djRoom" then
         Events:Publish("BOOTH_CHANGED")
     end
@@ -822,12 +865,16 @@ function Booth:GetView()
     -- Jumping about in a song needs its join pieces.
     local current = self.track ~= 0 and Library:Get(self.track)
     view.canSeek = self.onAir and current and Library:SeekPoint(current, 0) ~= nil or false
+    -- Who asked for a song, beside the queue (queueBy) and Up next (nextBy).
+    view.queueBy, view.takeRequests = {}, ns.Settings:Get("takeRequests")
     for index, id in ipairs(self.queue) do
         view.queue[index] = Library:Get(id)
+        view.queueBy[index] = self.requestedBy[id]
     end
     if self.next ~= 0 then
         view.next = Library:Get(self.next)
         view.nextFromQueue = self.nextFromQueue
+        view.nextBy = self.requestedBy[self.next]
     end
     return view
 end

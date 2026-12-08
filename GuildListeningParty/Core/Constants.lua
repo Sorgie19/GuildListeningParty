@@ -33,7 +33,18 @@ Constants.MSG = {
     LISTEN = "L", -- "I am listening to this station", or "I have stopped"
     TRACK = "T", -- the title and artist of a SoundCloud track of the station
     CLOSE = "K", -- an officer ends somebody's guild station
+    REQUEST = "R", -- a listener asks the DJ to play a SoundCloud track
+    DECISION = "D", -- the DJ's answer to a request
 }
+
+-- Song requests. A DJ's answer is one of these outcomes.
+Constants.REQUEST_OUTCOMES = { queued = true, next = true, declined = true }
+-- A request the DJ has not answered is dropped after this long (seconds).
+Constants.REQUEST_TTL = 900
+-- A DJ keeps at most this many requests waiting (one per listener).
+Constants.REQUEST_LIMIT = 30
+-- The DJ is told in chat of a new request at most this often (seconds).
+Constants.REQUEST_NOTICE_INTERVAL = 10
 
 -- Why a station ended (the END message's `reason`): its DJ went off air, an
 -- officer closed it, or (a later version) a co-DJ took it over.
@@ -43,6 +54,8 @@ Constants.END_REASONS = { off = true, closed = true, handover = true }
 -- The sender's own client says it leads the room: guild leadership (or a
 -- station owner) in the guild, the group's leader in a party.
 Constants.FLAG_LEADER = 1
+-- The station takes song requests.
+Constants.FLAG_REQUESTS = 2
 
 -- Outgoing token bucket. The client allows a burst of 10 messages per prefix
 -- refilling one per second; this stays well inside that.

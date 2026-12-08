@@ -376,6 +376,7 @@ for _, event in ipairs({
     "BOOTH_CHANGED",
     "POLICY_CHANGED",
     "AUDIENCE_CHANGED",
+    "REQUESTS_CHANGED",
     "SETTINGS_CHANGED",
     "ROSTER_UPDATED",
     "GUILD_CHANGED",
