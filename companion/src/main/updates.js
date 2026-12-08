@@ -13,7 +13,10 @@
 // the game folder and updates that too (main.js, addon.js).
 
 const FIRST_CHECK_MS = 15 * 1000;
-const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+// Often enough that a release reaches everyone within the hour. Each check
+// reads one small file from GitHub; the installer is only downloaded when
+// there is a newer version.
+const CHECK_EVERY_MS = 15 * 60 * 1000;
 const QUIET_CHECK_MS = 60 * 1000;
 const QUIET_BEFORE_INSTALL_MS = 10 * 60 * 1000;
 
@@ -64,7 +67,7 @@ class Updates {
     this.onChange(this.state);
   }
 
-  /** Checks soon after the start, then every six hours; watches for a quiet moment to install. */
+  /** Checks soon after the start, then every 15 minutes; watches for a quiet moment to install. */
   start() {
     if (!this.updater) {
       return;

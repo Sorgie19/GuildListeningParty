@@ -11,6 +11,15 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [Unreleased]
+
+### Changed
+
+- **The companion app looks for updates every 15 minutes** instead of every
+  six hours, so a new version reaches everyone within the hour. It still
+  installs only once the game has been closed for a while (or when you click
+  "Restart to update").
+
 ## [0.3.1] - 2026-12-07
 
 ### Changed
