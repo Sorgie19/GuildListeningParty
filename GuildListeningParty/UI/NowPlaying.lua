@@ -151,6 +151,10 @@ function UI.OnAirText(view)
     if not view.onAir then
         return view.choosing and L.NOW_CHOOSING or L.STATUS_OFF_AIR
     end
+    if view.fight then
+        -- The player is in a fight: the station's fight music plays.
+        return string.format(L.NOW_FIGHT, view.stationName)
+    end
     if view.lost then
         return string.format(L.NOW_SIGNAL_LOST, view.djName)
     end

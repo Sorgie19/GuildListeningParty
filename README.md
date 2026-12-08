@@ -136,6 +136,17 @@ same name, the song that is on plays on, then your queue, then their own
 music. If you just drop out, they take over after about a minute and a
 half.
 
+**Fight music.** Under Settings, "When you DJ", pick "Fight music" (Boss
+fights or Any combat) and a "Fight playlist" (or `/glp fight boss`,
+`/glp fight playlist <name>`). When one of your listeners gets into a
+boss fight (or has been in combat for five seconds), their game plays the
+first eight songs of that playlist, over and over, and goes back to the
+station when the fight is over. Everyone in one pull hears the same song
+at the same moment. It is each listener's own game that switches, because
+the game lets no addon messages through during a boss fight. SoundCloud
+fight songs need the companion app. A listener who would rather keep the
+station unticks "Play the station's fight music when I fight".
+
 **Starting anywhere in a song.** While you are on air and a song is on,
 **click on the progress bar** and the song jumps to that spot for everyone,
 to the nearest ten seconds. It works while the song is still counting down
@@ -213,6 +224,7 @@ can take over from whoever is.
 | `/glp gap 0` | DJ: seconds of pause between songs (0 to 10) |
 | `/glp lead 1` | DJ: seconds before a song you pick starts (0 to 5) |
 | `/glp crossfade 6` | DJ: seconds one SoundCloud track fades into the next (0 to 12, 0 for none) |
+| `/glp fight off`, `/glp fight boss`, `/glp fight combat`, `/glp fight playlist <name>` | DJ: fight music for your listeners' fights, and its playlist |
 | `/glp open on`, `/glp open off` | Officers: let every member DJ, or not |
 | `/glp sc <link>` | SoundCloud: play a track or playlist for everyone (DJ); also `/glp sc queue <link>`, `/glp sc save <link>`, `/glp sc signin`, `/glp sc signout` |
 | `/glp volume 50`, `/glp volume mute` | How loud SoundCloud is for you |

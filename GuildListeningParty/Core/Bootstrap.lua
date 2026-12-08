@@ -115,7 +115,26 @@ function handlers.ADDON_RESTRICTION_STATE_CHANGED()
     end)
 end
 
+-- The player's fights, for fight music. Only that they happened is used:
+-- what the events carry may be secret, and is never read.
+function handlers.ENCOUNTER_START()
+    module("Fight"):OnEncounterStart()
+end
+
+function handlers.ENCOUNTER_END()
+    module("Fight"):OnEncounterEnd()
+end
+
+function handlers.PLAYER_REGEN_DISABLED()
+    module("Fight"):OnCombatStart()
+end
+
+function handlers.PLAYER_REGEN_ENABLED()
+    module("Fight"):OnCombatEnd()
+end
+
 function handlers.LOADING_SCREEN_DISABLED()
+    module("Fight"):OnLoadingScreen()
     module("Scheduler"):After(1, function()
         module("Station"):OnLoadingScreenEnd()
     end)
@@ -134,6 +153,10 @@ local runtimeEvents = {
     "CHAT_MSG_ADDON",
     "ADDON_RESTRICTION_STATE_CHANGED",
     "LOADING_SCREEN_DISABLED",
+    "ENCOUNTER_START",
+    "ENCOUNTER_END",
+    "PLAYER_REGEN_DISABLED",
+    "PLAYER_REGEN_ENABLED",
 }
 
 local function registerEvent(event)
@@ -188,6 +211,11 @@ local function wire()
         module("Crew"):OnBoothChanged()
     end, Bootstrap)
 
+    Events:Subscribe("LIBRARY_CHANGED", function()
+        -- The DJ's fight playlist may have changed: the room hears of it.
+        module("Fight"):OnOwnChanged()
+    end, Bootstrap)
+
     Events:Subscribe("AUDIENCE_CHANGED", function()
         -- A listener came or went: the votes to skip are measured afresh.
         module("Booth"):CheckVotes()
@@ -238,6 +266,7 @@ local function wire()
             Logger:SetDebug(value)
         end
         module("Player"):OnSettingChanged(key, value)
+        module("Fight"):OnSettingChanged(key, value)
         module("Station"):OnSettingChanged(key, value)
         module("Booth"):OnSettingChanged(key, value)
         module("Audience"):OnSettingChanged(key, value)

@@ -73,7 +73,7 @@ copy never hear each other's stations. To tell old copies to update:
 | `R` REQUEST | station, req, track, duration, title, artist, playNext | new (B); `playNext` (E) for a co-DJ |
 | `D` DECISION | station, req, requester, outcome | new (B): `queued`, `next`, `declined` |
 | `V` VOTE | station, slotKey | new (C): a vote to skip the song now playing |
-| `F` FIGHT | station, mode, tracks | new (F): the fight playlist (up to 8 song numbers) |
+| `F` FIGHT | station, mode, tracks | new (F): the fight playlist (up to 8 `track:duration`) |
 | `U` UPNEXT | station, rev, tracks | new (E): the next up to 8 queued song numbers, for co-DJs |
 
 `flags` keeps bit 1 (sender leads the party) and adds bit 2: requests are
@@ -336,6 +336,32 @@ different from the plan below:
   with the shared queue (`U`) and then its own playlist. The crew moves up.
 
 ## Phase F: fight music
+
+**Status: done** (2026-12-07; `Modules/Fight.lua`, which also gives the
+station module the fight programme in place of the station's while a fight
+is on; tests in `tests/test_fight.lua`; PROTOCOL.md, Fight music). The
+companion app did not change: it is handed the fight programme's slots as
+if they were the station's. Settled or different from the plan below:
+
+- **Settings**: When you DJ, "Fight music" (Off, Boss fights, Any combat)
+  and "Fight playlist" (any of the DJ's playlists, shipped or saved from
+  SoundCloud; its first 8 songs); `/glp fight off|boss|combat`,
+  `/glp fight playlist <name or number>`. Listening, "Play the station's
+  fight music when I fight" (on by default).
+- **FIGHT** has no `rev`: it comes from the host only and is the whole list
+  each time.
+- **Looping**: the fight songs with a 1 s pause between them, over and over.
+- **The end** also comes with a loading screen, and in combat mode an
+  encounter's end out of combat waits the same 10 s.
+- **The DJ** hears their own fight music in their own fight; their station
+  goes on for everyone else.
+
+**Needs a live test** (docs/TESTING.md, 2h): whether `ENCOUNTER_START` and
+`ENCOUNTER_END` fire for Forever's dungeon and raid bosses (and
+`PLAYER_REGEN_*` as expected), and whether the companion app's bridge (the
+addon list it reads) keeps working during an encounter. Without the bridge,
+SoundCloud fight songs wait until the fight is over; built-in fight songs
+still play.
 
 - The DJ's settings: `fightMode` (off, boss fights, any combat) and
   `fightPlaylist` (a saved playlist). The host shares up to 8 of its songs

@@ -140,6 +140,21 @@ A DJ (Olive), two listeners who may DJ (Mo, Pat) and one more listener.
 | C8 | Pat makes the listener a co-DJ, then loses the connection for two minutes (unplug the network; a `/reload` counts as logging out) | After about 75 to 90 s the co-DJ takes over; when Pat comes back, Pat's copy steps down and hears the new host | - |
 | C9 | In a party, the leader makes a member co-DJ and ends the set | The member takes over the party's station; the leader can still take it back with **Go on air** | - |
 
+## 2h. Fight music (twenty minutes, in a dungeon)
+
+A DJ and two listeners in one party, outside a dungeon at first; one
+listener with the companion app.
+
+| # | Do | Expect | If not |
+| --- | --- | --- | --- |
+| F1 | The DJ sets "Fight music" to **Boss fights** and "Fight playlist" to a shipped playlist | Nothing changes for anyone yet | - |
+| F2 | The party goes into a dungeon and pulls a boss | Within about a second of the pull everyone in the fight (the DJ too) hears the fight playlist's first song, at the same moment; Now Playing and the mini player say "Fight music" | Nothing: `ENCOUNTER_START` may not fire in Forever's dungeons. `/glp status` shows "encounter=no" during the fight |
+| F3 | The boss dies (or the party wipes) | Back to the station within a few seconds, where it has got to | Stuck on fight music: `ENCOUNTER_END` did not fire; tune out and in |
+| F4 | The DJ sets **Any combat**; a listener fights trash for more than five seconds, then a short fight | The long fight brings fight music after five seconds, ten seconds after the fight it goes back; the short one changes nothing | - |
+| F5 | The DJ's fight playlist is a saved SoundCloud playlist; the listener with the app pulls a boss | The SoundCloud fight song plays through the app; afterwards the station again | Silence until the fight ends: the app's bridge does not work during an encounter (note it) |
+| F6 | The listener without the app pulls a boss with that playlist | The station plays on | - |
+| F7 | A listener unticks "Play the station's fight music when I fight" and pulls | The station plays on | - |
+
 ## 2a. In a party (ten minutes)
 
 Two characters in one party, both with the addon and both outside any

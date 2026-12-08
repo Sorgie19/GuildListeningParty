@@ -814,6 +814,54 @@ local function setSeconds(key, argument, most, message)
     say(message, value)
 end
 
+local FIGHT_NAMES = { off = "FIGHT_OFF", boss = "FIGHT_BOSS", combat = "FIGHT_COMBAT" }
+
+--- Says what the DJ's fight music is.
+local function sayFight()
+    local L = ns.L
+    local playlist = module("Library"):GetPlaylist(ns.Settings:Get("fightPlaylist"))
+    say(
+        L.CMD_MSG_FIGHT,
+        L[FIGHT_NAMES[ns.Settings:Get("fightMode")]],
+        playlist and playlist.name or L.FIGHT_PLAYLIST_NONE
+    )
+end
+
+define("fight", "HELP_FIGHT", function(argument)
+    local L = ns.L
+    local first, rest = argument:match("^(%S*)%s*(.-)$")
+    first = (first or ""):lower()
+    if first == "playlist" then
+        local wanted = Util.Trim(rest):lower()
+        for index, playlist in ipairs(module("Library"):GetPlaylists()) do
+            if wanted == tostring(index) or wanted == playlist.name:lower() then
+                ns.Settings:Set("fightPlaylist", playlist.id)
+                sayFight()
+                return
+            end
+        end
+        if wanted == "none" or wanted == "0" then
+            ns.Settings:Set("fightPlaylist", 0)
+            sayFight()
+            return
+        end
+        say(L.CMD_MSG_PLAYLIST_UNKNOWN)
+        return
+    end
+    if FIGHT_NAMES[first] then
+        ns.Settings:Set("fightMode", first)
+    elseif first ~= "" then
+        say(L.HELP_FIGHT)
+        return
+    end
+    sayFight()
+    if
+        ns.Settings:Get("fightMode") ~= "off" and not module("Library"):GetPlaylist(ns.Settings:Get("fightPlaylist"))
+    then
+        say(L.CMD_MSG_FIGHT_NO_PLAYLIST)
+    end
+end)
+
 define("gap", "HELP_GAP", function(argument)
     setSeconds("songGap", argument, ns.Constants.MAX_SONG_GAP, ns.L.CMD_MSG_GAP)
 end)

@@ -247,7 +247,7 @@ T.describe("API usage: events and templates", function()
             T.truthy(documentedEvents[event], "handler for unknown event: " .. event)
             T.truthy(block:find('"' .. event .. '"', 1, true), "handler without registration: " .. event)
         end
-        T.equal(checked, 13)
+        T.equal(checked, 17)
     end)
 
     T.it("actually registers them at login", function()
@@ -255,6 +255,8 @@ T.describe("API usage: events and templates", function()
         T.same(ctx.ns.Bootstrap:GetRegisteredEvents(), {
             "ADDON_RESTRICTION_STATE_CHANGED",
             "CHAT_MSG_ADDON",
+            "ENCOUNTER_END",
+            "ENCOUNTER_START",
             "GROUP_JOINED",
             "GROUP_LEFT",
             "GROUP_ROSTER_UPDATE",
@@ -264,6 +266,8 @@ T.describe("API usage: events and templates", function()
             "PLAYER_ENTERING_WORLD",
             "PLAYER_GUILD_UPDATE",
             "PLAYER_LOGOUT",
+            "PLAYER_REGEN_DISABLED",
+            "PLAYER_REGEN_ENABLED",
         })
         ctx:AssertNoErrors()
     end)

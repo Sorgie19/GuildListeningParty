@@ -296,6 +296,26 @@ T.describe("Protocol: decoding", function()
         T.equal(assert(Comm.Decode("2;E;1796000000;4;handover")).reason, "handover")
     end)
 
+    T.it("checks a station's fight music", function()
+        local fight = assert(Comm.Decode("2;F;1796000000;1;12:187,1000000000293:213"))
+        T.same(
+            { fight.type, fight.station, fight.mode, fight.tracks },
+            { "F", 1796000000, 1, "12:187,1000000000293:213" }
+        )
+        T.equal(assert(Comm.Decode("2;F;1796000000;0;")).mode, 0, "none")
+        T.equal(assert(Comm.Decode("2;F;1796000000;2;5:31")).mode, 2)
+        T.equal(reason("2;F;1796000000;3;5:31"), "bad_value", "no such mode")
+        T.equal(reason("2;F;1796000000;1;5"), "bad_value", "a song without its length")
+        T.equal(reason("2;F;1796000000;1;" .. string.rep("1:5,", 8) .. "1:5"), "bad_value", "at most eight")
+        T.equal(reason("2;F;1796000000"), "bad_schema")
+        local longest = Comm.Encode("F", {
+            station = 4102444800,
+            mode = 2,
+            tracks = string.rep("1999999999999:43200,", 7) .. "1999999999999:43200",
+        })
+        T.truthy(longest and #longest <= 255, "the longest list fits")
+    end)
+
     T.it("checks votes to skip", function()
         local vote = assert(Comm.Decode("2;V;1796000000;1000000000293:1796000100"))
         T.same({ vote.type, vote.station, vote.slot }, { "V", 1796000000, "1000000000293:1796000100" })

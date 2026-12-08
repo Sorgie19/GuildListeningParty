@@ -77,11 +77,12 @@ members of that guild or that group:
 | `V` | VOTE | `station`, `slot` | A listener voting to skip the song that is on (see [Vote to skip](#vote-to-skip)); a co-DJ skipping it |
 | `C` | CREW | `station`, `rev`, `codjs`, `ahead` | The DJ of a station with co-DJs: on every change, with every 4th heartbeat, and when asked (see [Co-DJs](#co-djs)) |
 | `U` | UPNEXT | `station`, `rev`, `tracks` | The same DJ: what is queued, a second after it changes, with every 4th heartbeat, and when asked |
+| `F` | FIGHT | `station`, `mode`, `tracks` | A DJ with fight music: a second after it changes, with every 4th heartbeat, when the station begins, and when asked (see [Fight music](#fight-music)) |
 
 In protocol 1 the first field of STATE, END, LISTEN and TRACK was called
 `session` (a "set"); it is the same number. The fields after `offset`, the
-END's `reason` and the CLOSE, REQUEST, DECISION, VOTE, CREW and UPNEXT
-messages are new in protocol 2.
+END's `reason` and the CLOSE, REQUEST, DECISION, VOTE, CREW, UPNEXT and
+FIGHT messages are new in protocol 2.
 
 ### STATE: the whole programme
 
@@ -527,6 +528,42 @@ A host not heard for 75 s (lost) is gone too. Then:
   steps down on hearing one of its co-DJs under its number.
 - CLOSE works against the new host as against any.
 
+### Fight music
+
+During an encounter, and in dungeons and raids, the game lets no addon
+messages through, so a DJ cannot start fight music for the listeners. The
+station says beforehand what its fight music is, and each listener's own
+game starts it when that listener's fight begins.
+
+- **FIGHT**: `station`, `mode` (`0` off, `1` boss fights, `2` any combat)
+  and `tracks`, up to 8 songs of the DJ's fight playlist in playing order,
+  as `<track>:<duration>` separated by `,` (empty for none; with no songs
+  the mode counts as `0`). A copy believes it only from the station's host.
+  A station that never had fight music sends none; one whose DJ switches it
+  off sends mode `0`. Listeners keep a station's fight music across a
+  takeover (see [Co-DJs](#co-djs)) until the new host sends its own; a new
+  host sends one at once, mode `0` when it has none.
+- **The trigger** is the listener's own game, while tuned in to a station
+  whose fight music is on and with the player's setting "Play fight music"
+  on: `ENCOUNTER_START` (both modes), or `PLAYER_REGEN_DISABLED` followed by
+  5 s in combat (mode `2`). Only that an event fired is used, never what it
+  carries (the values may be secret).
+- **The fight programme** is the songs this copy can play (built-in songs it
+  has; SoundCloud tracks only while its companion app is there), in order,
+  with a 1 s pause between them, over and over, from the next whole realm
+  second after the trigger: everyone in one pull hears the same song at the
+  same moment. Built-in songs play through the game, SoundCloud tracks
+  through the companion app, which is given the fight programme's slots
+  instead of the station's ([BRIDGE.md](BRIDGE.md) does not change). With
+  nothing playable the station plays on.
+- **The end**: `ENCOUNTER_END` (mode `1`); 10 s after `PLAYER_REGEN_ENABLED`
+  with no encounter running (mode `2`, and for an encounter in mode `2`, 10 s
+  after it ended out of combat); a loading screen; tuning out; hearing
+  another station; the station ending; the setting switched off. The
+  station played on meanwhile and is rejoined where it has got to.
+- The host's own programme is not affected by its fight: it keeps
+  broadcasting the station (its messages wait during a lockdown, as any).
+
 ## Open decks
 
 The setting is one record per guild, `{ on, at, by }`: open or closed, the
@@ -562,7 +599,7 @@ it has heard. With equal stamps, closed wins.
   leadership is refused.
 - A DECISION is believed only from the station's host, about the
   receiver's own latest request. A host carries out one from its co-DJs.
-- CREW and UPNEXT are believed only from the station's host. A station is
+- CREW, UPNEXT and FIGHT are believed only from the station's host. A station is
   taken over only by somebody its host named a co-DJ, and only once the
   host is gone (see [Co-DJs](#co-djs)).
 - A CLOSE is believed only from somebody the receiver's roster shows as

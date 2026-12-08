@@ -135,6 +135,11 @@ function kinds.skip(text)
     return integer(text, 1, Constants.MAX_SKIP_MODE)
 end
 
+-- Fight music: 0 off, 1 boss fights, 2 any combat.
+function kinds.fightMode(text)
+    return integer(text, 1, #Constants.FIGHT_MODES - 1)
+end
+
 function kinds.votes(text)
     return integer(text, 3, Constants.MAX_VOTES)
 end
@@ -292,6 +297,12 @@ local SCHEMAS = {
     [MSG.UPNEXT] = {
         { "station", "time" },
         { "rev", "count" },
+        { "tracks", "upnext" },
+    },
+    [MSG.FIGHT] = {
+        { "station", "time" },
+        { "mode", "fightMode" },
+        -- The fight playlist, in playing order (as UPNEXT, at most 8).
         { "tracks", "upnext" },
     },
 }
@@ -760,6 +771,17 @@ function Comm:SendUpnext(station, rev, entries, room)
     return self:Queue(MSG.UPNEXT, Comm.Encode(MSG.UPNEXT, values), room)
 end
 
+--- The host's fight music: `mode` (0 off, 1 boss fights, 2 any combat) and
+--- the songs, a list of { track, duration } in playing order.
+function Comm:SendFight(station, mode, entries, room)
+    local parts = {}
+    for index, entry in ipairs(entries) do
+        parts[index] = string.format("%.0f:%.0f", entry.track, entry.duration)
+    end
+    local values = { station = station, mode = mode, tracks = table.concat(parts, ",") }
+    return self:Queue(MSG.FIGHT, Comm.Encode(MSG.FIGHT, values), room)
+end
+
 --- The open decks setting. It is the guild's, so it only ever goes there.
 function Comm:SendPolicy(on, at, by)
     return self:Queue(MSG.POLICY, Comm.Encode(MSG.POLICY, { on = on, at = at, by = by }), "guild")
@@ -939,6 +961,8 @@ function Comm:OnAddonMessage(prefix, text, channel, sender)
         ns:GetModule("Crew"):OnCrew(senderKey, message, room)
     elseif message.type == MSG.UPNEXT then
         ns:GetModule("Crew"):OnUpnext(senderKey, message, room)
+    elseif message.type == MSG.FIGHT then
+        ns:GetModule("Fight"):OnFight(senderKey, message, room)
     end
 end
 

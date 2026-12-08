@@ -213,6 +213,18 @@ function Diagnostics:BuildReport()
         crew.takeovers
     )
 
+    local fight = module("Fight"):Describe()
+    add(
+        "  fight music: mine=%s playlist=%s; playing: %s; encounter=%s combat=%s; fights=%d nothing=%d",
+        fight.mode,
+        tostring(fight.playlist),
+        fight.active,
+        yesNo(fight.encounter),
+        yesNo(fight.inCombat),
+        fight.fights,
+        fight.nothing
+    )
+
     add("[Sound]")
     local channel = Settings:Get("channel")
     add("  can play files: %s, channel: %s", yesNo(Compat.CanPlayFiles()), channel)

@@ -1,0 +1,377 @@
+-- Guild Listening Party: fight music.
+--
+-- A DJ may give their station fight music: one of their playlists (its
+-- first FIGHT_LIMIT songs), for boss fights or for any combat. The host's
+-- copy tells the room (FIGHT) on a change, with every fourth heartbeat and
+-- in answer to QUERY. During an encounter, and in dungeons and raids, the
+-- game lets no addon messages through, so the DJ cannot start it: each
+-- listener's own game does, when that listener's fight begins (the boss
+-- encounter starts, or they have been in combat for FIGHT_COMBAT_DELAY
+-- seconds), and goes back to the station when it is over. The station plays
+-- on meanwhile, and is rejoined where it has got to.
+--
+-- The fight programme is the fight songs in order, over and over, from the
+-- next whole realm second after the fight began: players in one raid see
+-- the same pull, so they hear the same song at the same moment. Built-in
+-- songs play through the game, SoundCloud songs through the companion app;
+-- without the app those are left out, and with nothing left to play the
+-- station plays on.
+--
+-- Only that an event happened is used, never what it carries: the payloads
+-- may be secret values.
+
+local _, ns = ...
+
+local Constants = ns.Constants
+
+local Fight = ns:NewModule("Fight")
+
+local SEND_KEY = "fight.send"
+
+-- A timer can fire a few milliseconds early (see Station.lua): a song this
+-- close to its start counts as started.
+local START_EPSILON = 0.05
+
+local function module(name)
+    return ns:GetModule(name)
+end
+
+function Fight:Initialize()
+    -- The host's side.
+    self.beats = 0
+    self.lastSent = nil -- what the room last heard: "<mode>;<songs>"
+    -- The player's own fights.
+    self.encounter = false -- a boss encounter is running
+    self.inCombat = false
+    self.combatGen = 0 -- counts combat changes: cancels older timers
+    -- The fight programme playing: { station (key), mode ("boss" or
+    -- "combat"), songs, startAt (realm time), cycle (seconds) }, or nil.
+    self.active = nil
+    self.counters = { fights = 0, nothing = 0 }
+end
+
+local function modeNumber(name)
+    for index, value in ipairs(Constants.FIGHT_MODES) do
+        if value == name then
+            return index - 1
+        end
+    end
+    return 0
+end
+
+local function listText(mode, songs)
+    local parts = {}
+    for index, song in ipairs(songs) do
+        parts[index] = string.format("%.0f:%.0f", song.track, song.duration)
+    end
+    return mode .. ";" .. table.concat(parts, ",")
+end
+
+-------------------------------------------------------------------------------
+-- The host's side
+-------------------------------------------------------------------------------
+
+--- The player's own fight music, as their station announces it: the mode
+--- (0 off, 1 boss fights, 2 any combat) and the songs, a list of { track,
+--- duration }. Off when the fight playlist is gone or empty.
+function Fight:Own()
+    local mode = modeNumber(ns.Settings:Get("fightMode"))
+    local playlist = module("Library"):GetPlaylist(ns.Settings:Get("fightPlaylist"))
+    local songs = {}
+    if mode > 0 and playlist then
+        for _, track in ipairs(playlist.tracks) do
+            if #songs < Constants.FIGHT_LIMIT then
+                songs[#songs + 1] = { track = track.id, duration = track.seconds }
+            end
+        end
+    end
+    if #songs == 0 then
+        mode = 0
+    end
+    return mode, songs
+end
+
+--- Tells the room the station's fight music (off, too).
+function Fight:Send()
+    local Booth = module("Booth")
+    if not Booth:IsOnAir() then
+        return
+    end
+    local mode, songs = self:Own()
+    self.lastSent = listText(mode, songs)
+    module("Comm"):SendFight(Booth.station, mode, songs, Booth:GetRoom())
+end
+
+--- With every heartbeat of the host's: every fourth one repeats the fight
+--- music, for whoever missed it.
+function Fight:Heartbeat()
+    self.beats = self.beats + 1
+    if self.beats % 4 == 0 and self:Own() > 0 then
+        self:Send()
+    end
+end
+
+--- With every answer to a QUERY, and when the station begins.
+function Fight:Answer()
+    if self:Own() > 0 then
+        self:Send()
+    end
+end
+
+--- The DJ's fight music may have changed (a setting, or the playlist):
+--- the room hears of it a moment later. A station that never had any says
+--- nothing about having none.
+function Fight:OnOwnChanged()
+    if not module("Booth"):IsOnAir() then
+        return
+    end
+    local mode, songs = self:Own()
+    local text = listText(mode, songs)
+    if text ~= self.lastSent and (self.lastSent or mode > 0) then
+        module("Scheduler"):Debounce(SEND_KEY, 1, function()
+            self:Send()
+        end)
+    end
+end
+
+--- The player's station ended.
+function Fight:Reset()
+    self.beats = 0
+    self.lastSent = nil
+    module("Scheduler"):CancelDebounce(SEND_KEY)
+end
+
+-------------------------------------------------------------------------------
+-- The listeners' side
+-------------------------------------------------------------------------------
+
+--- A FIGHT arrived: a station's fight music. Only its host is believed. A
+--- co-DJ who takes a station over keeps it until they send their own.
+function Fight:OnFight(senderKey, message, room)
+    local Station = module("Station")
+    local station = Station.stations[Station.KeyOf(room, message.station)]
+    if not station or station.mine or station.djKey ~= senderKey then
+        return
+    end
+    local songs = {}
+    for track, duration in message.tracks:gmatch("(%d+):(%d+)") do
+        songs[#songs + 1] = { track = tonumber(track), duration = tonumber(duration) }
+    end
+    station.fight = { mode = #songs > 0 and message.mode or 0, songs = songs }
+end
+
+--- The fight music of `station`: its mode number and songs.
+function Fight:Of(station)
+    if station.mine then
+        return self:Own()
+    end
+    local fight = station.fight
+    if not fight then
+        return 0, {}
+    end
+    return fight.mode, fight.songs
+end
+
+--- The songs of a fight list this copy can play: built-in songs it has,
+--- and SoundCloud tracks while the companion app is there.
+local function playable(songs)
+    local Library = module("Library")
+    local appReady = module("Companion"):IsReady()
+    local out = {}
+    for _, song in ipairs(songs) do
+        if Library.IsRemoteId(song.track) then
+            if appReady then
+                out[#out + 1] = song
+            end
+        elseif Library:Get(song.track) then
+            out[#out + 1] = song
+        end
+    end
+    return out
+end
+
+--- A fight of the kind `kind` began ("boss": an encounter; "combat": a
+--- while in combat): the fight music of the station heard here starts, when
+--- it has some for that kind of fight that this copy can play.
+local function begin(self, kind)
+    if self.active or not ns.Settings:Get("playFightMusic") or not ns.Settings:Get("tunedIn") then
+        return false
+    end
+    local session = module("Station"):GetSession()
+    if not session then
+        return false
+    end
+    local mode, songs = self:Of(session)
+    local wanted = Constants.FIGHT_MODES[mode + 1]
+    if wanted == "off" or (kind == "combat" and wanted ~= "combat") then
+        return false
+    end
+    songs = playable(songs)
+    if #songs == 0 then
+        self.counters.nothing = self.counters.nothing + 1
+        return false -- nothing this copy can play: the station plays on
+    end
+    local cycle = 0
+    for _, song in ipairs(songs) do
+        cycle = cycle + song.duration + Constants.FIGHT_GAP
+    end
+    self.active = {
+        station = session.key,
+        mode = wanted,
+        songs = songs,
+        -- The next whole realm second: the same for everyone in the pull.
+        startAt = math.floor(module("Clock"):Now()) + 1,
+        cycle = cycle,
+    }
+    self.counters.fights = self.counters.fights + 1
+    module("Station"):Refresh()
+    return true
+end
+
+--- Back to the station, where it has got to.
+function Fight:Stop()
+    if not self.active then
+        return
+    end
+    self.active = nil
+    module("Station"):Refresh()
+end
+
+--- Whether fight music plays here now.
+function Fight:IsActive()
+    local active = self.active
+    local session = module("Station"):GetSession()
+    return active ~= nil and session ~= nil and session.key == active.station and ns.Settings:Get("tunedIn")
+end
+
+local function slot(song, startAt)
+    return {
+        track = song.track,
+        startAt = startAt,
+        duration = song.duration,
+        offset = 0,
+        beginAt = startAt,
+        key = "fight:" .. song.track .. ":" .. startAt,
+        fight = true,
+    }
+end
+
+--- The fight programme around realm time `now`, for the station module:
+--- the song whose turn it is (or which has just ended) and the one after
+--- it, as slots. Nil when no fight music plays for `session`; fight music
+--- for another station (the player went over to it, or it ended) is over.
+function Fight:Slots(session, now)
+    local active = self.active
+    if not active then
+        return nil
+    end
+    if not session or session.key ~= active.station then
+        self.active = nil
+        return nil
+    end
+    local songs = active.songs
+    if now + START_EPSILON < active.startAt then
+        return { slot(songs[1], active.startAt) }
+    end
+    local loops = math.floor((now - active.startAt) / active.cycle)
+    local at = active.startAt + loops * active.cycle
+    local index = 1
+    -- Within one round of the list: the song whose turn it is.
+    for _ = 1, #songs do
+        local following = at + songs[index].duration + Constants.FIGHT_GAP
+        if now + START_EPSILON < following then
+            break
+        end
+        at = following
+        index = index % #songs + 1
+    end
+    local after = index % #songs + 1
+    return { slot(songs[index], at), slot(songs[after], at + songs[index].duration + Constants.FIGHT_GAP) }
+end
+
+-------------------------------------------------------------------------------
+-- The player's fights (game events; their payloads are never read)
+-------------------------------------------------------------------------------
+
+--- Out of combat (and no encounter running): back to the station a little
+--- later, unless the fight picks up again.
+local function afterCombat(self)
+    local generation = self.combatGen
+    module("Scheduler"):After(Constants.FIGHT_AFTER_COMBAT, function()
+        if self.combatGen == generation and not self.inCombat and not self.encounter then
+            self:Stop()
+        end
+    end)
+end
+
+function Fight:OnEncounterStart()
+    self.encounter = true
+    self.combatGen = self.combatGen + 1
+    begin(self, "boss")
+end
+
+function Fight:OnEncounterEnd()
+    self.encounter = false
+    local active = self.active
+    if not active then
+        return
+    end
+    if active.mode == "boss" then
+        self:Stop()
+    elseif not self.inCombat then
+        afterCombat(self)
+    end
+end
+
+function Fight:OnCombatStart()
+    self.inCombat = true
+    self.combatGen = self.combatGen + 1
+    if self.active then
+        return
+    end
+    local generation = self.combatGen
+    module("Scheduler"):After(Constants.FIGHT_COMBAT_DELAY, function()
+        if self.combatGen == generation and self.inCombat then
+            begin(self, "combat")
+        end
+    end)
+end
+
+function Fight:OnCombatEnd()
+    self.inCombat = false
+    self.combatGen = self.combatGen + 1
+    local active = self.active
+    if active and active.mode == "combat" and not self.encounter then
+        afterCombat(self)
+    end
+end
+
+--- A loading screen: whatever fight there was is over.
+function Fight:OnLoadingScreen()
+    self.encounter = false
+    self.inCombat = false
+    self.combatGen = self.combatGen + 1
+    self:Stop()
+end
+
+function Fight:OnSettingChanged(key, value)
+    if (key == "tunedIn" or key == "playFightMusic") and value == false then
+        self:Stop()
+    elseif key == "fightMode" or key == "fightPlaylist" then
+        self:OnOwnChanged()
+    end
+end
+
+--- What `/glp status` says about fight music.
+function Fight:Describe()
+    local active = self.active
+    return {
+        mode = ns.Settings:Get("fightMode"),
+        playlist = ns.Settings:Get("fightPlaylist"),
+        active = self:IsActive() and active.mode or "no",
+        encounter = self.encounter,
+        inCombat = self.inCombat,
+        fights = self.counters.fights,
+        nothing = self.counters.nothing,
+    }
+end

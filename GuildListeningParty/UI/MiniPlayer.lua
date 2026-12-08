@@ -155,7 +155,9 @@ function Mini:Refresh()
     if view.remote then
         text = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "accentDim") .. " " .. text
     end
-    if view.stationName then
+    if view.fight then
+        text = Theme.Colorize(L.FIGHT_MUSIC, "red") .. "  " .. text
+    elseif view.stationName then
         -- Which of the stations this is.
         text = Theme.Colorize(view.stationName, "gold") .. "  " .. text
     end

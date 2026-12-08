@@ -1,8 +1,9 @@
 -- Guild Listening Party: the Settings page of the main window.
 --
--- A scrolling column of sections: Listening, When you DJ, Guild, SoundCloud
--- (the companion app and the account), Tools, and Advanced, which holds the
--- choices only the game's own songs need and stays folded away until asked.
+-- A scrolling column of sections: Listening, When you DJ (fight music too),
+-- Guild, SoundCloud (the companion app and the account), Tools, and
+-- Advanced, which holds the choices only the game's own songs need and stays
+-- folded away until asked.
 
 local _, ns = ...
 
@@ -20,6 +21,16 @@ end
 
 local function say(fmt, ...)
     ns.Logger:Print(fmt, ...)
+end
+
+--- The DJ's playlists, for the fight playlist: read afresh each time the
+--- menu opens, as the player saves and deletes them.
+local function fightPlaylistOptions()
+    local options = { { value = 0, text = L.FIGHT_PLAYLIST_NONE } }
+    for _, playlist in ipairs(module("Library"):GetPlaylists()) do
+        options[#options + 1] = { value = playlist.id, text = playlist.name }
+    end
+    return options
 end
 
 local function channelOptions()
@@ -115,6 +126,7 @@ function UI.BuildSettings(page)
     checkbox(L.SET_MINI_PLAYER, "miniPlayer", L.SET_MINI_PLAYER_TIP)
     checkbox(L.SET_SHOW_LISTENING, "showListening", L.SET_SHOW_LISTENING_TIP)
     checkbox(L.SET_CHAT_NOTICES, "chatNotices")
+    checkbox(L.SET_PLAY_FIGHT_MUSIC, "playFightMusic", L.SET_PLAY_FIGHT_MUSIC_TIP)
     local minimap = UI.Checkbox(content, L.SET_MINIMAP, function()
         return not Settings:Get("minimapHide")
     end, function(value)
@@ -131,6 +143,12 @@ function UI.BuildSettings(page)
     seconds("leadTime", Constants.MAX_LEAD_TIME, L.LEAD_AT_ONCE, L.SET_LEAD_TIME, L.SET_LEAD_TIME_TIP)
     seconds("songGap", Constants.MAX_SONG_GAP, L.GAP_NONE, L.SET_SONG_GAP, L.SET_SONG_GAP_TIP)
     seconds("crossfade", Constants.MAX_CROSSFADE, L.CROSSFADE_OFF, L.SET_CROSSFADE, L.SET_CROSSFADE_TIP)
+    page.fightMode = dropdown(L.SET_FIGHT_MODE, {
+        { value = "off", text = L.FIGHT_OFF },
+        { value = "boss", text = L.FIGHT_BOSS },
+        { value = "combat", text = L.FIGHT_COMBAT },
+    }, "fightMode", L.SET_FIGHT_MODE_TIP)
+    page.fightPlaylist = dropdown(L.SET_FIGHT_PLAYLIST, fightPlaylistOptions, "fightPlaylist", L.SET_FIGHT_PLAYLIST_TIP)
 
     -- Guild -------------------------------------------------------------------
     section(L.SET_HEADER_GUILD)

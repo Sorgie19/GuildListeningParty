@@ -56,6 +56,11 @@ for players: what changed for them, in plain words.
   skip, answer requests and see the queue. When the DJ ends the station,
   logs out or drops out, the first co-DJ takes it over: same name, the
   song plays on, then the queue.
+- **Fight music.** A DJ can pick a fight playlist for boss fights or any
+  combat (Settings, "When you DJ", or `/glp fight boss`). A listener who
+  gets into a fight hears it, and goes back to the station afterwards;
+  everyone in one pull hears the same song. Listeners can switch it off
+  under Settings, "Listening".
 
 ### Changed
 

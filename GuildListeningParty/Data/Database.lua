@@ -83,6 +83,9 @@ local SCHEMA = {
     takeRequests = { default = true, valid = isBoolean },
     -- DJ: listeners may vote to skip a song, and how many have to.
     skipVotes = { default = "off", valid = oneOf(Constants.SKIP_MODES) },
+    -- DJ: fight music for the listeners' fights, and the playlist it is.
+    fightMode = { default = "off", valid = oneOf(Constants.FIGHT_MODES) },
+    fightPlaylist = { default = 0, valid = wholeNumber(0, Constants.MAX_TRACK_ID) },
     -- DJ: what the player's station is called; empty is "<Name>'s Station".
     -- Only a name that is already clean (see Util.CleanName) is kept.
     stationName = {
@@ -95,6 +98,8 @@ local SCHEMA = {
     -- How loud the companion app plays SoundCloud tracks: 0 to 100.
     volume = { default = Constants.DEFAULT_VOLUME, valid = wholeNumber(0, 100) },
     muted = { default = false, valid = isBoolean },
+    -- Hear the station's fight music in a fight, when its DJ has some.
+    playFightMusic = { default = true, valid = isBoolean },
     -- Show the small player bar while somebody is on air.
     miniPlayer = { default = true, valid = isBoolean },
     minimapHide = { default = false, valid = isBoolean },

@@ -38,6 +38,7 @@ Constants.MSG = {
     VOTE = "V", -- a listener's vote to skip the song that is on
     CREW = "C", -- the station's co-DJs, in takeover order
     UPNEXT = "U", -- the songs queued on a station, for its co-DJs
+    FIGHT = "F", -- the station's fight music, for its listeners' fights
 }
 
 -- Co-DJs. A host names at most CREW_LIMIT of its listeners; they can queue,
@@ -57,6 +58,19 @@ Constants.HANDOVER_WAIT = 30
 -- this new (they began in the same second); later, a stranger's programme
 -- under a known number is not believed.
 Constants.COLLISION_WINDOW = 15
+
+-- Fight music, the DJ's setting "fightMode", in the order of the FIGHT's
+-- `mode` field (0, 1, 2): off, boss fights, any combat. Each listener's own
+-- game starts it (chat is locked during encounters, so the DJ cannot).
+Constants.FIGHT_MODES = { "off", "boss", "combat" }
+-- FIGHT carries at most so many songs of the DJ's fight playlist.
+Constants.FIGHT_LIMIT = 8
+-- Any combat: fight music once the player has been in combat this long,
+-- and back to the station this long after it (with no encounter running).
+Constants.FIGHT_COMBAT_DELAY = 5
+Constants.FIGHT_AFTER_COMBAT = 10
+-- Seconds of silence between two fight songs.
+Constants.FIGHT_GAP = 1
 
 -- Vote to skip, the DJ's setting "skipVotes", in the order of the STATE's
 -- `skip` field (0, 1, 2): off, more than half of the listeners, at least

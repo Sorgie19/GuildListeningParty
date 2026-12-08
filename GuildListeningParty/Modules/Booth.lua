@@ -342,6 +342,7 @@ function Booth:Reassert(room, spread)
         if self.onAir then
             announce(self)
             module("Crew"):Answer() -- the co-DJs, and what is queued for them
+            module("Fight"):Answer() -- and the fight music
         end
     end
     local now = Compat.Uptime()
@@ -473,6 +474,7 @@ local function reset(self)
     module("Scheduler"):CancelDebounce(VOTES_KEY)
     self.inherited = nil
     module("Crew"):Reset()
+    module("Fight"):Reset()
     -- The requests that waited for this station are void.
     module("Requests"):ClearPending()
 end
@@ -504,6 +506,7 @@ local function start(self, room)
         say(ns.L.BOOTH_MSG_ON_AIR, self:GetStationName())
     end
     broadcast(self)
+    module("Fight"):Answer()
 end
 
 --- Whether the guild has as many stations on air as it may.
@@ -733,6 +736,8 @@ function Booth:Inherit(station)
     broadcast(self)
     module("Crew"):SendCrew()
     module("Crew"):SendUpnext()
+    -- The station's fight music is now this player's (none, said so).
+    module("Fight"):Send()
     if self.track == 0 and #self.queue > 0 then
         self:Play(table.remove(self.queue, 1))
     elseif self.track ~= 0 and self.next == 0 then
@@ -766,6 +771,7 @@ function Booth:Heartbeat()
     end
     announce(self)
     module("Crew"):Heartbeat()
+    module("Fight"):Heartbeat()
 end
 
 --- The roster, the party or the open decks setting changed under a DJ.

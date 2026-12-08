@@ -903,6 +903,12 @@ end
 -- Making the sound match the programme
 -------------------------------------------------------------------------------
 
+--- What plays here for `session` around realm time `now`: its programme, or
+--- while the player is in a fight, the fight music (see Modules/Fight.lua).
+local function programme(session, now)
+    return module("Fight"):Slots(session, now) or session.slots
+end
+
 local function schedule(self, generation, delay, callback)
     module("Scheduler"):After(delay, function()
         if self.generation == generation then
@@ -1009,9 +1015,10 @@ function Station:Refresh()
     Player:SetOnAir(true)
 
     local now = module("Clock"):Now()
-    local active, upcoming = locate(session.slots, now)
+    local slots = programme(session, now)
+    local active, upcoming = locate(slots, now)
 
-    if playing and playing.key ~= session.runoutKey and not hasSlot(session.slots, playing.key) then
+    if playing and playing.key ~= session.runoutKey and not hasSlot(slots, playing.key) then
         -- What we play is no longer on the programme.
         local wait = upcoming and (upcoming.beginAt - now) or nil
         if active then
@@ -1050,7 +1057,10 @@ end
 --- A scheduled song's time has come.
 function Station:StartSlot(slot)
     local session = self.session
-    if not session or not ns.Settings:Get("tunedIn") or not hasSlot(session.slots, slot.key) then
+    if not session or not ns.Settings:Get("tunedIn") then
+        return
+    end
+    if not hasSlot(programme(session, module("Clock"):Now()), slot.key) then
         return
     end
     local playing = module("Player"):GetCurrent()
@@ -1069,7 +1079,10 @@ end
 --- A join point's time has come: play the song from there, in pieces.
 function Station:JoinAt(slot, part)
     local session = self.session
-    if not session or not ns.Settings:Get("tunedIn") or not hasSlot(session.slots, slot.key) then
+    if not session or not ns.Settings:Get("tunedIn") then
+        return
+    end
+    if not hasSlot(programme(session, module("Clock"):Now()), slot.key) then
         return
     end
     local Player = module("Player")
@@ -1096,10 +1109,12 @@ function Station:GetRemoteProgramme()
     end
     local Library = module("Library")
     local now = module("Clock"):Now()
-    local active, upcoming = locate(session.slots, now)
+    -- In a fight: the fight music's songs (the station's come back after).
+    local slots = programme(session, now)
+    local active, upcoming = locate(slots, now)
     -- A crossfade: the song after has begun while the one before is not
     -- over. Both go to the app, the one fading out as the current one.
-    local before = session.slots[1]
+    local before = slots[1]
     if before and active and before ~= active and now < before.startAt + before.duration then
         active, upcoming = before, active
     end
@@ -1525,7 +1540,11 @@ function Station:GetView()
 
     local Library, Player = module("Library"), module("Player")
     local now = module("Clock"):Now()
-    local active, upcoming = locate(session.slots, now)
+    local onAir = locate(session.slots, now) -- the station's song, fight or not
+    -- In a fight the window shows the fight music, which is what is heard.
+    local slots = programme(session, now)
+    view.fight = slots ~= session.slots
+    local active, upcoming = locate(slots, now)
     local playing = Player:GetCurrent()
 
     -- Vote to skip: for a listener of somebody else's station that allows it,
@@ -1535,16 +1554,16 @@ function Station:GetView()
     view.crew = module("Crew"):IsCoDJ(session)
     view.handover = session.handover
     view.upnext = session.upnext -- what the host has queued (for its co-DJs)
-    if not session.mine and (view.skipMode > 0 or view.crew) and active then
-        view.voteSlot = active.key
+    if not session.mine and (view.skipMode > 0 or view.crew) and onAir and not view.fight then
+        view.voteSlot = onAir.key
         view.votes = session.votes or 0
         view.voteOf = audienceOf(session, true)
-        view.voted = self.voted[session.key] == active.key
+        view.voted = self.voted[session.key] == onAir.key
     end
 
     local heard -- the slot of the song actually sounding here
     if playing then
-        for _, slot in ipairs(session.slots) do
+        for _, slot in ipairs(slots) do
             if slot.key == playing.key then
                 heard = slot
             end

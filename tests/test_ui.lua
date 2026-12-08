@@ -689,6 +689,9 @@ T.describe("Window: Settings", function()
             "muteGameMusic",
             "playInBackground",
             "joinPolicy",
+            "playFightMusic",
+            "fightMode",
+            "fightPlaylist",
         }
         for _, key in ipairs(keys) do
             before[key] = Settings:Get(key)
