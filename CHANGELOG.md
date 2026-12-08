@@ -11,6 +11,15 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [Unreleased]
+
+### Fixed
+
+- **A station name typed in the booth is kept** when you click **Start my
+  station** (or anywhere else) without pressing Enter first. Before, the
+  station started under your default name and the box emptied itself.
+  Escape still puts the saved name back.
+
 ## [0.4.0] - 2026-12-07
 
 Stations: anyone can DJ, and the guild picks what to listen to.

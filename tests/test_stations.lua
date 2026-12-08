@@ -563,6 +563,68 @@ T.describe("Stations: names", function()
     end)
 end)
 
+T.describe("Stations: the booth's name box", function()
+    local function booth(ctx)
+        ctx.ns.UI:ShowPage("now")
+        ctx.wow:Advance(0.2)
+        return ctx.ns.UI.window.pages.now.booth
+    end
+
+    T.it("keeps a name typed and not confirmed when Start my station is clicked", function()
+        local ctx = listener({ player = { name = "Olive", realm = "Officer", rankIndex = 1 } })
+        local box = booth(ctx)
+        local field = box.name.box
+        field:SetFocus()
+        field:SetText("Raid Mix") -- typed, no Enter
+        ctx.wow:Advance(1) -- the window refreshes while the box has focus
+        T.equal(field:GetText(), "Raid Mix", "what is being typed is left alone")
+        box.air:Click()
+        T.falsy(field:HasFocus())
+        T.equal(ctx.ns.Settings:Get("stationName"), "Raid Mix")
+        ctx.wow:Advance(6)
+        T.truthy(ctx:Module("Booth"):IsOnAir())
+        T.equal(ctx:Module("Booth"):GetStationName(), "Raid Mix")
+        T.equal(field:GetText(), "Raid Mix", "and the box still shows it")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("keeps a name when the player clicks elsewhere, and Escape puts the saved one back", function()
+        local ctx = listener({ player = { name = "Olive", realm = "Officer", rankIndex = 1 } })
+        local field = booth(ctx).name.box
+        field:SetFocus()
+        field:SetText("Deep Cuts")
+        field:ClearFocus() -- clicked elsewhere
+        T.equal(ctx.ns.Settings:Get("stationName"), "Deep Cuts")
+        field:SetFocus()
+        field:SetText("Oops")
+        field:GetScript("OnEscapePressed")(field)
+        T.equal(ctx.ns.Settings:Get("stationName"), "Deep Cuts")
+        T.equal(field:GetText(), "Deep Cuts")
+        ctx.wow:Advance(1)
+        T.equal(field:GetText(), "Deep Cuts", "a refresh does not undo it")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("renames a station on air from the box, and listeners see the new name", function()
+        local net = H.Network({
+            { name = "Olive", realm = "Officer", rankIndex = 1 },
+            { name = "Pat", realm = "Listener", rankIndex = 3 },
+        })
+        net.Olive:Module("Booth"):Request()
+        net:Advance(6)
+        net.Olive:Module("Booth"):Play(1)
+        net:Advance(20)
+        T.equal(net.Pat:Module("Station"):GetView().stationName, "Olive's Station")
+        local field = booth(net.Olive).name.box
+        field:SetFocus()
+        field:SetText("Night Shift")
+        field:ClearFocus()
+        net:Advance(3)
+        T.equal(net.Pat:Module("Station"):GetView().stationName, "Night Shift")
+        net:AssertNoErrors()
+    end)
+end)
+
 T.describe("Stations: an officer closes one", function()
     T.it("ends a member's station: its DJ goes off air, and everybody drops it", function()
         local net = guild()

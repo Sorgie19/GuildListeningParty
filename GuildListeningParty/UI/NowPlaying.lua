@@ -348,6 +348,10 @@ local function buildBooth(page, anchor)
     box.hint:SetJustifyV("TOP")
 
     box.air = UI.Button(box, "", 112, 22, function()
+        -- A name still being typed goes on air with the station.
+        if box.name:IsShown() then
+            box.name.keep()
+        end
         ns.SlashCommands.ToggleAir()
     end)
     box.air:SetPoint("TOPLEFT", box.header, "BOTTOMLEFT", 0, -12)
@@ -384,10 +388,43 @@ local function buildBooth(page, anchor)
     box.name.label:SetPoint("LEFT", box.name, "LEFT", 0, 0)
     box.name.box = UI.TextBox(box.name, 150, ns.Constants.STATION_NAME_BYTES, "")
     box.name.box:SetPoint("RIGHT", box.name, "RIGHT", 0, 0)
-    box.name.box:SetScript("OnEnterPressed", function(self)
-        module("Booth"):SetStationName(self:GetText() or "")
-        self:ClearFocus()
+    -- What was typed is kept however the player leaves the box: Enter,
+    -- clicking elsewhere, or clicking "Start my station" straight away
+    -- (players rarely press Enter first). Escape puts the saved name back.
+    local function keepName(self)
+        if self.cancelled then
+            self.cancelled = nil
+        else
+            local typed = self:GetText() or ""
+            if typed ~= ns.Settings:Get("stationName") then
+                module("Booth"):SetStationName(typed)
+            end
+        end
         self:SetText(ns.Settings:Get("stationName"))
+    end
+    box.name.keep = function()
+        local field = box.name.box
+        if field:HasFocus() then
+            field:ClearFocus() -- keeps it, through OnEditFocusLost
+        else
+            keepName(field)
+        end
+    end
+    box.name.box:SetScript("OnEnterPressed", function(self)
+        keepName(self)
+        self:ClearFocus()
+    end)
+    box.name.box:SetScript("OnEscapePressed", function(self)
+        self.cancelled = self:HasFocus()
+        self:ClearFocus()
+    end)
+    -- After the text box's own handling (its border and hint).
+    local focusLost = box.name.box:GetScript("OnEditFocusLost")
+    box.name.box:SetScript("OnEditFocusLost", function(self)
+        if focusLost then
+            focusLost(self)
+        end
+        keepName(self)
     end)
     box.name.box:SetScript("OnEnter", function(self)
         UI.ShowTooltip(self, L.BOOTH_NAME, L.BOOTH_NAME_TIP)
