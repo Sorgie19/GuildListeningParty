@@ -29,7 +29,8 @@ description, so paste the description again whenever it changes.
 
 Paste in Markdown mode. The live page still has the 0.2.0 text, which sent
 players to the GitHub releases page for the app and said the app only
-manages the helper addons; paste this once 0.3.0 is on CurseForge. Write
+manages the helper addons; paste this once 0.4.0 is on CurseForge (it
+describes stations, requests, co-DJs and the new address). Write
 commands with square brackets, never angle brackets: CurseForge's Markdown
 drops `<link>` as if it were HTML.
 
@@ -37,31 +38,36 @@ drops `<link>` as if it were HTML.
 
 # Guild Listening Party
 
-A radio station for your guild. When a DJ goes on air, everyone in the guild (or in their party or raid) who has the addon hears the same song, at the same moment, in step.
+Radio stations for your guild. Anyone can start a station, up to eight at once, and everyone tuned in to it (in the guild, or in your party or raid) hears the same song, at the same moment, in step. New players join the busiest station automatically; the Stations tab shows what is on and who is listening.
 
 ## Play SoundCloud for your whole guild
 
 Paste a SoundCloud link in the game: a track, a playlist, or somebody's profile to play everything they liked. Everyone listening hears it streamed from SoundCloud, starting together, and anyone who tunes in late lands at the exact spot. Sign in to SoundCloud (optional) to play from your own likes, playlists and uploads, and to search SoundCloud without leaving the game.
 
-SoundCloud needs the free **companion app** for Windows, which plays the music for the addon through SoundCloud's own player. Download it from the [website](https://guildlisteningparty.vercel.app/setup) or the [GitHub releases page](https://github.com/Sorgie19/GuildListeningParty/releases/latest) (GuildListeningParty-Setup.exe). It also installs this addon and keeps itself and the addon up to date. In the game, /glp app shows the address to copy. Without the app, the six built-in demo songs still play.
+SoundCloud needs the free **companion app** for Windows, which plays the music for the addon through SoundCloud's own player. Download it from the [website](https://guildlisteningparty.com/setup) or the [GitHub releases page](https://github.com/Sorgie19/GuildListeningParty/releases/latest) (GuildListeningParty-Setup.exe). It also installs this addon and keeps itself and the addon up to date. In the game, /glp app shows the address to copy. Without the app, the six built-in demo songs still play.
 
 ## Features
 
-- **Now Playing**: the song, a progress bar the DJ can click to jump anywhere, your own volume and mute, Tune out, and what is up next.
-- **DJ booth**: go on air, skip, stop, play a whole playlist, choose what happens after each song, and reorder the queue.
+- **Stations**: start your own, named as you like; tune in to any station on the Stations tab; officers can end one.
+- **Song requests**: listeners paste a SoundCloud link and click Request; the DJ queues it, plays it next or declines.
+- **Co-DJs**: up to three per station; they queue, skip and answer requests, and take the station over when the DJ leaves.
+- **Vote to skip**: the DJ decides whether listeners can vote a song off (half or two-thirds).
+- **Crossfade**: SoundCloud songs blend into each other over up to twelve seconds.
+- **Fight music**: the DJ picks a fight playlist; when you pull a boss (or any fight), your game switches to it and back to the station afterwards.
+- **Now Playing**: the song, a progress bar the DJ can click to jump anywhere, your own volume slider and mute, and what is up next.
 - **Music**: every song, playlist and SoundCloud list in one place, with a filter.
-- **Mini player**: a small bar showing the song while someone is on air. Drag it anywhere.
-- **Listeners**: who is on air and who is tuned in.
-- **Guild, party or raid**: play a set for your guild, or just for your group.
+- **Mini player**: a small bar showing the station and the song. Drag it anywhere.
 - **A first-run guide** (/glp setup), and six built-in demo songs that play without the app.
 
 ## Safe
 
-The addon sends other players only song numbers, start times and titles, through the game's own addon messages. The companion app never touches the game's process, memory or input: it only writes the addon's own folders in the AddOns folder (this addon and its small helper addons) and the game's addon list file. The addon and the app are open source on [GitHub](https://github.com/Sorgie19/GuildListeningParty).
+The addon sends other players only what a station needs (song numbers, start times, titles, station names, requests, votes and co-DJ lists), through the game's own addon messages. The companion app never touches the game's process, memory or input: it only writes the addon's own folders in the AddOns folder (this addon and its small helper addons) and the game's addon list file. The addon and the app are open source on [GitHub](https://github.com/Sorgie19/GuildListeningParty).
 
 ## Commands
 
 - /glp opens the window.
+- /glp stations lists the stations; /glp tune [number] picks one.
+- /glp request [link] asks the DJ for a SoundCloud track.
 - /glp sc [link] plays a SoundCloud link (DJ).
 - /glp volume 50 sets your SoundCloud volume.
 - /glp status copy gives details to include when you report a problem.

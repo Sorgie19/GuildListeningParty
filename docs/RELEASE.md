@@ -15,9 +15,11 @@ Where things stood on 2026-12-07:
   The release workflow uploads later tags once the `CF_API_TOKEN` secret is
   set (below).
 - The website (`D:\Versa\Projects\GuildListeningPartySite`, GitHub
-  `VersaLaunch/GuildListeningPartySite`) is meant for Vercel at
-  <https://guildlisteningparty.vercel.app>, the address the addon shows
-  (`Constants.WEBSITE`). Not deployed yet.
+  `VersaLaunch/GuildListeningPartySite`) runs on Vercel at
+  <https://www.guildlisteningparty.com> (the bare domain redirects there;
+  DNS at Hostinger). The addon shows `https://guildlisteningparty.com`
+  from 0.4.0 (`Constants.WEBSITE`); 0.3.x copies show
+  `guildlisteningparty.vercel.app`, which keeps working.
 - The companion app is not code-signed: Windows SmartScreen warns on first
   run ("More info", "Run anyway"). The website and the release notes say so.
 - SoundCloud sign-in in the released app needs `companion/config.json`
@@ -120,12 +122,12 @@ twice.
 The site repository builds its changelog from this repository's GitHub
 releases (refreshed every five minutes) and its download button from the
 fixed installer name, so a release needs nothing there unless the pages
-describe something that changed. Deploy on Vercel: import
-`VersaLaunch/GuildListeningPartySite`, framework Next.js, no environment
-variables, and name the project `guildlisteningparty` so that it gets
-`guildlisteningparty.vercel.app`. If it gets any other address, change
-`Constants.WEBSITE` in the addon (and the test that pins its form) before
-the next release.
+describe something that changed. It deploys from the site repository's
+`main` on Vercel (team VersaLaunch, project `guildlisteningparty`); pages
+for a coming version wait on a branch and are merged when it is released.
+If the domain ever changes, change `Constants.WEBSITE` in the addon (and
+the test that pins its form) before the next release, and keep the old
+address redirecting.
 
 ## Troubleshooting
 

@@ -366,6 +366,6 @@ Constants.URL_MAX_BYTES = 300
 -- never opens it (it cannot): it only shows it for the player to copy into
 -- a browser. This is the one web address in the addon's code
 -- (tests/test_api_usage.lua checks that).
-Constants.WEBSITE = "https://guildlisteningparty.vercel.app"
+Constants.WEBSITE = "https://guildlisteningparty.com"
 Constants.WEBSITE_SETUP = Constants.WEBSITE .. "/setup"
 Constants.DEFAULT_VOLUME = 70

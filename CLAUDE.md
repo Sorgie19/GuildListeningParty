@@ -3,7 +3,9 @@
 A World of Warcraft: Forever addon (`GuildListeningParty/`), its Windows
 companion app (`companion/`, Electron) and a small sign-in server
 (`server/`). Start with `README.md`; the bridge between addon and app is
-`docs/BRIDGE.md`, releases are `docs/RELEASE.md`.
+`docs/BRIDGE.md`, releases are `docs/RELEASE.md`, and the stations design
+(0.4.0: several stations, requests, votes, crossfade, co-DJs, fight music;
+protocol 2) is `docs/STATIONS.md` with the wire format in `docs/PROTOCOL.md`.
 
 ## Every change goes into the changelog, and the website follows
 

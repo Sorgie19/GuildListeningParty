@@ -13,7 +13,7 @@ only tells the others "song 12 starts at 20:15:03", and each player's game
 (or companion app) plays it at that moment.
 
 **Players:** download the companion app from the website,
-<https://guildlisteningparty.vercel.app> (setup steps there too). It installs
+<https://guildlisteningparty.com> (setup steps there too). It installs
 the addon for you and keeps itself and the addon up to date. The addon alone
 is on CurseForge (once approved) and on the
 [releases page](https://github.com/Sorgie19/GuildListeningParty/releases); it

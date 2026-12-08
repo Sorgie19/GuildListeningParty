@@ -11,7 +11,9 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-07
+
+Stations: anyone can DJ, and the guild picks what to listen to.
 
 ### Added
 
@@ -74,6 +76,8 @@ for players: what changed for them, in plain words.
   station is heard about three seconds after the addon asks what is on, once
   the stations have answered and said how many listen to each. A station you
   picked yourself before going in is picked again.
+- **The website moved to <https://guildlisteningparty.com>**, the address
+  `/glp app` now shows (the old one keeps working).
 - **The companion app looks for updates every 15 minutes** instead of every
   six hours, so a new version reaches everyone within the hour. It still
   installs only once the game has been closed for a while (or when you click
@@ -177,6 +181,7 @@ The first public release, with SoundCloud.
   DJ's queue and playlists, open decks for officers, and a list of who is
   listening.
 
+[0.4.0]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.2.0
