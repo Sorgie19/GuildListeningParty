@@ -479,6 +479,105 @@ T.describe("Global stations: the DJ", function()
     end)
 end)
 
+T.describe("Global stations: the contract's bytes", function()
+    local function unhex(text)
+        return (text:gsub("%x%x", function(pair)
+            return string.char(tonumber(pair, 16))
+        end))
+    end
+
+    local function hex(text)
+        return (
+            text:gsub(".", function(character)
+                return string.format("%02x", character:byte())
+            end)
+        )
+    end
+
+    local function vectors()
+        local content = assert(H.ReadFile(H.ROOT .. "/tests/fixtures/bridge_vectors.txt"))
+        local map = {}
+        for line in content:gmatch("[^\r\n]+") do
+            local name, value = line:match("^([%a%.]+)=(%x*)$")
+            if name then
+                map[name] = value
+            end
+        end
+        return map
+    end
+
+    T.it("the addon sends the shared vectors' bytes", function()
+        local expected = vectors()
+        local ctx, app = setup()
+        local Global, Companion = ctx:Module("Global"), ctx:Module("Companion")
+        T.truthy(Global:Tune(1796000000))
+        Companion:SendGlobal("2;L;1796000000;1;0.6.0")
+        Global:Report(1796000000, "spam")
+        Companion.lastRequest = 8 -- the next request is number 9
+        Global:Refresh()
+        ctx.wow:Advance(3)
+        T.equal(hex(app:Last(0x15)), expected["msg.up.gfollow"])
+        T.equal(hex(app:Last(0x14)), expected["msg.up.gsend"])
+        T.equal(hex(app:Last(0x17)), expected["msg.up.greport"])
+        T.equal(hex(app:Last(0x16)), expected["msg.up.glist"])
+    end)
+
+    T.it("the addon reads the shared vectors' bytes", function()
+        local expected = vectors()
+        local ctx, app = setup({ hello = unhex(expected["msg.down.hello.global"]) })
+        local Global, Companion = ctx:Module("Global"), ctx:Module("Companion")
+        T.truthy(Companion.carriesGlobal)
+        T.truthy(Companion.signedIn)
+        T.equal(Companion:GetView().appVersion, "0.6.0")
+
+        Companion.lastRequest = 8
+        Global:Refresh()
+        ctx.wow:Advance(2)
+        app:Send(unhex(expected["msg.down.items.global"]))
+        ctx.wow:Advance(3)
+        local item = Global:GetList()[1]
+        T.same({
+            item.station,
+            item.listeners,
+            item.track,
+            item.startAt,
+            item.duration,
+            item.sender,
+            item.dj,
+            item.name,
+            item.title,
+            item.artist,
+        }, {
+            1796000000,
+            4,
+            1000000000293,
+            1796000100,
+            187,
+            "sc42",
+            "Night Owl",
+            "Late Night",
+            "Flickermood",
+            "Forss",
+        })
+
+        app:Send(unhex(expected["msg.down.gstatus"]))
+        ctx.wow:Advance(3)
+        T.same(Global.status, { station = 1796000000, result = 3, listeners = 12 })
+
+        -- Tuned in to 1796000000, the END of the vector ends it.
+        local id = 1796000000
+        T.truthy(Global:Tune(id))
+        ctx.wow:Advance(2)
+        app:Send(grecv("sc42", "Night Owl", programme(ctx, id)))
+        ctx.wow:Advance(3)
+        T.equal(ctx:Module("Station"):GetView().room, "global")
+        app:Send(unhex(expected["msg.down.grecv"]))
+        ctx.wow:Advance(3)
+        T.falsy(ctx:Module("Station"):Knows("global", id))
+        ctx:AssertNoErrors()
+    end)
+end)
+
 T.describe("Global stations: the window", function()
     T.it("has a Global page with a row per station, and says what is missing", function()
         local ctx, app = setup()

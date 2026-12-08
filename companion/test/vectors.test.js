@@ -63,10 +63,36 @@ const built = {
     ],
   })[0],
   'inbox.line': Buffer.from(inboxLine(513, account), 'utf8'),
+  // The global room (docs/GLOBAL.md, section 2).
+  'msg.up.gsend': encodeUp.gsend({ text: '2;L;1796000000;1;0.6.0' }),
+  'msg.up.gfollow': encodeUp.gfollow({ station: 1796000000 }),
+  'msg.up.glist': encodeUp.glist({ req: 9 }),
+  'msg.up.greport': encodeUp.greport({ station: 1796000000, reason: 3 }),
+  'msg.down.hello.global': encodeDown.hello({ major: 0, minor: 6, patch: 0, signedIn: true, signInAvailable: true, globalAvailable: true }),
+  'msg.down.grecv': encodeDown.grecv({ sender: 'sc42', dj: 'Night Owl', text: '2;E;1796000000;2;off' }),
+  'msg.down.gstatus': encodeDown.gstatus({ station: 1796000000, result: 3, listeners: 12 }),
+  'msg.down.items.global': encodeDown.items({
+    req: 9,
+    items: [
+      {
+        kind: 'station',
+        station: 1796000000,
+        listeners: 4,
+        track: 1000000000293,
+        startAt: 1796000100,
+        duration: 187,
+        sender: 'sc42',
+        dj: 'Night Owl',
+        name: 'Late Night',
+        title: 'Flickermood',
+        artist: 'Forss',
+      },
+    ],
+  })[0],
 };
 
-test('the fixture holds the 25 vectors', () => {
-  assert.equal(vectors.size, 25);
+test('the fixture holds the 33 vectors', () => {
+  assert.equal(vectors.size, 33);
   assert.deepEqual([...vectors.keys()].sort(), Object.keys(built).sort());
 });
 
