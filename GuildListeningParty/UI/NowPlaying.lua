@@ -15,7 +15,10 @@ local L = ns.L
 -- The SoundCloud volume: a slider from 0 to 100, five a notch of the mouse wheel.
 local VOLUME_WIDTH = 90
 local VOLUME_WHEEL_STEP = 5
-local BOOTH_WIDTH = 300
+local BOOTH_WIDTH = 290
+-- The cover tile beside the song, and the space around the page.
+local COVER = 112
+local PAD = 16
 
 local function module(name)
     return ns:GetModule(name)
@@ -26,48 +29,58 @@ end
 -------------------------------------------------------------------------------
 
 local function buildCard(page)
-    local card = UI.Box(page)
-    card:SetPoint("TOPLEFT", page, "TOPLEFT", 2, 0)
-    card:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, 0)
-    card:SetHeight(112)
+    local card = CreateFrame("Frame", nil, page)
+    card:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -14)
+    card:SetPoint("TOPRIGHT", page, "TOPRIGHT", -PAD, -14)
+    card:SetHeight(COVER)
 
-    card.status = UI.Label(card, "small", "", "textDim")
-    card.status:SetPoint("TOPLEFT", card, "TOPLEFT", 12, -10)
+    card.cover = UI.Cover(card, COVER)
+    card.cover:SetPoint("TOPLEFT", card, "TOPLEFT", 0, 0)
+
+    -- Which station, and whose: a square marker and a line in the accent
+    -- while somebody is on air.
+    card.dot = card:CreateTexture(nil, "ARTWORK")
+    card.dot:SetSize(6, 6)
+    card.dot:SetPoint("TOPLEFT", card.cover, "TOPRIGHT", PAD, -4)
+    card.status = UI.Label(card, "button", "", "textDim")
+    card.status:SetPoint("LEFT", card.dot, "RIGHT", 7, 0)
     card.status:SetPoint("RIGHT", card, "RIGHT", -110, 0)
     card.status:SetWordWrap(false)
 
     -- A SoundCloud track links to its page there: the uploader gets the
     -- credit, and the listener a way to like it or follow them.
-    card.open = UI.Button(card, L.NOW_OPEN, 92, 18, function()
+    card.open = UI.Button(card, L.NOW_OPEN, 96, 20, function()
         local view = UI.lastView
         if view and view.remote then
             module("Companion"):Open(view.trackId)
         end
     end)
-    card.open:SetPoint("TOPRIGHT", card, "TOPRIGHT", -10, -8)
+    card.open:SetStyle("ghost"):SetGlyph("external", 11)
+    card.open:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, 3)
     card.open:SetTip(L.NOW_OPEN, L.NOW_OPEN_TIP)
     card.open:Hide()
-    card.getApp = UI.Button(card, L.WELCOME_GET_APP, 120, 18, function()
+    card.getApp = UI.Button(card, L.WELCOME_GET_APP, 120, 20, function()
         UI:ShowAppLink()
     end)
-    card.getApp:SetPoint("TOPRIGHT", card, "TOPRIGHT", -10, -8)
+    card.getApp:SetStyle("primary")
+    card.getApp:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, 3)
     card.getApp:SetTip(L.WELCOME_GET_APP, L.WELCOME_GET_APP_TIP)
     card.getApp:Hide()
 
-    card.title = UI.Label(card, "title", "")
-    card.title:SetPoint("TOPLEFT", card.status, "BOTTOMLEFT", 0, -8)
-    card.title:SetPoint("RIGHT", card, "RIGHT", -12, 0)
+    card.title = UI.Label(card, "display", "")
+    card.title:SetPoint("TOPLEFT", card.dot, "BOTTOMLEFT", 0, -9)
+    card.title:SetPoint("RIGHT", card, "RIGHT", 0, 0)
     card.title:SetWordWrap(false)
 
     card.artist = UI.Label(card, "body", "", "textDim")
     card.artist:SetPoint("TOPLEFT", card.title, "BOTTOMLEFT", 0, -4)
-    card.artist:SetPoint("RIGHT", card, "RIGHT", -12, 0)
+    card.artist:SetPoint("RIGHT", card, "RIGHT", 0, 0)
     card.artist:SetWordWrap(false)
 
-    card.bar = UI.Bar(card, 8)
-    card.bar.fallbackWidth = 600
-    card.bar:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 12, 28)
-    card.bar:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -12, 28)
+    card.bar = UI.Bar(card, 3)
+    card.bar.fallbackWidth = 470
+    card.bar:SetPoint("TOPLEFT", card.cover, "TOPRIGHT", PAD, -64)
+    card.bar:SetPoint("RIGHT", card, "RIGHT", 0, 0)
 
     -- For the DJ the bar is also a control: a click jumps to that spot.
     -- The zone is taller than the bar, which would be hard to hit.
@@ -97,12 +110,12 @@ local function buildCard(page)
     end)
     card.seek:Hide()
 
-    card.time = UI.Label(card, "small", "", "textDim")
-    card.time:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -12, 9)
+    card.time = UI.Label(card, "small", "", "textFaint")
+    card.time:SetPoint("TOPRIGHT", card.bar, "BOTTOMRIGHT", 0, -6)
     card.time:SetJustifyH("RIGHT")
 
-    card.hint = UI.Label(card, "small", "", "textDim")
-    card.hint:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 12, 9)
+    card.hint = UI.Label(card, "small", "", "textFaint")
+    card.hint:SetPoint("TOPLEFT", card.bar, "BOTTOMLEFT", 0, -6)
     card.hint:SetPoint("RIGHT", card.time, "LEFT", -8, 0)
     card.hint:SetWordWrap(false)
     return card
@@ -194,10 +207,13 @@ end
 
 local function refreshCard(card, view, booth)
     card.status:SetText(UI.OnAirText(view))
-    card.status:SetTextColor(Theme.Color(view.onAir and (view.lost and "red" or "accent") or "textDim"))
+    local statusColor = view.onAir and (view.lost and "red" or (view.fight and "fight" or "accent")) or "textFaint"
+    card.status:SetTextColor(Theme.Color(statusColor))
+    card.dot:SetColorTexture(Theme.Color(statusColor))
+    card.cover:SetTrack(view.trackId, view.fight)
     local title, artist = UI.SongText(view)
     if view.remote then
-        title = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "accentDim") .. "  " .. title
+        title = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "textFaint") .. "  " .. title
     end
     card.title:SetText(title)
     card.title:SetTextColor(Theme.Color(view.status == "playing" and "text" or "textDim"))
@@ -205,7 +221,7 @@ local function refreshCard(card, view, booth)
 
     if view.elapsed and view.duration and view.duration > 0 then
         local elapsed = Util.Clamp(view.elapsed, 0, view.duration)
-        card.bar:SetProgress(elapsed / view.duration, view.status == "playing" and "accent" or "accentDim")
+        card.bar:SetProgress(elapsed / view.duration, view.status == "playing" and "accent" or "textFaint")
         card.time:SetText(Util.FormatDuration(elapsed) .. " / " .. Util.FormatDuration(view.duration))
     else
         card.bar:SetProgress(0)
@@ -334,12 +350,12 @@ end
 
 local function buildBooth(page, anchor)
     local box = UI.Box(page)
-    box:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -10)
-    box:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 2, 2)
+    box:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -14)
+    box:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", PAD, 14)
     box:SetWidth(BOOTH_WIDTH)
 
     box.header = UI.Section(box, L.BOOTH_TITLE, BOOTH_WIDTH - 20)
-    box.header:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -8)
+    box.header:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -10)
 
     box.hint = UI.Label(box, "small", "", "textDim")
     box.hint:SetPoint("TOPLEFT", box.header, "BOTTOMLEFT", 0, -12)
@@ -347,7 +363,7 @@ local function buildBooth(page, anchor)
     box.hint:SetWordWrap(true)
     box.hint:SetJustifyV("TOP")
 
-    box.air = UI.Button(box, "", 112, 22, function()
+    box.air = UI.Button(box, "", 106, 22, function()
         -- A name still being typed goes on air with the station.
         if box.name:IsShown() then
             box.name.keep()
@@ -356,13 +372,13 @@ local function buildBooth(page, anchor)
     end)
     box.air:SetPoint("TOPLEFT", box.header, "BOTTOMLEFT", 0, -12)
 
-    box.skip = UI.Button(box, L.BOOTH_SKIP, 78, 22, function()
+    box.skip = UI.Button(box, L.BOOTH_SKIP, 76, 22, function()
         ns.SlashCommands.BoothResult(module("Booth"):Skip())
     end)
     box.skip:SetPoint("LEFT", box.air, "RIGHT", 6, 0)
     box.skip:SetTip(L.BOOTH_SKIP, L.BOOTH_SKIP_TIP)
 
-    box.stop = UI.Button(box, L.BOOTH_STOP, 78, 22, function()
+    box.stop = UI.Button(box, L.BOOTH_STOP, 76, 22, function()
         ns.SlashCommands.BoothResult(module("Booth"):Stop())
     end)
     box.stop:SetPoint("LEFT", box.skip, "RIGHT", 6, 0)
@@ -516,7 +532,8 @@ local function refreshBooth(box, booth)
     else
         box.air:SetLabel(guild and L.BOOTH_START_STATION or L.BOOTH_GO_ON_AIR)
     end
-    box.air:SetActive(booth.onAir)
+    -- Going on air is the main action; ending the station is a red one.
+    box.air:SetStyle(booth.onAir and "danger" or "primary")
     box.air:SetUsable(not booth.checking and not booth.full)
     box.stop:SetUsable(booth.onAir and booth.trackId ~= 0)
     box.skip:SetUsable(booth.onAir)
@@ -555,13 +572,15 @@ local function createRequestRow(list)
         end
     end
     row.decline = UI.Button(row, L.REQUEST_DECLINE, 50, 16, answer("declined"))
+    row.decline:SetStyle("ghost")
     row.decline:SetPoint("RIGHT", row, "RIGHT", -2, 0)
     row.decline:SetTip(L.REQUEST_DECLINE, L.REQUEST_DECLINE_TIP)
-    row.playNext = UI.Button(row, L.REQUEST_NEXT, 36, 16, answer("next"))
-    row.playNext:SetPoint("RIGHT", row.decline, "LEFT", -2, 0)
+    row.playNext = UI.Button(row, L.REQUEST_NEXT, 38, 16, answer("next"))
+    row.playNext:SetStyle("primary")
+    row.playNext:SetPoint("RIGHT", row.decline, "LEFT", -3, 0)
     row.playNext:SetTip(L.REQUEST_NEXT, L.REQUEST_NEXT_TIP)
     row.add = UI.Button(row, L.REQUEST_ADD, 44, 16, answer("queued"))
-    row.add:SetPoint("RIGHT", row.playNext, "LEFT", -2, 0)
+    row.add:SetPoint("RIGHT", row.playNext, "LEFT", -3, 0)
     row.add:SetTip(L.REQUEST_ADD, L.REQUEST_ADD_TIP)
 
     row.title = UI.Label(row, "small", "")
@@ -577,7 +596,7 @@ local function updateRequestRow(row, request)
     if request.artist ~= "" then
         text = text .. "  " .. Theme.Colorize(request.artist, "textDim")
     end
-    row.title:SetText(text .. "  " .. Theme.Colorize(string.format(L.REQUEST_FROM, request.name), "accentDim"))
+    row.title:SetText(text .. "  " .. Theme.Colorize(string.format(L.REQUEST_FROM, request.name), "textFaint"))
 end
 
 local function createQueueRow(list)
@@ -588,26 +607,29 @@ local function createQueueRow(list)
     row.index:SetWidth(20)
     row.index:SetJustifyH("RIGHT")
 
-    row.remove = UI.Button(row, "x", 18, 16, function()
+    row.remove = UI.Button(row, "", 18, 16, function()
         if row.place then
             module("Booth"):RemoveQueued(row.place)
         end
     end)
+    row.remove:SetStyle("ghost"):SetGlyph("close", 10)
     row.remove:SetPoint("RIGHT", row, "RIGHT", -2, 0)
     row.remove:SetTip(L.QUEUE_REMOVE_TIP)
-    row.down = UI.Button(row, "v", 18, 16, function()
+    row.down = UI.Button(row, "", 18, 16, function()
         if row.place then
             module("Booth"):MoveQueued(row.place, 1)
         end
     end)
-    row.down:SetPoint("RIGHT", row.remove, "LEFT", -2, 0)
+    row.down:SetStyle("ghost"):SetGlyph("down", 10)
+    row.down:SetPoint("RIGHT", row.remove, "LEFT", -1, 0)
     row.down:SetTip(L.QUEUE_DOWN_TIP)
-    row.up = UI.Button(row, "^", 18, 16, function()
+    row.up = UI.Button(row, "", 18, 16, function()
         if row.place then
             module("Booth"):MoveQueued(row.place, -1)
         end
     end)
-    row.up:SetPoint("RIGHT", row.down, "LEFT", -2, 0)
+    row.up:SetStyle("ghost"):SetGlyph("up", 10)
+    row.up:SetPoint("RIGHT", row.down, "LEFT", -1, 0)
     row.up:SetTip(L.QUEUE_UP_TIP)
 
     row.duration = UI.Label(row, "small", "", "textDim")
@@ -630,7 +652,7 @@ local function updateQueueRow(row, track, index)
     end
     local by = row.list.queueBy and row.list.queueBy[index]
     if by then
-        text = text .. "  " .. Theme.Colorize(string.format(L.UPNEXT_REQUESTED_BY, by), "accentDim")
+        text = text .. "  " .. Theme.Colorize(string.format(L.UPNEXT_REQUESTED_BY, by), "textFaint")
     end
     row.title:SetText(text)
     -- Only the host reorders the queue.
@@ -642,11 +664,11 @@ end
 
 local function buildUpNext(page, booth)
     local box = UI.Box(page)
-    box:SetPoint("TOPLEFT", booth, "TOPRIGHT", 8, 0)
-    box:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -2, 2)
+    box:SetPoint("TOPLEFT", booth, "TOPRIGHT", 12, 0)
+    box:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -PAD, 14)
 
     box.header = UI.Section(box, L.UPNEXT_TITLE, 280)
-    box.header:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -8)
+    box.header:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -10)
     box.header:SetPoint("RIGHT", box, "RIGHT", -10, 0)
 
     box.next = UI.Label(box, "body", "")
@@ -710,7 +732,7 @@ local function refreshUpNext(box, view, booth)
     local next = dj and booth.next or view.nextTrack
     local text = describe(next)
     if text and dj and booth.nextBy then
-        text = text .. "  " .. Theme.Colorize(string.format(L.UPNEXT_REQUESTED_BY, booth.nextBy), "accentDim")
+        text = text .. "  " .. Theme.Colorize(string.format(L.UPNEXT_REQUESTED_BY, booth.nextBy), "textFaint")
     end
     box.next:SetText(text or (view.onAir and L.UPNEXT_NOTHING or L.UPNEXT_OFF_AIR))
     box.next:SetTextColor(Theme.Color(text and "text" or "textDim"))
@@ -767,7 +789,8 @@ end
 function UI.BuildNowPlaying(page)
     page.now = buildCard(page)
 
-    page.tune = UI.Button(page, "", 112, 22, function()
+    -- The listener's controls, along the foot of the song.
+    page.tune = UI.Button(page, "", 96, 22, function()
         local Station = module("Station")
         if Station:IsTunedIn() then
             Station:TuneOut()
@@ -775,22 +798,22 @@ function UI.BuildNowPlaying(page)
             Station:TuneIn()
         end
     end)
-    page.tune:SetPoint("TOPLEFT", page.now, "BOTTOMLEFT", 0, -8)
+    page.tune:SetPoint("BOTTOMLEFT", page.now.cover, "BOTTOMRIGHT", PAD, 0)
 
     local volume = UI.VolumeControls(page)
-    volume.mute:SetPoint("TOPRIGHT", page.now, "BOTTOMRIGHT", 0, -9)
+    volume.mute:SetPoint("BOTTOMRIGHT", page.now, "BOTTOMRIGHT", 0, 1)
     page.volumeControls = volume
     page.mute, page.volume, page.volumeSlider = volume.mute, volume.volume, volume.slider
 
-    page.vote = UI.VoteButton(page, 150, 22, L.VOTE_SKIP, L.VOTE_VOTED)
+    page.vote = UI.VoteButton(page, 140, 22, L.VOTE_SKIP, L.VOTE_VOTED)
     page.vote:SetPoint("LEFT", page.tune, "RIGHT", 6, 0)
 
-    page.tuneHint = UI.Label(page, "small", "", "textDim")
+    page.tuneHint = UI.Label(page, "small", "", "textFaint")
     page.tuneHint:SetPoint("LEFT", page.tune, "RIGHT", 8, 0)
     page.tuneHint:SetPoint("RIGHT", volume.left, "LEFT", -8, 0)
     page.tuneHint:SetWordWrap(false)
 
-    page.booth = buildBooth(page, page.tune)
+    page.booth = buildBooth(page, page.now)
     page.upnext = buildUpNext(page, page.booth)
     return page
 end

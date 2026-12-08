@@ -436,7 +436,7 @@ local function updateSongRow(row, item)
         elseif item.access == "preview" then
             info, color = L.SC_PREVIEW, "textDim"
         elseif saved then
-            info = Theme.Colorize(L.SC_SAVED, "accentDim") .. "  " .. info
+            info = Theme.Colorize(L.SC_SAVED, "accent") .. "  " .. info
         end
         local playable = item.access == "playable"
         row.play:SetShown(playable and onAir)
@@ -447,7 +447,7 @@ local function updateSongRow(row, item)
         -- A song of the library.
         info = Util.FormatDuration(item.duration)
         if item.remote then
-            text = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "accentDim") .. " " .. text
+            text = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "textFaint") .. " " .. text
         end
         local current = view and view.trackId == item.id and view.status ~= "offair"
         color = current and "accent" or "text"

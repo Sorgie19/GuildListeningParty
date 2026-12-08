@@ -933,6 +933,36 @@ function UI.Window(name, options)
     return window
 end
 
+--- A song's cover tile, `size` square: a flat colour picked from the song's
+--- number (the same song always gets the same one), with sound bars drawn
+--- on it. Grey with nothing on, dark red for fight music (SetTrack).
+function UI.Cover(parent, size)
+    local cover = CreateFrame("Frame", nil, parent)
+    cover:SetSize(size, size)
+    cover.fill = UI.Fill(cover, "BACKGROUND", "panelRaised")
+    local glyphSize = math.floor(size * 0.4)
+    cover.glyph = UI.Glyph(cover, "bars", glyphSize, "textFaint", math.max(1.5, size / 30))
+    cover.glyph:SetPoint("BOTTOMLEFT", cover, "BOTTOMLEFT", math.floor(size * 0.12), math.floor(size * 0.12))
+
+    --- Colours the tile for the song `trackId` (nil: nothing on).
+    function cover:SetTrack(trackId, fight)
+        local name = "panelRaised"
+        local on = type(trackId) == "number" and trackId > 0
+        if fight then
+            name = "coverFight"
+        elseif on then
+            name = "cover" .. (math.floor(trackId) % Theme.COVERS + 1)
+        end
+        local r, g, b = Theme.Color(name)
+        self.fill:SetColorTexture(r, g, b, 1)
+        self.glyph:SetColor(fight and "fight" or (on and "text" or "textFaint"))
+        self.colorName = name
+    end
+
+    cover:SetTrack(nil)
+    return cover
+end
+
 --- A page link in a window's sidebar: a glyph, a label and a count on the
 --- right. The page showing has a raised fill, an accent bar on its left
 --- edge and an accent glyph (SetActive).

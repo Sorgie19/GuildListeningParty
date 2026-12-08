@@ -48,7 +48,18 @@ Theme.colors = {
     red = hex("FCA5A5"),
     redDim = hex("4B2A2D"),
     fight = hex("FB923C"),
+    -- Cover tiles: the game cannot show SoundCloud's artwork, so each song
+    -- gets one of these flat, muted colours from its number.
+    cover1 = hex("2A2F4F"),
+    cover2 = hex("1F3B3A"),
+    cover3 = hex("3D2A45"),
+    cover4 = hex("1F3340"),
+    cover5 = hex("4A2C25"),
+    cover6 = hex("2E3A2A"),
+    coverFight = hex("4A1F1A"),
 }
+
+Theme.COVERS = 6
 
 local MEDIA = "Interface\\AddOns\\GuildListeningParty\\Media\\"
 local FONTS = MEDIA .. "Fonts\\"

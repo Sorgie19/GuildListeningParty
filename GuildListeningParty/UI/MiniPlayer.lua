@@ -164,7 +164,7 @@ function Mini:Refresh()
     frame.song:SetText(text)
     if view.elapsed and view.duration and view.duration > 0 then
         local elapsed = Util.Clamp(view.elapsed, 0, view.duration)
-        frame.bar:SetProgress(elapsed / view.duration, view.status == "playing" and "accent" or "accentDim")
+        frame.bar:SetProgress(elapsed / view.duration, view.status == "playing" and "accent" or "textFaint")
         frame.time:SetText(Util.FormatDuration(elapsed) .. " / " .. Util.FormatDuration(view.duration))
     else
         frame.bar:SetProgress(0)
