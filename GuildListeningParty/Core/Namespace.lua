@@ -11,7 +11,7 @@ ns.ADDON_NAME = ADDON_NAME or "GuildListeningParty"
 
 -- Fallback used when the TOC metadata cannot be read. tests/test_packaging.lua
 -- fails if this drifts from "## Version" in the TOC.
-ns.VERSION = "0.3.0"
+ns.VERSION = "0.3.1"
 
 ns.modules = {}
 ns.moduleOrder = {}
