@@ -54,8 +54,8 @@ test('is off without an updater (a development copy)', async () => {
   assert.equal(updates.installNow(), false);
 });
 
-test('checks soon after the start, then every 15 minutes', () => {
-  assert.equal(CHECK_EVERY_MS, 15 * 60 * 1000);
+test('checks soon after the start, then every 5 minutes', () => {
+  assert.equal(CHECK_EVERY_MS, 5 * 60 * 1000);
   const updater = fakeUpdater();
   const clock = timers();
   const updates = new Updates({ updater, ...clock });

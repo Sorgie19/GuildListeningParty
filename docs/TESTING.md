@@ -203,7 +203,7 @@ aside first).
 | A4 | Start WoW, log in | The addon loads (no "out of date" warning); the app's "In the game" line says Connected | Restart the game once more |
 | A5 | Close WoW, change the addon's TOC to `## Version: 0.0.1`, reopen the app from the tray (or restart it) | It updates the addon again and asks for a full game restart | - |
 | A6 | Restart Windows | The app is in the tray without opening its window (untick "Start with Windows" to stop that) | - |
-| A7 | After the next release: leave the app running (WoW open or not, music playing or not) | Within 15 minutes (or "Check now") it downloads the new version and a few seconds later restarts as it by itself, updates the addon, and music it was playing carries on at the live position | The app line's message |
+| A7 | After the next release: leave the app running (WoW open or not, music playing or not) | Within 5 minutes (or "Check now") it downloads the new version and a few seconds later restarts as it by itself, updates the addon, and music it was playing carries on at the live position | The app line's message |
 
 ## 2b. SoundCloud with the companion app (fifteen minutes)
 
