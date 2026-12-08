@@ -11,7 +11,7 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
-## [Unreleased]
+## [0.6.0] - 2026-12-08
 
 ### Added
 
