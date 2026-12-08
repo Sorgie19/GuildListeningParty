@@ -283,6 +283,28 @@ without signing in.
 
 How the addon and the app talk is in [docs/BRIDGE.md](docs/BRIDGE.md).
 
+## Global stations
+
+A station for everybody who has the addon and the companion app, whatever
+their guild, faction or realm. The game cannot carry it (addon messages
+reach only a guild or a group), so the companion app and the website do:
+the DJ's app puts the station on the website's list, and each listener's
+app follows the one station its player tuned in to. No audio goes through
+the website, only the programme, the same one a guild station sends.
+
+- **Listening**: the **Global** page (`/glp global`) lists what is on;
+  **Tune in** (`/glp global 2`). A global station is only heard when picked,
+  never automatically. **Report** sends the website's keepers a note about
+  an offensive or spam station.
+- **DJing**: **Play for: Global** in the booth (`/glp dj global`), signed in
+  to SoundCloud. The station is named after the SoundCloud account until
+  renamed, and the website checks names. No requests, vote to skip or
+  co-DJs there yet.
+
+The contract (the website's routes, the bridge messages, what the addon
+does) is [docs/GLOBAL.md](docs/GLOBAL.md); the routes live in the website's
+repository.
+
 ## Adding songs
 
 1. Put audio files (mp3, ogg, wav, flac, m4a ...) in `songs-inbox/`.

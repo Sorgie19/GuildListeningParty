@@ -41,6 +41,11 @@ members of that guild or that group:
 | guild | `GUILD` | Up to **8** at once, each with a name | Leadership and owners; every member while the decks are open (see [Who is on air](#who-is-on-air)) |
 | party | `PARTY`; `RAID` when the group is a raid, so that the whole raid hears it | One | Everybody in the group; its leader may take the air from anyone |
 
+A third room, **global**, has no chat channel: the companion app and the
+website carry it, for everybody who has the addon and the app. Its
+messages are these same ones, as text; which of them it carries and who
+may DJ there is in [GLOBAL.md](GLOBAL.md).
+
 - Every message of a station (STATE, END, LISTEN, TRACK, and the QUERY that
   asks for them) stays in the station's room. A QUERY asked in the guild is
   not answered by the DJ of a party's station, and the lists of listeners

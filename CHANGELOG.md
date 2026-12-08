@@ -11,6 +11,23 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [Unreleased]
+
+### Added
+
+- **Global stations.** A station can now be played for everybody who has
+  Guild Listening Party and the companion app, whatever their guild,
+  faction or realm. The new **Global** page lists the global stations on
+  air, with their DJ, song and listeners: click **Tune in** to hear one
+  (or type `/glp global`, then `/glp global 2`). To play your own, pick
+  **Play for: Global** in the booth on Now Playing (or `/glp dj global`).
+  You need the companion app and to be signed in to SoundCloud: a global
+  DJ is shown by their SoundCloud name, and no character names leave the
+  game. Global stations play SoundCloud tracks and the built-in songs, with
+  fight music and crossfade; song requests, vote to skip and co-DJs stay
+  with guild and party stations for now. **Report** tells the website's
+  keepers about a station that is offensive or spam.
+
 ## [0.5.0] - 2026-12-08
 
 ### Changed

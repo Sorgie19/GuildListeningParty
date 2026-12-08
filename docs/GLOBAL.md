@@ -189,9 +189,11 @@ after 75 s the addon takes the DJ for gone, as it would in the guild.
 ## 3. The addon
 
 - `Modules/Global.lua` keeps the global room: whether the app carries it,
-  the list (asked for when the Stations page is open, every 60 s while it
-  is, and by `/glp global`), the station followed, the DJ names of the
+  the list (asked for when the Global page opens, every 60 s while it is
+  open, and by `/glp global`), the station followed, the DJ names of the
   senders (`@sc123456` is the key of `sc123456`), and how publishing goes.
+  It tells the app what to follow whenever what is heard changes, and again
+  after every app HELLO (a new app session follows nothing).
 - `Services/Comm.lua`: a message for the room `global` goes to the app
   (GSEND) instead of to a chat channel, at once and outside the game's rate
   limit. A GRECV is read like an addon message from the global room; only
@@ -199,10 +201,50 @@ after 75 s the addon takes the DJ for gone, as it would in the guild.
 - `Modules/Station.lua`: a global station is kept like any other, under
   `global:<number>`. Its DJ may DJ (tier 1: the site checked). It is never
   picked automatically: only by the player (and then it is heard as soon as
-  its programme arrives).
+  its programme arrives, or given up after 20 s). A global station the
+  player did not pick, or no longer follows, is not kept. The Stations page
+  and its sidebar count leave global stations out; the Global page lists
+  them.
+- A DJ whose number turned out taken (GSTATUS 3) goes on under a new one;
+  the site ends the old one, so its listeners hear it end and have to tune
+  in again. Two DJs starting in the same second is the only way to get
+  there.
 - `Modules/Booth.lua`: "Play for: Global" (setting `djRoom`). Possible when
   the app carries the global room and is signed in to SoundCloud; it starts
   at once (there is no air to check). Requests, vote to skip and co-DJs are
   off. GSTATUS 3 renumbers the station; 1, 4 and 6 take it off air; 2 puts
-  the default name back.
-- The station's default name is "<SoundCloud name>'s Station".
+  the default name back (and takes it off air when it was the default name
+  already). The app gone, or the player signed out, takes it off air too.
+- The station's default name is "<SoundCloud name>'s Station". The site
+  does not judge the DJ's own SoundCloud name inside a station name, only
+  what is written around it.
+
+## 4. Running it
+
+What the project's owner sets up once, on the website's Vercel project:
+
+1. **Storage**: Vercel Marketplace, Upstash, Redis (the free plan), linked to
+   the project. That sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
+   Redeploy. Until then every global route answers 503 and the addon says
+   "The website did not answer".
+2. **Admin token** (optional): an environment variable
+   `GLOBAL_ADMIN_TOKEN`, a long random text, kept like a password. Without
+   it the admin route does not exist.
+
+The admin route, from a terminal (the token is the one set above):
+
+```
+curl -X POST https://www.guildlisteningparty.com/api/global/admin   -H "authorization: Bearer <token>" -H "content-type: application/json"   -d "{\"action\":\"reports\"}"
+```
+
+Other actions: `{"action":"ban","sender":"sc123456"}` (ends their station
+and refuses them from then on), `unban`, `bans`, `stations`,
+`{"action":"end","station":1796000000}`, and `word` / `unword` with
+`"word"` to add to or take from the name check (a word starting with `=`
+counts only as a whole word).
+
+Answers the site gives besides those of section 1: 502 `unreachable` or
+`upstream` when SoundCloud could not say who the DJ is, 400
+`bad_request` for a body or a station number it cannot read, and on the
+admin route 401 `unauthorized` (no token) and 403 `forbidden` (a wrong
+one).

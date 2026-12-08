@@ -6,6 +6,9 @@ companion app (`companion/`, Electron) and a small sign-in server
 `docs/BRIDGE.md`, releases are `docs/RELEASE.md`, and the stations design
 (0.4.0: several stations, requests, votes, crossfade, co-DJs, fight music;
 protocol 2) is `docs/STATIONS.md` with the wire format in `docs/PROTOCOL.md`.
+Global stations (0.6.0: a third room, carried by the companion app and the
+website for everybody with the addon and the app) are `docs/GLOBAL.md`; their
+routes live in the website repository (`src/global/`, `/api/global/*`).
 
 ## Every change goes into the changelog, and the website follows
 

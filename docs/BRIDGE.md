@@ -345,7 +345,7 @@ STATE is the whole of what this player should hear, never a command:
 
 | Type | Name | Fields |
 | --- | --- | --- |
-| `0x81` | HELLO | `proto`(1) = 1, app version `major`(1) `minor`(1) `patch`(1), `flags`(1): bit 0 = signed in to SoundCloud, bit 1 = sign-in is set up in this copy of the app (a client ID and a sign-in server). First message of every session |
+| `0x81` | HELLO | `proto`(1) = 1, app version `major`(1) `minor`(1) `patch`(1), `flags`(1): bit 0 = signed in to SoundCloud, bit 1 = sign-in is set up in this copy of the app (a client ID and a sign-in server), bit 2 = the app carries the global room (from 0.6.0). First message of every session |
 | `0x82` | STATUS | `player`(1), `track`(6), `reason`(1), `flags`(1): bit 0 = signed in, bit 1 = the realm clock is known. Sent when any of it changes |
 | `0x83` | RESOLVED | `req`(1), `status`(1), `track`(6), `durationS`(3), `title`(str), `artist`(str) |
 | `0x84` | BULK | `serial`(2), `length`(3): bytes of the message, `crc`(2): CRC-16/CCITT-FALSE of the message |
@@ -390,6 +390,14 @@ P <tab> playlist <tab> trackCount <tab> title
 ends and control characters from titles and names, and cuts a title to 80
 bytes and an artist to 40 (on a character boundary). At most 500 items.
 
+### The global room (from 0.6.0)
+
+Six more types carry global stations: GSEND (`0x14`), GFOLLOW (`0x15`),
+GLIST (`0x16`) and GREPORT (`0x17`) from the addon, GRECV (`0x87`) and
+GSTATUS (`0x88`) from the app, plus `G` lines in ITEMS. They are
+specified in [GLOBAL.md](GLOBAL.md), section 2. An older peer ignores
+them, as every unknown type.
+
 Text from the app is shown to the player and nothing else: the addon strips
 the game's escape character before it draws any of it, and never runs it.
 
@@ -402,4 +410,7 @@ the game's escape character before it draws any of it, and never runs it.
   a numeric track id, or the pasted text after checking it is a SoundCloud
   address.
 - Neither side sends anything about the game other than what is listed
-  here: no character names, no combat or unit information.
+  here: no character names, no combat or unit information. For the global
+  room the app passes the player's own station messages to the website
+  (docs/GLOBAL.md): what they contain is what a guild station sends, and
+  its default name is built from the SoundCloud name, not the character's.
