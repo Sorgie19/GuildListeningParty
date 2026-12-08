@@ -109,6 +109,43 @@ T.describe("Roster: guild", function()
         T.equal(scans, 1)
     end)
 
+    T.it("finds a new guild's name that arrives late, without another event", function()
+        local ctx = boot()
+        local Roster = ctx:Module("Roster")
+        local old = Roster:GetGuildKey()
+        -- Joined a new guild; the client knows that, but not its name yet.
+        ctx.wow.guild = { name = "New Home", members = {}, officerRanks = {}, flags = "full", pending = true }
+        ctx.wow:Fire("PLAYER_GUILD_UPDATE", "player")
+        T.equal(Roster:GetGuildKey(), old, "nothing to go on yet")
+        ctx.wow.guild.pending = nil
+        ctx.wow:Advance(3)
+        T.equal(Roster:GetGuildKey(), "guild:New Home", "it asked again by itself")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("notices a change of guild from a roster update", function()
+        local ctx = boot()
+        local Roster = ctx:Module("Roster")
+        -- The guild changed, but PLAYER_GUILD_UPDATE fired while the client
+        -- still named the old one; the next roster update names the new one.
+        ctx.wow.guild = { name = "New Home", members = {}, officerRanks = {}, flags = "full" }
+        ctx.wow:Fire("GUILD_ROSTER_UPDATE", false)
+        T.equal(Roster:GetGuildKey(), "guild:New Home")
+        T.isNil(Roster:GetStanding(Roster:KeyFor("Gil Master")), "the old guild's members are forgotten")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("does not take a roster update for leaving the guild", function()
+        local ctx = boot()
+        local Roster = ctx:Module("Roster")
+        local guild = ctx.wow.guild
+        ctx.wow.guild = nil -- the client briefly reporting no guild
+        ctx.wow:Fire("GUILD_ROSTER_UPDATE", false)
+        T.truthy(Roster:HasGuild())
+        ctx.wow.guild = guild
+        ctx:AssertNoErrors()
+    end)
+
     T.it("forgets the old guild's members when the guild changes", function()
         local ctx = boot()
         local Roster = ctx:Module("Roster")

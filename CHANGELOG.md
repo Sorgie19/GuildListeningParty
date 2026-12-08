@@ -20,6 +20,14 @@ for players: what changed for them, in plain words.
   (five a notch), instead of the - and + buttons that moved ten at a time.
   The companion app's own volume slider now moves one at a time too.
 
+### Fixed
+
+- **Changing guilds no longer needs a reload.** Right after joining a new
+  guild, the game can be slow to name it, or still name the old one; the
+  addon could then stay with the old guild until /reload, so guild sets
+  were not heard. It now asks again for a while, and also checks the guild
+  whenever the game sends the guild's member list.
+
 ## [0.3.0] - 2026-12-07
 
 One download sets up everything, and keeps it up to date.

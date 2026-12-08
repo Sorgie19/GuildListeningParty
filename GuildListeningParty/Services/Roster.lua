@@ -19,6 +19,11 @@ local Util = ns.Util
 
 local Roster = ns:NewModule("Roster")
 
+-- Asking again for a guild name the client has not delivered yet: every two
+-- seconds, for half a minute.
+local GUILD_NAME_RETRY_DELAY = 2
+local GUILD_NAME_RETRIES = 15
+
 function Roster:Initialize()
     self.player = nil -- { name, suffix, key }
     self.surnames = false
@@ -120,8 +125,18 @@ function Roster:RefreshGuild(confirmed)
     local inGuild = Compat.IsInGuild()
     local name = inGuild and Compat.GetGuildName() or nil
     if inGuild and not name then
-        return -- in a guild, but the client has not delivered its name yet
+        -- In a guild, but the client has not delivered its name yet (just
+        -- after joining one, or during login). No event is sure to follow,
+        -- so ask again in a moment, for a while.
+        self.nameRetries = (self.nameRetries or 0) + 1
+        if self.nameRetries <= GUILD_NAME_RETRIES then
+            ns:GetModule("Scheduler"):Debounce("roster.guildName", GUILD_NAME_RETRY_DELAY, function()
+                self:RefreshGuild(confirmed)
+            end)
+        end
+        return
     end
+    self.nameRetries = 0
     if not inGuild and not confirmed then
         return
     end
@@ -180,11 +195,12 @@ end
 --- Called from GUILD_ROSTER_UPDATE, which can fire in bursts, so scans are
 --- rate limited and coalesced.
 function Roster:OnRosterUpdate()
+    -- A roster update also tells which guild it is: after a change of guild
+    -- the client can still have named the old one when PLAYER_GUILD_UPDATE
+    -- fired. (A "not in a guild" answer is not believed from here.)
+    self:RefreshGuild(false)
     if not self.guildKey then
-        self:RefreshGuild(false)
-        if not self.guildKey then
-            return
-        end
+        return
     end
     if self.urgentScan then
         self:ScanRoster()
