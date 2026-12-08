@@ -183,6 +183,11 @@ local function wire()
         module("Companion"):Sync()
     end, Bootstrap)
 
+    Events:Subscribe("BOOTH_CHANGED", function()
+        -- The queue may have changed: the co-DJs hear of it.
+        module("Crew"):OnBoothChanged()
+    end, Bootstrap)
+
     Events:Subscribe("AUDIENCE_CHANGED", function()
         -- A listener came or went: the votes to skip are measured afresh.
         module("Booth"):CheckVotes()

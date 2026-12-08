@@ -89,6 +89,9 @@ local function updateStationRow(row, station)
     elseif station.room == "party" then
         name = string.format(L.STATIONS_PARTY, name)
     end
+    if station.crewMine then
+        name = string.format(L.STATIONS_CODJ, name)
+    end
     row.name:SetText(name)
     row.name:SetTextColor(Theme.Color(station.tuned and "gold" or "text"))
     row.dj:SetText(station.djName)
@@ -110,16 +113,37 @@ end
 
 local function createListenerRow(list)
     local row = CreateFrame("Frame", nil, list)
+    -- The host makes a listener a co-DJ, or no longer one.
+    row.codj = UI.Button(row, "", 64, 16, function()
+        local item = row.item
+        if item then
+            ns.SlashCommands.SetCoDJ(item.key, item.crew ~= nil)
+        end
+    end)
+    row.codj:SetPoint("RIGHT", row, "RIGHT", -2, 0)
     row.name = UI.Label(row, "small", "")
     row.name:SetPoint("LEFT", row, "LEFT", 6, 0)
-    row.name:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+    row.name:SetPoint("RIGHT", row.codj, "LEFT", -6, 0)
     row.name:SetWordWrap(false)
     return row
 end
 
 local function updateListenerRow(row, listener)
-    row.name:SetText(listener.me and string.format(L.WHO_YOU, listener.name) or listener.name)
-    row.name:SetTextColor(Theme.Color(listener.me and "gold" or "text"))
+    row.item = listener
+    local name = listener.me and string.format(L.WHO_YOU, listener.name) or listener.name
+    if listener.crew then
+        name = string.format(L.LISTENER_CODJ, name, listener.crew)
+    end
+    row.name:SetText(name)
+    row.name:SetTextColor(Theme.Color((listener.me or listener.crew) and "gold" or "text"))
+    row.codj:SetShown(listener.hosting == true and not listener.me)
+    if listener.crew then
+        row.codj:SetLabel(L.STATIONS_CODJ_REMOVE)
+        row.codj:SetTip(L.STATIONS_CODJ_REMOVE, L.STATIONS_CODJ_REMOVE_TIP)
+    else
+        row.codj:SetLabel(L.STATIONS_CODJ_ADD)
+        row.codj:SetTip(L.STATIONS_CODJ_ADD, L.STATIONS_CODJ_ADD_TIP)
+    end
 end
 
 local function buildStations(page)
@@ -173,6 +197,16 @@ local function refreshStations(page, stations, view)
         page.listHeader:SetText(string.format(L.LISTENERS_HEADER, view.stationName, #view.listeners))
     else
         page.listHeader:SetText(L.LISTENERS_HEADER_NONE)
+    end
+    -- Who is on the crew: the host's own list, or the one its host said.
+    local crew = view.mine and module("Crew"):GetList() or (module("Station"):GetSession() or {}).crew or {}
+    for _, listener in ipairs(view.listeners) do
+        listener.hosting = view.mine
+        for index, key in ipairs(crew) do
+            if key == listener.key then
+                listener.crew = index
+            end
+        end
     end
     page.list:SetItems(view.listeners)
     if not view.onAir then

@@ -51,6 +51,11 @@ for players: what changed for them, in plain words.
   listeners, and at least two). Listeners click **Vote to skip** on Now
   Playing or in the mini player, or type `/glp vote`, and see how many have
   voted. Off unless the DJ turns it on.
+- **Co-DJs.** A DJ can make up to three listeners co-DJs (the **Co-DJ**
+  button on the Stations tab, or `/glp codj <name>`). Co-DJs queue songs,
+  skip, answer requests and see the queue. When the DJ ends the station,
+  logs out or drops out, the first co-DJ takes it over: same name, the
+  song plays on, then the queue.
 
 ### Changed
 

@@ -66,19 +66,22 @@ members of that guild or that group:
 | Type | Name | Fields | Sent by |
 | --- | --- | --- | --- |
 | `S` | STATE | `station`, `rev`, `track`, `startAt`, `duration`, `next`, `nextStartAt`, `nextDuration`, `flags`, `version`, `offset`, `name`, `crossfade`, `skip`, `votes`, `listeners` | The DJ: on every change, every 30 s, and when asked |
-| `E` | END | `station`, `rev`, `reason` | The DJ, going off air |
+| `E` | END | `station`, `rev`, `reason` | The DJ, going off air (`reason`: `off`, `closed` by an officer, or `handover` to its co-DJs) |
 | `Q` | QUERY | `version` | Anyone: 8 s after login, 2 s after joining a group, 3 s after joining a guild, on tuning in to silence, before going on air, and after having been cut off by a restricted area |
 | `L` | LISTEN | `station`, `on`, `version` | A listener: a few seconds after tuning in to a station, every 60 s after that, when somebody asks what is on, and on tuning out, going over to another station or logging out |
 | `T` | TRACK | `station`, `track`, `title`, `artist` | The DJ, with every STATE whose current song is a SoundCloud track |
 | `O` | POLICY | `on`, `at`, `by` | An officer changing the open decks setting; anyone passing it on |
 | `K` | CLOSE | `station`, `host` | An officer ending somebody else's guild station (see [Closing a station](#closing-a-station)) |
-| `R` | REQUEST | `station`, `req`, `track`, `duration`, `title`, `artist` | A listener asking the station's DJ for a SoundCloud track (see [Song requests](#song-requests)) |
+| `R` | REQUEST | `station`, `req`, `track`, `duration`, `title`, `artist`, `playNext` | A listener asking the station's DJ for a SoundCloud track (see [Song requests](#song-requests)); a co-DJ putting a song on |
 | `D` | DECISION | `station`, `req`, `requester`, `outcome` | The DJ, answering a request |
-| `V` | VOTE | `station`, `slot` | A listener voting to skip the song that is on (see [Vote to skip](#vote-to-skip)) |
+| `V` | VOTE | `station`, `slot` | A listener voting to skip the song that is on (see [Vote to skip](#vote-to-skip)); a co-DJ skipping it |
+| `C` | CREW | `station`, `rev`, `codjs`, `ahead` | The DJ of a station with co-DJs: on every change, with every 4th heartbeat, and when asked (see [Co-DJs](#co-djs)) |
+| `U` | UPNEXT | `station`, `rev`, `tracks` | The same DJ: what is queued, a second after it changes, with every 4th heartbeat, and when asked |
 
 In protocol 1 the first field of STATE, END, LISTEN and TRACK was called
 `session` (a "set"); it is the same number. The fields after `offset`, the
-END's `reason` and the CLOSE message are new in protocol 2.
+END's `reason` and the CLOSE, REQUEST, DECISION, VOTE, CREW and UPNEXT
+messages are new in protocol 2.
 
 ### STATE: the whole programme
 
@@ -341,6 +344,11 @@ keeps it, and every copy follows that one under the number. The other host's
 copy, on hearing it, picks a new number as above and announces its station
 again under it (with the same programme); listeners see a new station.
 
+That can only happen in a station's first seconds: a STATE from somebody
+else under the number of a station a copy has known for more than 15 s is
+ignored, unless it is one of the station's co-DJs taking it over (see
+[Co-DJs](#co-djs)).
+
 ### Which station is heard
 
 Each copy hears one station: the player's own while they are on air,
@@ -417,6 +425,9 @@ while the station's STATE says it takes requests (`flags` bit 2).
   outcome it does not know is ignored.
 - A request is dropped without an answer after 15 minutes, when the station
   ends, and when the DJ stops taking requests (both sides).
+- A listener's REQUEST is for a SoundCloud track; one for a built-in song
+  (only a co-DJ sends those, see below) is ignored by the host. `playNext`
+  (`1` or `0`, appended; left off means `0`) matters only from a co-DJ.
 - Who asked for a song is kept by the DJ's copy, which shows it in the
   queue and in Up next; the other listeners are not told.
 
@@ -447,6 +458,74 @@ A DJ may let the listeners vote to skip the song that is on (the STATE's
   the count starts at 0.
 - A listener who chose not to be on the list of listeners sends no LISTEN,
   so their vote does not count.
+
+### Co-DJs
+
+The host of a station may name up to 3 of its listeners co-DJs. A co-DJ
+must be listening to the station (fresh LISTEN naming it) and be allowed to
+DJ in its room (tier 1 or 2 there); in a party the leader's rules still
+hold (the leader may take the air from a co-DJ as from anybody). Their
+order is the order they were named in, and it is the order in which they
+take the station over.
+
+- **CREW** tells the room who they are: `station`, `rev` (counts changes
+  to the crew; a lower one than seen is ignored), `codjs` (0 to 3 player
+  keys, "First-Surname", separated by `,`, in takeover order; empty for
+  none) and `ahead` (0 to 3, appended, left off means `0`: how many of the
+  co-DJs listed first were ahead of the host in the line, after a
+  takeover). A copy believes it only from the station's host. A co-DJ's
+  copy tells its player they are one (chat, the Stations page, Now
+  Playing).
+- **UPNEXT** tells the co-DJs what is queued: `station`, `rev` and
+  `tracks`, up to 8 songs that follow the announced next song, as
+  `<track>:<duration>` separated by `,` (empty for none). Only from the
+  station's host. A host with no co-DJs sends neither message.
+- A co-DJ puts a song on the station with REQUEST (a SoundCloud track, or a
+  built-in song the host's copy has too), `playNext` `1` to have it played
+  next. The host takes it without asking, whether or not it takes requests,
+  and answers with DECISION (`queued`, `next`, or `declined` when it
+  cannot play the song or the queue is full). A co-DJ's REQUEST messages
+  are not merged with one another while they wait to be sent.
+- A co-DJ's VOTE for the song that is on skips it at once, whatever the
+  station's `skip`.
+- A co-DJ's copy keeps the listeners' REQUEST messages for the station (it
+  hears them in the room) and may answer one with DECISION, as the host
+  would. The host carries out a co-DJ's DECISION about a request it holds
+  (same requester and `req`) and sends its own DECISION, which is the one
+  the listener believes. A co-DJ's copy drops a request once the host has
+  answered it.
+- A co-DJ cannot rename the station, change its settings or its crew.
+
+**Taking over.** When the host goes off air with co-DJs, or logs out, it
+sends END with `reason` `handover` (at logout at once, as any END then).
+A host not heard for 75 s (lost) is gone too. Then:
+
+- Listeners keep the station and what it announced. A station handed over
+  that nobody has taken after 30 s has ended.
+- Each co-DJ's copy that is tuned in to the station waits 2 s per place
+  before it in the line, and 10 s more when somebody ahead of it was heard
+  saying they listen to the station in the last 150 s; the first in line
+  waits only a moment. If the station has been taken by then, it does
+  nothing. A co-DJ who tuned out, or hears another station, does not take
+  it over.
+- The co-DJ who takes it over sends STATE under the same number and name,
+  with `rev` above any it has seen and the programme as it stands (the same
+  songs at the same times, so nothing is interrupted and a companion app
+  plays on), then plays the songs of the last UPNEXT (saving SoundCloud ones
+  to its own song list, named as heard or "SoundCloud track"), then its own
+  playlist or autoplay. It sends CREW: the other co-DJs, order kept, with
+  `ahead` counting those that were before it in the line.
+- A copy takes a STATE for a station it knows from a sender other than its
+  host only when the sender is on the station's latest crew and the host is
+  gone (END `handover` heard, or lost), or when the sender was ahead of the
+  current host in the line (`ahead`, or the line as this copy saw it at the
+  takeover). Any other is ignored, whatever the names sort as. That settles
+  a second claim: the one earlier in line keeps the station; a host who
+  hears one ahead of it steps down, and one who hears one behind it repeats
+  its programme so that the other steps down.
+- A former host whose copy is still on air (it went silent, and comes back)
+  steps down on hearing one of its co-DJs under its number.
+- CLOSE works against the new host as against any.
 
 ## Open decks
 
@@ -482,7 +561,10 @@ it has heard. With equal stamps, closed wins.
 - A fresh open decks change by somebody the roster knows is **not**
   leadership is refused.
 - A DECISION is believed only from the station's host, about the
-  receiver's own latest request.
+  receiver's own latest request. A host carries out one from its co-DJs.
+- CREW and UPNEXT are believed only from the station's host. A station is
+  taken over only by somebody its host named a co-DJ, and only once the
+  host is gone (see [Co-DJs](#co-djs)).
 - A CLOSE is believed only from somebody the receiver's roster shows as
   tier 2; it carries no flags to take a word for.
 - This is **not tamper-proof.** A modified copy can pass on an open decks
@@ -496,7 +578,7 @@ it has heard. With equal stamps, closed wins.
 | Limit | Value |
 | --- | --- |
 | Outgoing | 5 messages at once, then one per 1.25 s (the client allows 10, then 1 per second) |
-| Waiting messages | One per type and room; a newer programme replaces an older one. What waits for a room the player has left is dropped. The protocol-1 QUERY has a place of its own, and every DECISION is kept |
+| Waiting messages | One per type and room; a newer programme replaces an older one. What waits for a room the player has left is dropped. The protocol-1 QUERY has a place of its own, and every DECISION and every co-DJ's REQUEST is kept |
 | DJ's answer to QUERY | At a random moment within 2 s, at most one per 1.5 s, and never later than 2 s |
 | Open decks reminders | At most one per 20 s per copy |
 | Incoming | More than 20 messages from one member in 10 s are dropped |

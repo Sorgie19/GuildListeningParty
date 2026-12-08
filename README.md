@@ -125,6 +125,17 @@ listening (and at least two) skip it for everyone. Listeners get a **Vote to
 skip (2 of 5)** button on Now Playing and in the mini player (or
 `/glp vote`), one vote per song. It is off by default.
 
+**Co-DJs.** On the Stations tab, the **Co-DJ** button next to a listener
+makes them one of your co-DJs (up to three, who must be allowed to DJ;
+or `/glp codj <name>`). A co-DJ queues songs from their own Music tab
+(**Play** puts one next, **Queue** at the end), skips the song that is on,
+and answers your listeners' requests; they see your queue on Now Playing.
+They cannot rename the station or change its settings. When you end your
+station or log out, the first co-DJ takes it over: the same station, the
+same name, the song that is on plays on, then your queue, then their own
+music. If you just drop out, they take over after about a minute and a
+half.
+
 **Starting anywhere in a song.** While you are on air and a song is on,
 **click on the progress bar** and the song jumps to that spot for everyone,
 to the nearest ten seconds. It works while the song is still counting down
@@ -186,6 +197,7 @@ can take over from whoever is.
 | `/glp request <link>` | Ask the DJ of the station you hear to play a SoundCloud track (needs the companion app) |
 | `/glp requests`, `/glp requests on`, `/glp requests off` | DJ: list the requests waiting; take requests or not |
 | `/glp vote` | Vote to skip the song that is on, when the DJ lets listeners vote |
+| `/glp codj <name>`, `/glp codj remove <name>`, `/glp codj` | DJ: make a listener a co-DJ, take them off, or list them |
 | `/glp now` | Say what is on air |
 | `/glp who` | Say who is on air and who is listening |
 | `/glp songs` | List the songs |
@@ -195,8 +207,8 @@ can take over from whoever is.
 | `/glp play 3`, `/glp play <title>` | DJ: play a song now |
 | `/glp play 3 30:00` | DJ: play a song now, beginning thirty minutes in |
 | `/glp seek 30:00` | DJ: jump to that spot in the song that is on, for everyone |
-| `/glp queue 3`, `/glp queue clear` | DJ: queue a song, or empty the queue |
-| `/glp skip`, `/glp stop` | DJ: next song; stop the music but stay on air |
+| `/glp queue 3`, `/glp queue clear` | DJ: queue a song, or empty the queue (a co-DJ: queue it on the station) |
+| `/glp skip`, `/glp stop` | DJ: next song; stop the music but stay on air (a co-DJ can skip too) |
 | `/glp playlist`, `/glp playlist 2`, `/glp playlist all` | DJ: list the playlists; play from one; play from all songs |
 | `/glp gap 0` | DJ: seconds of pause between songs (0 to 10) |
 | `/glp lead 1` | DJ: seconds before a song you pick starts (0 to 5) |

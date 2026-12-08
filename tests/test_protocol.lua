@@ -233,7 +233,12 @@ T.describe("Protocol: decoding", function()
             request.artist,
         }, { "R", 1796000000, 7, 1000000000293, 213, "Flickermood", "Forss" })
         T.truthy(Comm.Decode("2;R;1796000000;7;1000000000293;213;Untitled;"), "an artist may be missing")
-        T.equal(reason("2;R;1796000000;7;12;213;A shipped song;x"), "bad_value", "requests are for SoundCloud")
+        -- A built-in song can be sent (a co-DJ queueing it); a listener's
+        -- request for one is refused by the DJ's copy, not on the wire.
+        T.equal(assert(Comm.Decode("2;R;1796000000;7;12;213;A shipped song;x")).track, 12)
+        T.equal(assert(Comm.Decode("2;R;1796000000;7;12;213;A shipped song;x;1")).playNext, true)
+        T.equal(assert(Comm.Decode("2;R;1796000000;7;12;213;A shipped song;x")).playNext, false)
+        T.equal(reason("2;R;1796000000;7;0;213;No song;x"), "bad_value")
         T.equal(reason("2;R;1796000000;7;1000000000293;0;No length;x"), "bad_value")
         T.equal(reason("2;R;1796000000;7;1000000000293;213;;x"), "bad_value", "no title")
         T.equal(reason("2;R;1796000000;7;1000000000293;213;|cffff0000Red|r;x"), "bad_value")
@@ -254,6 +259,41 @@ T.describe("Protocol: decoding", function()
             artist = string.rep("a", 40),
         })
         T.truthy(longest and #longest <= 255)
+    end)
+
+    T.it("checks the crew and the queue a host tells its co-DJs", function()
+        local crew = assert(Comm.Decode("2;C;1796000000;3;Mo-Member,Pat-Plain,Gil-Master"))
+        T.same({ crew.type, crew.rev, crew.codjs }, { "C", 3, "Mo-Member,Pat-Plain,Gil-Master" })
+        T.equal(assert(Comm.Decode("2;C;1796000000;4;")).codjs, "", "no co-DJs")
+        T.equal(crew.ahead, 0, "none ahead of the host unless said")
+        T.equal(assert(Comm.Decode("2;C;1796000000;4;Mo-Member,Gil-Master;1")).ahead, 1)
+        T.equal(reason("2;C;1796000000;4;Mo-Member;4"), "bad_value", "at most three")
+        T.equal(reason("2;C;1796000000;4;A-B,C-D,E-F,G-H"), "bad_value", "at most three")
+        T.equal(reason("2;C;1796000000;4;A-B,,C-D"), "bad_value")
+        T.equal(reason("2;C;1796000000;4;A|cff-B"), "bad_value")
+        T.equal(reason("2;C;1796000000"), "bad_schema")
+        local up = assert(Comm.Decode("2;U;1796000000;7;12:187,1000000000293:213"))
+        T.same({ up.type, up.rev, up.tracks }, { "U", 7, "12:187,1000000000293:213" })
+        T.equal(assert(Comm.Decode("2;U;1796000000;7;")).tracks, "")
+        T.equal(reason("2;U;1796000000;7;12"), "bad_value", "a song without its length")
+        T.equal(reason("2;U;1796000000;7;12:0"), "bad_value")
+        T.equal(reason("2;U;1796000000;7;0:10"), "bad_value")
+        T.equal(reason("2;U;1796000000;7;1000000:10"), "bad_value", "not a song")
+        T.equal(reason("2;U;1796000000;7;12:5,"), "bad_value")
+        T.equal(reason("2;U;1796000000;7;" .. string.rep("1:5,", 8) .. "1:5"), "bad_value", "at most eight")
+        local longest = Comm.Encode("U", {
+            station = 4102444800,
+            rev = 9999999,
+            tracks = string.rep("1999999999999:43200,", 7) .. "1999999999999:43200",
+        })
+        T.truthy(longest and #longest <= 255, "the longest queue fits")
+        local crew64 = Comm.Encode("C", {
+            station = 4102444800,
+            rev = 9999999,
+            codjs = table.concat({ string.rep("x", 64), string.rep("y", 64), string.rep("z", 64) }, ","),
+        })
+        T.truthy(crew64 and #crew64 <= 255, "the longest crew fits")
+        T.equal(assert(Comm.Decode("2;E;1796000000;4;handover")).reason, "handover")
     end)
 
     T.it("checks votes to skip", function()

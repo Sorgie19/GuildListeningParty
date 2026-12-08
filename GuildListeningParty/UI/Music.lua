@@ -36,6 +36,12 @@ local SC_LISTS = {
     { key = "sc:search", kind = "search", text = "SC_SEARCH_SOURCE", title = "SC_LIST_TITLE_SEARCH" },
 }
 
+--- Whether the player can put songs on: the DJ on air, or a co-DJ of the
+--- station heard here (whose songs go to the host).
+local function canPlay()
+    return module("Booth"):IsOnAir() or module("Crew"):IsCoDJ()
+end
+
 local function refresh(page)
     if page:IsVisible() then
         UI.RefreshMusic(page)
@@ -236,17 +242,15 @@ local function use(item, action)
         if not entry then
             return
         end
-        if action == "save" or not module("Booth"):IsOnAir() then
+        if action == "save" or not canPlay() then
             say(L.SC_MSG_SAVED, entry.title)
             return
         end
     end
     if action == "play" then
-        ns.SlashCommands.BoothResult(module("Booth"):Play(entry.id))
+        ns.SlashCommands.PlaySong(entry.id)
     elseif action == "queue" then
-        if ns.SlashCommands.BoothResult(module("Booth"):Enqueue(entry.id)) then
-            say(L.CMD_MSG_QUEUED, entry.title)
-        end
+        ns.SlashCommands.QueueSong(entry.id)
     end
 end
 
@@ -367,7 +371,7 @@ local function createSongRow(list)
         end
         if item.kind == "playlist" then
             openPlaylist(self.page, item)
-        elseif module("Booth"):IsOnAir() then
+        elseif canPlay() then
             use(item, "play")
         elseif item.kind == "track" then
             use(item, "save")
@@ -388,7 +392,7 @@ local function createSongRow(list)
             if item.kind == "playlist" then
                 lines[#lines + 1] = L.SC_ROW_TIP_PLAYLIST
             else
-                lines[#lines + 1] = module("Booth"):IsOnAir() and L.LIBRARY_ROW_TIP_DJ or L.LIBRARY_ROW_TIP
+                lines[#lines + 1] = canPlay() and L.LIBRARY_ROW_TIP_DJ or L.LIBRARY_ROW_TIP
             end
             UI.ShowTooltip(self, item.title, lines)
         end
@@ -404,7 +408,7 @@ end
 local function updateSongRow(row, item)
     row.item = item
     local Library = module("Library")
-    local onAir = module("Booth"):IsOnAir()
+    local onAir = canPlay()
     local view = UI.lastView
     if item.kind == "playlist" then
         -- One of the player's SoundCloud playlists: a click opens it.
@@ -533,7 +537,7 @@ function UI.BuildMusic(page)
     page.request:Hide()
 
     page.link:SetScript("OnEnterPressed", function()
-        if module("Booth"):IsOnAir() then
+        if canPlay() then
             useLink("play")
         elseif module("Requests"):Target() and module("Companion"):IsReady() then
             request()
@@ -649,8 +653,8 @@ local SOURCE_TITLES = { all = "MUSIC_ALL", builtin = "MUSIC_BUILTIN", saved = "M
 function UI.RefreshMusic(page)
     local view = module("Companion"):GetView()
     local ready = view.status == "ready"
-    local onAir = module("Booth"):IsOnAir()
-    -- The DJ plays and queues; a listener asks the DJ (Request).
+    local onAir = canPlay()
+    -- The DJ (and a co-DJ) plays and queues; a listener asks the DJ (Request).
     local Requests = module("Requests")
     local target = not onAir and Requests:Target() or nil
     page.play:SetShown(onAir)

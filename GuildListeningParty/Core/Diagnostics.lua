@@ -204,6 +204,15 @@ function Diagnostics:BuildReport()
         tostring(booth.voteOf or view.voteOf or 0)
     )
 
+    local crew = module("Crew"):Describe()
+    add(
+        "  co-DJs: mine=%d; I am one here: %s; named=%d takeovers=%d",
+        crew.hostCrew,
+        yesNo(crew.coDJ),
+        crew.added,
+        crew.takeovers
+    )
+
     add("[Sound]")
     local channel = Settings:Get("channel")
     add("  can play files: %s, channel: %s", yesNo(Compat.CanPlayFiles()), channel)

@@ -257,7 +257,11 @@ function UI.VoteButton(parent, width, height, format, votedFormat)
     function button:Update(view)
         local shown = view.voteSlot ~= nil and view.tunedIn == true
         self:SetShown(shown)
-        if shown then
+        if shown and view.crew then
+            -- A co-DJ skips outright.
+            self:SetLabel(L.CODJ_SKIP)
+            self:SetUsable(not view.voted)
+        elseif shown then
             local votes = view.votes or 0
             local of = math.max(view.voteOf or 0, votes, 1)
             self:SetLabel(string.format(view.voted and votedFormat or format, votes, of))
@@ -588,6 +592,10 @@ local function updateQueueRow(row, track, index)
         text = text .. "  " .. Theme.Colorize(string.format(L.UPNEXT_REQUESTED_BY, by), "accentDim")
     end
     row.title:SetText(text)
+    -- Only the host reorders the queue.
+    for _, button in ipairs({ row.up, row.down, row.remove }) do
+        button:SetShown(not row.list.readOnly)
+    end
     row.duration:SetText(Util.FormatDuration(track.duration))
 end
 
@@ -665,16 +673,39 @@ local function refreshUpNext(box, view, booth)
     end
     box.next:SetText(text or (view.onAir and L.UPNEXT_NOTHING or L.UPNEXT_OFF_AIR))
     box.next:SetTextColor(Theme.Color(text and "text" or "textDim"))
-    box.queueHeader:SetShown(dj)
+    -- A co-DJ sees the station's requests and queue too; the queue is the
+    -- host's to reorder, and taking requests is the host's to decide.
+    local crew = not dj and view.crew
+    box.queueHeader:SetShown(dj or crew)
     box.clear:SetShown(dj and #booth.queue > 0)
-    box.list:SetShown(dj)
-    local requests = dj and module("Requests"):GetPending() or {}
-    for _, control in ipairs({ box.requestsHeader, box.take, box.requests }) do
-        control:SetShown(dj)
+    box.list:SetShown(dj or crew)
+    box.take:SetShown(dj)
+    local requests = (dj or crew) and module("Requests"):GetPending() or {}
+    for _, control in ipairs({ box.requestsHeader, box.requests }) do
+        control:SetShown(dj or crew)
     end
-    box.requestsEmpty:SetShown(dj and #requests == 0)
+    box.requestsEmpty:SetShown((dj or crew) and #requests == 0)
     box.requests:SetItems(requests)
-    if dj then
+    box.list.readOnly = crew
+    if crew then
+        local Library = module("Library")
+        local queue = {}
+        for index, entry in ipairs(view.upnext or {}) do
+            local known = Library:Describe(entry.track)
+            queue[index] = {
+                title = known and known.title
+                    or (Library.IsRemoteId(entry.track) and L.TRACK_UNNAMED or L.NOW_UNKNOWN_SONG),
+                artist = known and known.artist or "",
+                duration = entry.duration,
+            }
+        end
+        box.requestsHeader:SetText(string.format(L.UPNEXT_REQUESTS, #requests))
+        box.requestsEmpty:SetText(L.UPNEXT_REQUESTS_NONE)
+        box.queueHeader:SetText(string.format(L.UPNEXT_STATION_QUEUE, #queue))
+        box.list.queueBy = nil
+        box.list:SetItems(queue)
+        box.hint:SetText(L.NOW_CODJ)
+    elseif dj then
         box.requestsHeader:SetText(string.format(L.UPNEXT_REQUESTS, #requests))
         box.requestsEmpty:SetText(booth.takeRequests and L.UPNEXT_REQUESTS_NONE or L.CMD_MSG_REQUESTS_OFF)
         box.take:Refresh()
@@ -745,7 +776,8 @@ function UI.RefreshNowPlaying(page, view, booth)
         local also = view.elsewhere.room == "party" and L.NOW_ELSEWHERE_PARTY or L.NOW_ELSEWHERE_GUILD
         page.tuneHint:SetText(string.format(also, view.elsewhere.djName))
     else
-        page.tuneHint:SetText(view.tunedIn and L.TUNE_HINT_IN or L.TUNE_HINT_OUT)
+        local hint = view.tunedIn and L.TUNE_HINT_IN or L.TUNE_HINT_OUT
+        page.tuneHint:SetText(view.crew and L.NOW_CODJ or hint)
     end
     UI.RefreshVolume(page.volumeControls)
     refreshBooth(page.booth, booth)

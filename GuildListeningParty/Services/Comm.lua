@@ -143,6 +143,53 @@ function kinds.listeners(text)
     return integer(text, 4, Constants.MAX_LISTENERS)
 end
 
+-- How many of the co-DJs listed come before the host in the line: those
+-- ahead of a co-DJ who took a station over (0 to CREW_LIMIT).
+function kinds.ahead(text)
+    return integer(text, 1, Constants.CREW_LIMIT)
+end
+
+-- A station's co-DJs: up to CREW_LIMIT player keys, separated by ",", in
+-- takeover order; empty for none.
+function kinds.crew(text)
+    if text == "" then
+        return text
+    end
+    if text:find("[%c|;]") then
+        return nil
+    end
+    local count = 0
+    for name in (text .. ","):gmatch("([^,]*),") do
+        count = count + 1
+        if #name < 1 or #name > Constants.NAME_MAX_LENGTH or count > Constants.CREW_LIMIT then
+            return nil
+        end
+    end
+    return text
+end
+
+-- The songs queued on a station: up to UPNEXT_LIMIT "<track>:<duration>",
+-- separated by ","; empty for none.
+function kinds.upnext(text)
+    if text == "" then
+        return text
+    end
+    local count = 0
+    for track, duration, rest in (text .. ","):gmatch("([^,:]*):([^,]*)(,)") do
+        count = count + 1
+        local valid = (kinds.track(track) or 0) >= 1 and (kinds.duration(duration) or 0) >= 1
+        if not rest or count > Constants.UPNEXT_LIMIT or not valid then
+            return nil
+        end
+    end
+    -- Everything has to have been read as pairs.
+    local _, commas = text:gsub(",", "")
+    if count ~= commas + 1 then
+        return nil
+    end
+    return text
+end
+
 -- A song of a programme: "<track>:<startAt>", what a vote to skip names.
 function kinds.slot(text)
     if #text > Constants.SLOT_KEY_LENGTH or not text:find("^%d+:%d+$") then
@@ -221,6 +268,8 @@ local SCHEMAS = {
         { "duration", "duration" },
         { "title", "title" },
         { "artist", "artist" },
+        -- From a co-DJ: play it next rather than at the end of the queue.
+        { "playNext", "bit", false },
     },
     [MSG.DECISION] = {
         { "station", "time" },
@@ -231,6 +280,19 @@ local SCHEMAS = {
     [MSG.VOTE] = {
         { "station", "time" },
         { "slot", "slot" }, -- the song voted against
+    },
+    [MSG.CREW] = {
+        { "station", "time" },
+        { "rev", "count" }, -- counts changes to the crew
+        { "codjs", "crew" },
+        -- After a takeover: the first this many of them were ahead of the
+        -- new host in the line, and may claim the station back from it.
+        { "ahead", "ahead", 0 },
+    },
+    [MSG.UPNEXT] = {
+        { "station", "time" },
+        { "rev", "count" },
+        { "tracks", "upnext" },
     },
 }
 
@@ -268,6 +330,8 @@ local function write(kind, value)
         or kind == "reason"
         or kind == "outcome"
         or kind == "slot"
+        or kind == "crew"
+        or kind == "upnext"
     then
         if type(value) ~= "string" then
             return nil
@@ -392,8 +456,10 @@ function Comm.Decode(text)
     if messageType == MSG.TRACK and message.track <= Constants.REMOTE_BASE then
         return nil, "bad_value" -- only a SoundCloud track needs naming
     end
-    if messageType == MSG.REQUEST and (message.track <= Constants.REMOTE_BASE or message.duration < 1) then
-        return nil, "bad_value" -- requests are for SoundCloud tracks
+    if messageType == MSG.REQUEST and (message.track < 1 or message.duration < 1) then
+        -- A song: a listener's request is for a SoundCloud track (the DJ
+        -- checks that); a co-DJ may queue a built-in song as well.
+        return nil, "bad_value"
     end
     return message
 end
@@ -654,7 +720,8 @@ end
 
 --- A listener asks the DJ of a station to play a SoundCloud track. `values`
 --- holds the REQUEST fields; the text is cut to what a message may carry.
-function Comm:SendRequest(values, room)
+--- With `keepAll` (a co-DJ queueing several songs) none replaces another.
+function Comm:SendRequest(values, room, keepAll)
     local fields = {}
     for key, value in pairs(values) do
         fields[key] = value
@@ -664,7 +731,7 @@ function Comm:SendRequest(values, room)
     if fields.title == "" then
         fields.title = ns.L.TRACK_UNNAMED
     end
-    return self:Queue(MSG.REQUEST, Comm.Encode(MSG.REQUEST, fields), room)
+    return self:Queue(MSG.REQUEST, Comm.Encode(MSG.REQUEST, fields), room, keepAll)
 end
 
 --- The DJ's answer to a request: `values` holds the DECISION fields.
@@ -675,6 +742,22 @@ end
 --- A listener's vote to skip the song `slot` of the station `station`.
 function Comm:SendVote(station, slot, room)
     return self:Queue(MSG.VOTE, Comm.Encode(MSG.VOTE, { station = station, slot = slot }), room)
+end
+
+--- The co-DJs of the host's station, `keys` in takeover order.
+function Comm:SendCrew(station, rev, keys, room, ahead)
+    local values = { station = station, rev = rev, codjs = table.concat(keys, ","), ahead = ahead or 0 }
+    return self:Queue(MSG.CREW, Comm.Encode(MSG.CREW, values), room)
+end
+
+--- The songs queued on the host's station: a list of { track, duration }.
+function Comm:SendUpnext(station, rev, entries, room)
+    local parts = {}
+    for index, entry in ipairs(entries) do
+        parts[index] = string.format("%.0f:%.0f", entry.track, entry.duration)
+    end
+    local values = { station = station, rev = rev, tracks = table.concat(parts, ",") }
+    return self:Queue(MSG.UPNEXT, Comm.Encode(MSG.UPNEXT, values), room)
 end
 
 --- The open decks setting. It is the guild's, so it only ever goes there.
@@ -714,8 +797,8 @@ local function sendNow(self, text, room)
     return (Compat.SendAddonMessage(PREFIX, text, channel))
 end
 
-function Comm:SendEndNow(station, rev, room)
-    return sendNow(self, Comm.Encode(MSG.END, { station = station, rev = rev, reason = "off" }), room)
+function Comm:SendEndNow(station, rev, room, reason)
+    return sendNow(self, Comm.Encode(MSG.END, { station = station, rev = rev, reason = reason or "off" }), room)
 end
 
 function Comm:SendListenNow(station, on, room)
@@ -852,6 +935,10 @@ function Comm:OnAddonMessage(prefix, text, channel, sender)
         ns:GetModule("Requests"):OnDecision(senderKey, message, room)
     elseif message.type == MSG.VOTE then
         ns:GetModule("Booth"):OnVote(senderKey, message, room)
+    elseif message.type == MSG.CREW then
+        ns:GetModule("Crew"):OnCrew(senderKey, message, room)
+    elseif message.type == MSG.UPNEXT then
+        ns:GetModule("Crew"):OnUpnext(senderKey, message, room)
     end
 end
 

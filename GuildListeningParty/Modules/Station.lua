@@ -241,6 +241,7 @@ end
 local function keyOf(room, id)
     return room .. ":" .. string.format("%.0f", id)
 end
+Station.KeyOf = keyOf
 
 --- "<Name>'s Station": what a station is called until its DJ names it.
 function Station:DefaultName(key)
@@ -275,6 +276,9 @@ local function newStation(self, djKey, state, tier, mine, room)
         reported = state.listeners or 0, -- how many listen, as its host says
         skip = state.skip or 0, -- vote to skip: 0 off, 1 half, 2 two-thirds
         votes = state.votes or 0, -- votes to skip the song that is on
+        crew = {}, -- its co-DJs, in takeover order, as its host last said (CREW)
+        upnext = {}, -- what is queued on it, as its host last said (UPNEXT)
+        firstHeard = Compat.Uptime(),
         lastHeard = Compat.Uptime(),
         lost = false,
         slots = buildSlots(state),
@@ -541,6 +545,29 @@ end
 -- Messages
 -------------------------------------------------------------------------------
 
+--- A co-DJ took `station` over: the same station (number, listeners, the
+--- player's pick of it), with a new host and the programme they sent.
+local function succeed(self, station, senderKey, state, tier)
+    module("Crew"):Follow(station, senderKey)
+    station.djKey = senderKey
+    station.djName = module("Roster"):Display(senderKey)
+    station.tier, station.flags = tier, state.flags
+    station.lastHeard, station.lost, station.lostAt = Compat.Uptime(), false, nil
+    station.name = nameFor(self, state.name, senderKey)
+    station.reported = state.listeners or 0
+    station.skip, station.votes = state.skip or 0, state.votes or 0
+    station.seenInGroup = station.room == "party" and module("Roster"):IsGroupMember(senderKey) == true
+    station.rev = -1
+    updateProgramme(station, state)
+    self.pending[senderKey] = nil
+    if station == self.session then
+        notice(ns.L.MSG_TOOK_OVER, station.djName, station.name)
+        self:Refresh()
+    else
+        Events:Publish("STATION_CHANGED")
+    end
+end
+
 --- Acts on a programme from `senderKey`, sent to `room`, whose say over that
 --- room's air is `tier`.
 function Station:Accept(senderKey, state, tier, room)
@@ -577,9 +604,31 @@ function Station:Accept(senderKey, state, tier, room)
         return -- left over from an earlier station of theirs
     end
     local rival -- a party station under the same number, settled below
+    local handedOver -- the player's own station, which a co-DJ carries on
     if known and known.djKey ~= senderKey then
-        if room == "party" then
+        if module("Crew"):Succeeds(known, senderKey) then
+            -- A co-DJ took the station over (see Modules/Crew.lua).
+            if not known.mine then
+                succeed(self, known, senderKey, state, tier)
+                return
+            end
+            handedOver = known
+        elseif module("Crew"):InLine(known, senderKey) then
+            -- One of its crew claims it while its host is on, or after one
+            -- earlier in line took it: not believed. When that host is the
+            -- player, they hear so and step down.
+            self.counters.refused = self.counters.refused + 1
+            if known.mine then
+                Booth:Reassert(room)
+            end
+            return
+        elseif room == "party" then
             rival = known
+        elseif Compat.Uptime() - (known.firstHeard or 0) > Constants.COLLISION_WINDOW then
+            -- Somebody else's programme under the number of a station that
+            -- has been on for a while: not a collision, and not believed.
+            self.counters.refused = self.counters.refused + 1
+            return
         elseif senderKey > known.djKey then
             -- Two guild stations with one number: they began in the same
             -- second without having heard each other. The one whose host's
@@ -623,7 +672,10 @@ function Station:Accept(senderKey, state, tier, room)
     if previous then
         replaced[#replaced + 1] = previous
     end
-    if room == "party" then
+    if handedOver then
+        replaced[#replaced + 1] = handedOver
+    end
+    if room == "party" and not handedOver then
         local current = partyAir(self, previous)
         if current then
             if not beats(tier, state.station, senderKey, currentTier(self, current), current.id, current.djKey) then
@@ -726,6 +778,15 @@ function Station:OnEnd(senderKey, message, room)
     self.pending[senderKey] = nil
     local station = self.stations[keyOf(room, message.station)]
     if station and not station.mine and station.djKey == senderKey then
+        if message.reason == "handover" and #station.crew > 0 then
+            -- Its co-DJs carry it on: what was announced plays on meanwhile,
+            -- and the first of them in line takes it over (Modules/Crew.lua).
+            station.handover, station.handoverAt = true, Compat.Uptime()
+            station.rev = math.max(station.rev, message.rev)
+            Events:Publish("STATION_CHANGED")
+            module("Crew"):OnHostGone(station)
+            return
+        end
         finish(self, station, message.reason == "closed" and "closed" or "ended")
     end
 end
@@ -1084,12 +1145,19 @@ function Station:Tick()
             lastEnd = math.max(lastEnd, slot.startAt + slot.duration)
         end
         station.ranOut = now > lastEnd
-        if station.mine or not station.lost then
+        if station.handover and uptime - station.handoverAt > Constants.HANDOVER_WAIT then
+            -- Handed over, and none of its co-DJs took it: it has ended.
+            station.overReason = "ended"
+            over[#over + 1] = station
+        elseif station.mine or not station.lost then
             if not station.mine and uptime - station.lastHeard > Constants.SESSION_TIMEOUT then
                 station.lost = true
                 station.lostAt = uptime
                 self.counters.lost = self.counters.lost + 1
                 changed = true
+                if #station.crew > 0 then
+                    module("Crew"):OnHostGone(station)
+                end
             end
         elseif station.ranOut and uptime - station.lostAt > Constants.SESSION_FORGET then
             -- Lost: what was announced still plays out; after that, let go.
@@ -1101,7 +1169,7 @@ function Station:Tick()
         return a ~= self.session and b == self.session
     end)
     for _, station in ipairs(over) do
-        finish(self, station, "lost")
+        finish(self, station, station.overReason or "lost")
     end
     local current = self.session
     if current and current.lost and current.ranOut then
@@ -1269,7 +1337,7 @@ function Station:Vote()
         return false, "tunedout"
     end
     local view = self:GetView()
-    if view.skipMode == 0 then
+    if view.skipMode == 0 and not view.crew then
         return false, "off"
     end
     if not view.voteSlot then
@@ -1358,6 +1426,7 @@ function Station:GetStations()
             lost = station.lost,
             tuned = station == self.session,
             chosen = self.choice == key,
+            crewMine = module("Crew"):IsCoDJ(station),
             listeners = audienceOf(station, true),
             trackId = shown and shown.track or nil,
             track = shown and Library:Describe(shown.track) or nil,
@@ -1462,7 +1531,11 @@ function Station:GetView()
     -- Vote to skip: for a listener of somebody else's station that allows it,
     -- while a song is on. voteSlot is that song's key.
     view.skipMode = session.skip or 0
-    if not session.mine and view.skipMode > 0 and active then
+    -- A co-DJ of this station: they skip outright (a vote that decides).
+    view.crew = module("Crew"):IsCoDJ(session)
+    view.handover = session.handover
+    view.upnext = session.upnext -- what the host has queued (for its co-DJs)
+    if not session.mine and (view.skipMode > 0 or view.crew) and active then
         view.voteSlot = active.key
         view.votes = session.votes or 0
         view.voteOf = audienceOf(session, true)

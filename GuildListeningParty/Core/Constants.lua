@@ -36,7 +36,27 @@ Constants.MSG = {
     REQUEST = "R", -- a listener asks the DJ to play a SoundCloud track
     DECISION = "D", -- the DJ's answer to a request
     VOTE = "V", -- a listener's vote to skip the song that is on
+    CREW = "C", -- the station's co-DJs, in takeover order
+    UPNEXT = "U", -- the songs queued on a station, for its co-DJs
 }
+
+-- Co-DJs. A host names at most CREW_LIMIT of its listeners; they can queue,
+-- skip and answer requests, and take the station over when the host goes.
+Constants.CREW_LIMIT = 3
+-- UPNEXT carries at most so many of the queued songs.
+Constants.UPNEXT_LIMIT = 8
+-- A co-DJ takes over this many seconds per place behind the first in line
+-- (so that two do not claim the station at once), and, when somebody ahead
+-- of them seems to be about, this much later still, in case they do not.
+Constants.HANDOVER_STAGGER = 2
+Constants.HANDOVER_BACKUP = 10
+-- A station handed over (END "handover") whose crew has not taken it over
+-- after this long has ended.
+Constants.HANDOVER_WAIT = 30
+-- Two stations under one number are told apart only while the one known is
+-- this new (they began in the same second); later, a stranger's programme
+-- under a known number is not believed.
+Constants.COLLISION_WINDOW = 15
 
 -- Vote to skip, the DJ's setting "skipVotes", in the order of the STATE's
 -- `skip` field (0, 1, 2): off, more than half of the listeners, at least

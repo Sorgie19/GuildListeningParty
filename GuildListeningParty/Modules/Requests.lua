@@ -44,6 +44,9 @@ function Requests:Initialize()
     -- The listener's side: station key -> { req, track, title, at }, the
     -- request this player has made and not had an answer to.
     self.asked = {}
+    -- A co-DJ's side: station key -> requester key -> request, the requests
+    -- made of the station they help with, for them to answer.
+    self.seen = {}
     self.lastReq = 0
     self.lastNoticeAt = nil
     self.counters = { received = 0, refused = 0, answered = 0, asked = 0 }
@@ -147,14 +150,33 @@ end
 --- A DECISION arrived: the DJ's answer to somebody's request. Only the
 --- station's own host is believed, and only the player who asked is told.
 function Requests:OnDecision(senderKey, message, room)
-    local Station, Roster = module("Station"), module("Roster")
+    local Station, Roster, Booth = module("Station"), module("Roster"), module("Booth")
+    local requester = Roster:KeyFor(message.requester)
+    if Booth:IsOnAir() and Booth:GetRoom() == room and Booth.station == message.station then
+        -- The host: a co-DJ answered a request waiting here; carry it out
+        -- (and tell the one who asked, as for any answer).
+        local request = requester and self.pending[requester]
+        if module("Crew"):IsMember(senderKey) and request and request.req == message.req then
+            local ok, why = self:Answer(requester, message.outcome)
+            if not ok then
+                ns.SlashCommands.BoothResult(false, why)
+            end
+        end
+        return
+    end
     if Station:HostOf(room, message.station) ~= senderKey then
         return
     end
-    if Roster:KeyFor(message.requester) ~= Roster:GetPlayerKey() then
+    local key = Station.KeyOf(room, message.station)
+    -- A co-DJ: the request is answered, whoever answered it.
+    local seen = self.seen[key]
+    if seen and requester and seen[requester] and seen[requester].req == message.req then
+        seen[requester] = nil
+        Events:Publish("REQUESTS_CHANGED")
+    end
+    if requester ~= Roster:GetPlayerKey() then
         return
     end
-    local key = room .. ":" .. string.format("%.0f", message.station)
     local asked = self.asked[key]
     if not asked or asked.req ~= message.req or not Constants.REQUEST_OUTCOMES[message.outcome] then
         return -- an answer to a request this player has replaced, or forgotten
@@ -180,10 +202,82 @@ function Requests:IsTaking()
     return module("Booth"):IsOnAir() and ns.Settings:Get("takeRequests")
 end
 
+--- A co-DJ put a song on the player's station: it is queued (or played
+--- next) without asking, and the co-DJ is told like any requester.
+local function fromCrew(self, senderKey, message)
+    local Booth, Library = module("Booth"), module("Library")
+    local name = module("Roster"):Display(senderKey)
+    local entry
+    if Library.IsRemoteId(message.track) then
+        entry = Library:AddRemote(Library.SoundCloudId(message.track), message.title, message.artist, message.duration)
+    else
+        entry = Library:Get(message.track) -- a built-in song: if this copy has it
+    end
+    local outcome = message.playNext and "next" or "queued"
+    local ok = false
+    if entry then
+        if message.playNext then
+            ok = Booth:PlayNext(entry.id)
+        else
+            ok = Booth:Enqueue(entry.id)
+        end
+    end
+    if ok then
+        Booth:NoteRequested(entry.id, name)
+        say(ns.L.CREW_MSG_QUEUED, name, entry.title)
+    else
+        outcome = "declined" -- not a song this copy has, or the queue is full
+    end
+    module("Comm"):SendDecision({
+        station = Booth.station,
+        req = message.req,
+        requester = senderKey,
+        outcome = outcome,
+    }, Booth:GetRoom())
+end
+
+--- Whether `key` is on the crew of `station`.
+local function onCrew(station, key)
+    for _, member in ipairs(station.crew or {}) do
+        if member == key then
+            return true
+        end
+    end
+    return false
+end
+
 --- A REQUEST arrived from `senderKey` in `room`.
 function Requests:OnRequest(senderKey, message, room)
-    local Booth = module("Booth")
-    if not self:IsTaking() or Booth:GetRoom() ~= room or Booth.station ~= message.station then
+    local Booth, Crew, Library = module("Booth"), module("Crew"), module("Library")
+    local mine = Booth:IsOnAir() and Booth:GetRoom() == room and Booth.station == message.station
+    if mine and Crew:IsMember(senderKey) then
+        fromCrew(self, senderKey, message)
+        return
+    end
+    if not mine then
+        -- A co-DJ keeps the requests made of the station they help with,
+        -- to answer them (the host carries the answer out).
+        local Station = module("Station")
+        local station = Station.stations[Station.KeyOf(room, message.station)]
+        local listener = station and senderKey ~= station.djKey and not onCrew(station, senderKey)
+        if listener and Crew:IsCoDJ(station) and Library.IsRemoteId(message.track) then
+            self.seen[station.key] = self.seen[station.key] or {}
+            self.seen[station.key][senderKey] = {
+                key = senderKey,
+                req = message.req,
+                track = message.track,
+                duration = message.duration,
+                title = message.title,
+                artist = message.artist,
+                name = module("Roster"):Display(senderKey),
+                at = Compat.Uptime(),
+            }
+            Library:NoteHeard(message.track, message.title, message.artist)
+            Events:Publish("REQUESTS_CHANGED")
+        end
+        return
+    end
+    if not ns.Settings:Get("takeRequests") or not Library.IsRemoteId(message.track) then
         self.counters.refused = self.counters.refused + 1
         return
     end
@@ -214,11 +308,9 @@ function Requests:OnRequest(senderKey, message, room)
     Events:Publish("REQUESTS_CHANGED")
 end
 
---- The requests waiting for the DJ's answer, newest first: a list of
---- { key (the requester's), req, track, duration, title, artist, name, at }.
-function Requests:GetPending()
+local function sorted(map)
     local list = {}
-    for _, request in pairs(self.pending) do
+    for _, request in pairs(map or {}) do
         list[#list + 1] = request
     end
     table.sort(list, function(a, b)
@@ -230,19 +322,48 @@ function Requests:GetPending()
     return list
 end
 
+--- The requests waiting for an answer, newest first: a list of
+--- { key (the requester's), req, track, duration, title, artist, name, at }.
+--- The host's, or, for a co-DJ of the station heard here, that station's.
+function Requests:GetPending()
+    if module("Booth"):IsOnAir() then
+        return sorted(self.pending)
+    end
+    local station = module("Station"):GetSession()
+    if station and module("Crew"):IsCoDJ(station) then
+        return sorted(self.seen[station.key])
+    end
+    return {}
+end
+
 --- The DJ answers the request of `requesterKey`: `outcome` is "queued" (to
 --- the end of the queue), "next" (to the head of it) or "declined". The
 --- track is saved to the DJ's song list to be played. Returns true, or
 --- false and why: "unknown" (no such request), "offair", "full" (the
 --- queue), "cratefull" (the DJ's song list).
 function Requests:Answer(requesterKey, outcome)
+    local Booth = module("Booth")
+    if not Booth:IsOnAir() then
+        -- A co-DJ answers for the host, who carries the answer out.
+        local station = module("Station"):GetSession()
+        local seen = station and module("Crew"):IsCoDJ(station) and self.seen[station.key]
+        local request = seen and seen[requesterKey]
+        if not request or not Constants.REQUEST_OUTCOMES[outcome] then
+            return false, seen and "unknown" or "offair"
+        end
+        seen[requesterKey] = nil
+        module("Comm"):SendDecision({
+            station = station.id,
+            req = request.req,
+            requester = requesterKey,
+            outcome = outcome,
+        }, station.room)
+        Events:Publish("REQUESTS_CHANGED")
+        return true
+    end
     local request = self.pending[requesterKey]
     if not request or not Constants.REQUEST_OUTCOMES[outcome] then
         return false, "unknown"
-    end
-    local Booth = module("Booth")
-    if not Booth:IsOnAir() then
-        return false, "offair"
     end
     if outcome ~= "declined" then
         local Library = module("Library")
@@ -298,6 +419,20 @@ function Requests:Sweep()
         if now - asked.at > Constants.REQUEST_TTL or not Station:Knows(room, tonumber(id)) then
             self.asked[key] = nil
             changed = true
+        end
+    end
+    for key, requests in pairs(self.seen) do
+        local room, id = key:match("^(%a+):(%d+)$")
+        if not Station:Knows(room, tonumber(id)) then
+            self.seen[key] = nil
+            changed = true
+        else
+            for requester, request in pairs(requests) do
+                if now - request.at > Constants.REQUEST_TTL then
+                    requests[requester] = nil
+                    changed = true
+                end
+            end
         end
     end
     if changed then

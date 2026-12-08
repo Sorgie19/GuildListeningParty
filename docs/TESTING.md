@@ -124,6 +124,22 @@ A DJ and a listener, both with the companion app 0.4 or later.
 | X4 | Queue a built-in song after a SoundCloud track | The pause between songs, no overlap | - |
 | X5 | During a fade, the DJ clicks **Next song** | The track fading in is the one skipped: the one after it plays | - |
 
+## 2g. Co-DJs (fifteen minutes)
+
+A DJ (Olive), two listeners who may DJ (Mo, Pat) and one more listener.
+
+| # | Do | Expect | If not |
+| --- | --- | --- | --- |
+| C1 | Olive clicks **Co-DJ** next to Mo on the Stations tab, then types `/glp codj pat` | Mo and Pat are told they are co-DJs; their Stations tab marks the station "(co-DJ)"; Olive's list shows "co-DJ 1", "co-DJ 2"; `/glp codj` lists them in that order | "Nobody listening matches": they are tuned out or hidden from the list |
+| C2 | Mo opens Now Playing | "You are a co-DJ here", the station's queue (without the arrows), the requests, and **Skip (co-DJ)** | - |
+| C3 | Mo clicks **Queue** on a song on their Music tab, then **Play** on another | Olive's queue gets the first at the end and the second at the head, "requested by Mo"; Mo is told in chat | "declined": Olive's copy lacks that built-in song |
+| C4 | Mo clicks **Skip (co-DJ)** | The song changes for everyone within a few seconds; Olive is told Mo skipped it | - |
+| C5 | The other listener requests a SoundCloud track; Mo answers **Next** | It is next on Olive's queue; the listener is told Olive plays it next; it leaves Olive's and Mo's lists | - |
+| C6 | Olive clicks **End my station** while a SoundCloud song plays | Olive is told the co-DJs carry it on; within a few seconds Mo is on air with the same station name, the song plays on without a gap (also in the companion app), then Olive's queue; everyone sees "Mo took over"; Pat is now co-DJ 1 | The station ended: Mo was tuned out or may no longer DJ |
+| C7 | Mo logs out | Pat takes over the same way | - |
+| C8 | Pat makes the listener a co-DJ, then loses the connection for two minutes (unplug the network; a `/reload` counts as logging out) | After about 75 to 90 s the co-DJ takes over; when Pat comes back, Pat's copy steps down and hears the new host | - |
+| C9 | In a party, the leader makes a member co-DJ and ends the set | The member takes over the party's station; the leader can still take it back with **Go on air** | - |
+
 ## 2a. In a party (ten minutes)
 
 Two characters in one party, both with the addon and both outside any

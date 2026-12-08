@@ -127,6 +127,39 @@ L.REQUEST_NEXT_TIP = "Play it next, before the rest of the queue. They are told.
 L.REQUEST_DECLINE = "Decline"
 L.REQUEST_DECLINE_TIP = "Say no. They are told."
 
+-- Co-DJs ----------------------------------------------------------------------
+L.HELP_CODJ =
+    "DJ: make a listener a co-DJ (/glp codj <name>), take them off (/glp codj remove <name>), or list them (/glp codj)"
+L.CMD_MSG_CODJ_ADDED =
+    "%s is a co-DJ (%d of %d). Co-DJs can queue songs, skip and answer requests, and carry the station on when you go."
+L.CMD_MSG_CODJ_REMOVED = "%s is no longer a co-DJ."
+L.CMD_MSG_CODJ_NONE = "Your station has no co-DJs. Make a listener one: /glp codj <name>"
+L.CMD_MSG_CODJ_LIST = "Co-DJs, in the order they would take over: %s"
+L.CREW_ERR_UNKNOWN = "Nobody listening to your station matches that."
+L.CREW_ERR_SEVERAL = "More than one listener matches that."
+L.CREW_ERR_LISTENER = "Only somebody listening to your station can be a co-DJ."
+L.CREW_ERR_RANK = "That player may not DJ here, so cannot be a co-DJ."
+L.CREW_ERR_ALREADY = "That player is a co-DJ already."
+L.CREW_ERR_FULL = "A station has at most %d co-DJs."
+L.CREW_MSG_MADE = "%s made you a co-DJ of %s: you can queue songs, skip, and answer requests."
+L.CREW_MSG_REMOVED = "You are no longer a co-DJ of %s."
+L.CREW_MSG_SKIPPED = "%s, a co-DJ, skipped the song."
+L.CREW_MSG_QUEUED = "%s, a co-DJ, queued %s."
+L.CREW_MSG_SENT = "Sent to %s: %s"
+L.CREW_MSG_YOU_TOOK_OVER = "You took over %s: you are on air."
+L.MSG_TOOK_OVER = "%s took over %s."
+L.BOOTH_MSG_HANDED_OVER = "You are off air. Your co-DJs carry the station on."
+L.STATIONS_CODJ = "%s (co-DJ)"
+L.STATIONS_CODJ_ADD = "Co-DJ"
+L.STATIONS_CODJ_ADD_TIP =
+    "Make this listener a co-DJ: they can queue songs, skip and answer requests, and take the station over when you go. At most three; the first one made takes over first."
+L.STATIONS_CODJ_REMOVE = "Remove"
+L.STATIONS_CODJ_REMOVE_TIP = "Take this co-DJ off the crew."
+L.LISTENER_CODJ = "%s, co-DJ %d"
+L.NOW_CODJ = "You are a co-DJ here: queue songs on Music, skip, answer requests."
+L.CODJ_SKIP = "Skip (co-DJ)"
+L.UPNEXT_STATION_QUEUE = "The station's queue (%d)"
+
 -- Vote to skip ----------------------------------------------------------------
 L.HELP_VOTE = "vote to skip the song that is on, when the DJ lets listeners vote"
 L.CMD_MSG_VOTED = "You voted to skip this song (%d of %d listening)."

@@ -147,6 +147,10 @@ end
 --- What the player's station is called: the name they gave it, or
 --- "<Name>'s Station".
 function Booth:GetStationName()
+    -- A station taken over keeps its name, until its new host renames it.
+    if self.inherited and self.inherited.id == self.station then
+        return self.inherited.name
+    end
     local name =
         ns.Util.CleanName(ns.Settings:Get("stationName"), Constants.STATION_NAME_LENGTH, Constants.STATION_NAME_BYTES)
     if name ~= "" then
@@ -337,6 +341,7 @@ function Booth:Reassert(room, spread)
     local send = function()
         if self.onAir then
             announce(self)
+            module("Crew"):Answer() -- the co-DJs, and what is queued for them
         end
     end
     local now = Compat.Uptime()
@@ -466,6 +471,8 @@ local function reset(self)
     module("Scheduler"):StopTicker(HEARTBEAT_KEY)
     module("Scheduler"):CancelDebounce(REASSERT_KEY)
     module("Scheduler"):CancelDebounce(VOTES_KEY)
+    self.inherited = nil
+    module("Crew"):Reset()
     -- The requests that waited for this station are void.
     module("Requests"):ClearPending()
 end
@@ -613,8 +620,11 @@ function Booth:GoOffAir(reason, byKey)
         return false
     end
     local station, rev, room = self.station, self.rev + 1, self.room
+    -- Going off air by choice with co-DJs: they carry the station on.
+    local handover = (reason == nil or reason == "ended") and module("Crew"):HasCrew()
     reset(self)
-    module("Comm"):SendEnd(station, rev, room, reason == "closed" and "closed" or "off")
+    local word = handover and "handover" or (reason == "closed" and "closed" or "off")
+    module("Comm"):SendEnd(station, rev, room, word)
     module("Station"):ClearLocal(reason or "ended")
     if reason == "revoked" then
         say(ns.L.BOOTH_MSG_REVOKED)
@@ -622,6 +632,8 @@ function Booth:GoOffAir(reason, byKey)
         say(ns.L.BOOTH_MSG_LEFT_PARTY)
     elseif reason == "closed" then
         say(ns.L.BOOTH_MSG_CLOSED, module("Roster"):Display(byKey or "?"))
+    elseif handover then
+        say(ns.L.BOOTH_MSG_HANDED_OVER)
     else
         say(ns.L.BOOTH_MSG_OFF_AIR)
     end
@@ -660,10 +672,80 @@ function Booth:Renumber()
     broadcast(self)
 end
 
+--- A song a station taken over had queued: this copy's own entry for it,
+--- saved first when it is a SoundCloud track this copy does not have yet
+--- (named as heard, or "SoundCloud track"). Nil for a built-in song this
+--- copy lacks.
+local function adopt(entry)
+    local Library = module("Library")
+    local known = Library:Get(entry.track)
+    if known or not Library.IsRemoteId(entry.track) then
+        return known
+    end
+    local heard = Library:Describe(entry.track)
+    local title = heard and heard.title or ns.L.TRACK_UNNAMED
+    return Library:AddRemote(Library.SoundCloudId(entry.track), title, heard and heard.artist or "", entry.duration)
+end
+
+--- A co-DJ takes `station` (a listener's entry of it) over: the same number
+--- and name, the programme as it stands (so nothing is interrupted), then
+--- the songs its host had queued, then this player's own playlist. The crew
+--- is set by the crew module. Returns whether it went on air.
+function Booth:Inherit(station)
+    if self.onAir then
+        return false
+    end
+    local Clock = module("Clock")
+    self.onAir = true
+    self.checking = false
+    self.room = station.room
+    self.station = station.id
+    self.lastStation = math.max(self.lastStation, station.id)
+    self.rev = math.max(station.rev, 0) + 1
+    self.inherited = { id = station.id, name = station.name }
+    clearProgramme(self)
+    self.queue = {}
+    self.requestedBy = {}
+    self.votes = { slot = nil, voters = {} }
+    -- The programme as the old host left it.
+    local now = Clock:Now()
+    local first, second = station.slots[1], station.slots[2]
+    if first and now >= first.startAt + first.duration then
+        first, second = second, nil
+    end
+    if first then
+        self.track, self.startAt, self.duration, self.offset = first.track, first.startAt, first.duration, first.offset
+        self.lastTrack = first.track
+    end
+    if second then
+        self.next, self.nextStartAt, self.nextDuration = second.track, second.startAt, second.duration
+    end
+    for _, entry in ipairs(station.upnext or {}) do
+        local track = adopt(entry)
+        if track and #self.queue < Constants.QUEUE_LIMIT then
+            self.queue[#self.queue + 1] = track.id
+        end
+    end
+    module("Scheduler"):StartTicker(HEARTBEAT_KEY, Constants.HEARTBEAT, function()
+        self:Heartbeat()
+    end)
+    say(ns.L.CREW_MSG_YOU_TOOK_OVER, station.name)
+    broadcast(self)
+    module("Crew"):SendCrew()
+    module("Crew"):SendUpnext()
+    if self.track == 0 and #self.queue > 0 then
+        self:Play(table.remove(self.queue, 1))
+    elseif self.track ~= 0 and self.next == 0 then
+        self:Replan()
+    end
+    return true
+end
+
 --- Logout while on air: say goodbye directly, no timer will run again.
 function Booth:OnLogout()
     if self.onAir then
-        module("Comm"):SendEndNow(self.station, self.rev + 1, self.room)
+        local word = module("Crew"):HasCrew() and "handover" or "off"
+        module("Comm"):SendEndNow(self.station, self.rev + 1, self.room, word)
         self.onAir = false
     end
 end
@@ -683,6 +765,7 @@ function Booth:Heartbeat()
         return
     end
     announce(self)
+    module("Crew"):Heartbeat()
 end
 
 --- The roster, the party or the open decks setting changed under a DJ.
@@ -830,12 +913,22 @@ end
 
 --- A VOTE arrived from `senderKey` in `room`.
 function Booth:OnVote(senderKey, message, room)
-    if not self.onAir or room ~= self.room or message.station ~= self.station or skipMode() == 0 then
+    if not self.onAir or room ~= self.room or message.station ~= self.station then
         return
     end
     local slot = currentSlot(self)
     if not slot or message.slot ~= slot then
         return -- a vote about a song that is over, or not yet on
+    end
+    if module("Crew"):IsMember(senderKey) then
+        -- A co-DJ's vote decides: the song is skipped.
+        say(ns.L.CREW_MSG_SKIPPED, module("Roster"):Display(senderKey))
+        self.votes = { slot = nil, voters = {} }
+        self:Skip()
+        return
+    end
+    if skipMode() == 0 then
+        return
     end
     if self.votes.slot ~= slot then
         self.votes = { slot = slot, voters = {} }
@@ -981,6 +1074,7 @@ function Booth:OnSettingChanged(key)
     if key == "autoplay" or key == "playlist" or key == "songGap" or key == "crossfade" then
         self:Replan()
     elseif key == "stationName" then
+        self.inherited = nil -- a name of the new host's own
         -- Renamed on air: everyone sees the new name with a new programme.
         if self.onAir then
             self.rev = self.rev + 1

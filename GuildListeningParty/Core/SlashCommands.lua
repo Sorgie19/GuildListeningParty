@@ -49,6 +49,42 @@ function SlashCommands.BoothResult(ok, reason)
     return false
 end
 
+--- Plays a song now (the DJ), or asks the host to play it next (a co-DJ of
+--- the station heard here). Returns whether it was done or sent.
+function SlashCommands.PlaySong(trackId, position)
+    local Booth, Crew = module("Booth"), module("Crew")
+    if not Booth:IsOnAir() and Crew:IsCoDJ() then
+        return SlashCommands.CrewAsk(trackId, true)
+    end
+    return SlashCommands.BoothResult(Booth:Play(trackId, position))
+end
+
+--- Queues a song (the DJ), or asks the host to queue it (a co-DJ).
+function SlashCommands.QueueSong(trackId)
+    local Booth, Crew = module("Booth"), module("Crew")
+    if not Booth:IsOnAir() and Crew:IsCoDJ() then
+        return SlashCommands.CrewAsk(trackId, false)
+    end
+    local track = module("Library"):Get(trackId)
+    if SlashCommands.BoothResult(Booth:Enqueue(trackId)) then
+        say(ns.L.CMD_MSG_QUEUED, track and track.title or "?")
+        return true
+    end
+    return false
+end
+
+--- A co-DJ sends a song to the host: queued, or (`playNext`) next.
+function SlashCommands.CrewAsk(trackId, playNext)
+    local ok, why = module("Crew"):Ask(trackId, playNext)
+    if not ok then
+        return SlashCommands.BoothResult(false, why)
+    end
+    local station = module("Station"):GetSession()
+    local track = module("Library"):Get(trackId)
+    say(ns.L.CREW_MSG_SENT, station.djName, track.title)
+    return true
+end
+
 --- Why the companion app could not help, in words.
 local SC_ERRORS = {
     nocompanion = "SC_ERR_NOCOMPANION",
@@ -84,6 +120,15 @@ function SlashCommands.UseTracks(entries, action)
         return true
     end
     if not Booth:IsOnAir() then
+        if module("Crew"):IsCoDJ() then
+            -- A co-DJ: to the host, the first next (to play), the rest queued.
+            for index, entry in ipairs(entries) do
+                if not SlashCommands.CrewAsk(entry.id, action == "play" and index == 1) then
+                    return false
+                end
+            end
+            return true
+        end
         say(ns.L.SC_MSG_SAVED_OFF_AIR)
         return false
     end
@@ -538,6 +583,66 @@ define("request", "HELP_REQUEST", function(argument)
     end
 end)
 
+--- Why a co-DJ could not be named, in words.
+local CREW_ERRORS = {
+    offair = "BOOTH_MSG_NOT_ON_AIR",
+    self = "CREW_ERR_UNKNOWN",
+    listener = "CREW_ERR_LISTENER",
+    rank = "CREW_ERR_RANK",
+    already = "CREW_ERR_ALREADY",
+    full = "CREW_ERR_FULL",
+}
+
+--- Makes a listener a co-DJ, or (`remove`) no longer one, and says how it
+--- went. Shared by `/glp codj` and the Stations page.
+function SlashCommands.SetCoDJ(key, remove)
+    local L = ns.L
+    local Crew = module("Crew")
+    local name = module("Roster"):Display(key)
+    if remove then
+        if Crew:Remove(key) then
+            say(L.CMD_MSG_CODJ_REMOVED, name)
+            return true
+        end
+        say(L.CREW_ERR_UNKNOWN)
+        return false
+    end
+    local ok, why = Crew:Add(key)
+    if ok then
+        say(L.CMD_MSG_CODJ_ADDED, name, #Crew:GetList(), ns.Constants.CREW_LIMIT)
+        return true
+    end
+    say(L[CREW_ERRORS[why] or "CREW_ERR_UNKNOWN"], ns.Constants.CREW_LIMIT)
+    return false
+end
+
+define("codj", "HELP_CODJ", function(argument)
+    local L = ns.L
+    local Crew = module("Crew")
+    local first, rest = argument:match("^(%S*)%s*(.-)$")
+    local remove = (first or ""):lower() == "remove"
+    local name = remove and rest or argument
+    if Util.Trim(name) == "" then
+        local list = Crew:GetList()
+        if #list == 0 then
+            say(L.CMD_MSG_CODJ_NONE)
+            return
+        end
+        local names = {}
+        for index, key in ipairs(list) do
+            names[index] = module("Roster"):Display(key)
+        end
+        say(L.CMD_MSG_CODJ_LIST, table.concat(names, ", "))
+        return
+    end
+    local key, why = Crew:Find(name)
+    if not key then
+        say(why == "several" and L.CREW_ERR_SEVERAL or L.CREW_ERR_UNKNOWN)
+        return
+    end
+    SlashCommands.SetCoDJ(key, remove)
+end)
+
 define("vote", "HELP_VOTE", function()
     SlashCommands.Vote()
 end)
@@ -550,7 +655,11 @@ define("requests", "HELP_REQUESTS", function(argument)
         say(argument == "on" and L.CMD_MSG_REQUESTS_ON or L.CMD_MSG_REQUESTS_OFF)
         return
     end
-    say(ns.Settings:Get("takeRequests") and L.CMD_MSG_REQUESTS_ON or L.CMD_MSG_REQUESTS_OFF)
+    if module("Booth"):IsOnAir() or not module("Crew"):IsCoDJ() then
+        -- A co-DJ answers the host's requests: their own setting is beside
+        -- the point.
+        say(ns.Settings:Get("takeRequests") and L.CMD_MSG_REQUESTS_ON or L.CMD_MSG_REQUESTS_OFF)
+    end
     local list = module("Requests"):GetPending()
     if #list == 0 then
         say(L.CMD_MSG_REQUESTS_NONE)
@@ -620,13 +729,13 @@ define("play", "HELP_PLAY", function(argument)
     if position and name ~= "" and not module("Library"):Find(argument) then
         local track = findSong(name)
         if track then
-            SlashCommands.BoothResult(module("Booth"):Play(track.id, position))
+            SlashCommands.PlaySong(track.id, position)
         end
         return
     end
     local track = findSong(argument)
     if track then
-        SlashCommands.BoothResult(module("Booth"):Play(track.id))
+        SlashCommands.PlaySong(track.id)
     end
 end)
 
@@ -647,8 +756,8 @@ define("queue", "HELP_QUEUE", function(argument)
         return
     end
     local track = findSong(argument)
-    if track and SlashCommands.BoothResult(Booth:Enqueue(track.id)) then
-        say(ns.L.CMD_MSG_QUEUED, track.title)
+    if track then
+        SlashCommands.QueueSong(track.id)
     end
 end)
 
@@ -776,6 +885,10 @@ define("volume", "HELP_VOLUME", function(argument)
 end)
 
 define("skip", "HELP_SKIP", function()
+    if not module("Booth"):IsOnAir() and module("Crew"):IsCoDJ() then
+        SlashCommands.Vote() -- a co-DJ's skip: a vote that decides
+        return
+    end
     SlashCommands.BoothResult(module("Booth"):Skip())
 end)
 

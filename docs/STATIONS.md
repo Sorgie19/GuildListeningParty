@@ -69,8 +69,8 @@ copy never hear each other's stations. To tell old copies to update:
 | `L` LISTEN | station, on, version | unchanged |
 | `O` POLICY | on, at, by | unchanged |
 | `K` CLOSE | station, host | new (A): an officer ends a guild station |
-| `C` CREW | station, rev, codjs | new (E): the station's co-DJs, in takeover order |
-| `R` REQUEST | station, req, track, duration, title, artist | new (B) |
+| `C` CREW | station, rev, codjs, ahead | new (E): the station's co-DJs, in takeover order |
+| `R` REQUEST | station, req, track, duration, title, artist, playNext | new (B); `playNext` (E) for a co-DJ |
 | `D` DECISION | station, req, requester, outcome | new (B): `queued`, `next`, `declined` |
 | `V` VOTE | station, slotKey | new (C): a vote to skip the song now playing |
 | `F` FIGHT | station, mode, tracks | new (F): the fight playlist (up to 8 song numbers) |
@@ -287,6 +287,40 @@ Settled or different from the plan below:
   the overlap is in the slots already.
 
 ## Phase E: co-DJs
+
+**Status: done** (2026-12-07; `Modules/Crew.lua`, with the host's side in
+`Booth.lua` and `Requests.lua` and the listener's in `Station.lua`; tests
+in `tests/test_crew.lua`; PROTOCOL.md, Co-DJs). The companion app did not
+change: a takeover keeps the same slots, so it plays on. Settled or
+different from the plan below:
+
+- **Who**: a listener of the station (fresh L) who may DJ in its room. The
+  host names them on the Stations page (a Co-DJ / Remove button on each
+  listener's row) or with `/glp codj <name>`, `/glp codj remove <name>`;
+  `/glp codj` lists them.
+- **Play next**: REQUEST gets an appended field, `playNext`. The host takes
+  a co-DJ's REQUEST without approval (also while it takes no requests, and
+  for a built-in song it has) and answers with DECISION as for any request,
+  so the co-DJ hears "queued" or "next" the usual way. A listener's request
+  for a built-in song is refused by the host, no longer on the wire.
+- **Answering requests**: the co-DJ's copy keeps the listeners' R messages
+  it hears; its DECISION is carried out by the host, whose own DECISION is
+  the one the listener believes.
+- **A handover that nobody takes** ends the station after 30 s. The first
+  co-DJ in line takes over at once, the next ones 2 s per place later, plus
+  10 s when somebody ahead of them was heard listening in the last 150 s. A
+  co-DJ who is not tuned in to the station does not take it over.
+- **A second claim** is settled by the line, not by names: CREW gained an
+  appended `ahead` (how many of the listed co-DJs were ahead of a host who
+  took over), so a copy that joined after the takeover can still tell that a
+  returning co-DJ ranks above the current host.
+- **Hijacking**: the Phase A rule for two stations with one number (the
+  name that sorts first keeps it) now applies only in a station's first 15 s
+  (`COLLISION_WINDOW`); later, only a co-DJ taking over may send a STATE
+  under another host's number.
+- **The new host** keeps the old station's name until they rename it, and
+  saves the SoundCloud songs from the last U to their own song list (titles
+  as heard, else "SoundCloud track").
 
 - The host adds up to 3 co-DJs from the station's listeners (the Stations
   tab, or `/glp codj <name>`); `C` lists them in takeover order and is sent
