@@ -11,6 +11,17 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [Unreleased]
+
+### Changed
+
+- **A new look.** The window is a modern, dark player: flat square panels
+  and buttons, one teal accent for what is on air or chosen, and the Inter
+  typeface instead of the game's fonts. The pages are in a sidebar on the
+  left, with the number of stations on air next to Stations. Exit the game
+  completely and start it again after updating, so the game finds the new
+  font; until then the window uses the game's own fonts.
+
 ## [0.4.4] - 2026-12-08
 
 ### Changed

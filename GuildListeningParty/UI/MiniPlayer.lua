@@ -24,13 +24,11 @@ local Mini = {}
 UI.Mini = Mini
 
 local function build()
-    local frame = CreateFrame("Frame", NAME, UIParent, "BackdropTemplate")
+    local frame = CreateFrame("Frame", NAME, UIParent)
     frame.layoutKey = NAME
     frame:SetSize(640, 40)
-    frame:SetBackdrop(Theme.backdrop)
-    local r, g, b = Theme.Color("window")
-    frame:SetBackdropColor(r, g, b, 0.94)
-    frame:SetBackdropBorderColor(Theme.Color("border"))
+    frame.fill = UI.Fill(frame, "BACKGROUND", "window", 0.97)
+    frame.border = UI.Border(frame, "panelHover")
     frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
@@ -61,10 +59,11 @@ local function build()
         end
     end
 
-    frame.close = UI.Button(frame, "x", 18, 18, function()
+    frame.close = UI.Button(frame, "", 20, 20, function()
         Mini:Dismiss()
     end)
-    frame.close:SetPoint("RIGHT", frame, "RIGHT", -8, 0)
+    frame.close:SetStyle("ghost"):SetGlyph("close", 11)
+    frame.close:SetPoint("RIGHT", frame, "RIGHT", -6, 0)
     frame.close:SetTip(L.MINI_CLOSE_TIP)
 
     frame.open = UI.Button(frame, L.MINI_OPEN, 48, 20, function()
@@ -91,19 +90,20 @@ local function build()
     frame.volumeControls = UI.VolumeControls(frame)
     frame.volumeControls.mute:SetPoint("RIGHT", frame.tune, "LEFT", -8, 0)
 
-    frame.time = UI.Label(frame, "small", "", "textDim")
-    frame.time:SetPoint("TOPRIGHT", frame.volumeControls.left, "TOPLEFT", -10, 4)
+    frame.time = UI.Label(frame, "small", "", "textFaint")
+    frame.time:SetPoint("RIGHT", frame.volumeControls.left, "LEFT", -12, 0)
     frame.time:SetJustifyH("RIGHT")
 
-    frame.song = UI.Label(frame, "small", "")
-    frame.song:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -8)
-    frame.song:SetPoint("RIGHT", frame.time, "LEFT", -8, 0)
+    frame.song = UI.Label(frame, "strong", "")
+    frame.song:SetPoint("LEFT", frame, "LEFT", 14, 0)
+    frame.song:SetPoint("RIGHT", frame.time, "LEFT", -10, 0)
     frame.song:SetWordWrap(false)
 
-    frame.bar = UI.Bar(frame, 4)
-    frame.bar.fallbackWidth = 230
-    frame.bar:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 12, 9)
-    frame.bar:SetPoint("RIGHT", frame.volumeControls.left, "LEFT", -10, 0)
+    -- The progress runs along the bottom edge.
+    frame.bar = UI.Bar(frame, 2)
+    frame.bar.fallbackWidth = 638
+    frame.bar:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+    frame.bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
 
     frame:SetScript("OnShow", function()
         module("Scheduler"):StartTicker(TICK_KEY, 0.5, function()
@@ -153,13 +153,13 @@ function Mini:Refresh()
         text = text .. "  " .. Theme.Colorize(artist, "textDim")
     end
     if view.remote then
-        text = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "accentDim") .. " " .. text
+        text = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "textFaint") .. "  " .. text
     end
     if view.fight then
-        text = Theme.Colorize(L.FIGHT_MUSIC, "red") .. "  " .. text
+        text = Theme.Colorize(L.FIGHT_MUSIC, "fight") .. "  " .. text
     elseif view.stationName then
         -- Which of the stations this is.
-        text = Theme.Colorize(view.stationName, "gold") .. "  " .. text
+        text = Theme.Colorize(view.stationName, "accent") .. "  " .. text
     end
     frame.song:SetText(text)
     if view.elapsed and view.duration and view.duration > 0 then

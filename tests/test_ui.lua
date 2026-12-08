@@ -77,6 +77,56 @@ local function withApp(options)
     return ctx, app
 end
 
+T.describe("Window: the look", function()
+    T.it("draws text in the Inter font the addon ships", function()
+        local ctx = H.Boot()
+        local window = open(ctx)
+        local path, height = window.title:GetFont()
+        T.equal(path, "Interface\\AddOns\\GuildListeningParty\\Media\\Fonts\\Inter-Bold.ttf")
+        T.equal(height, 13)
+        T.equal(
+            (window.tabs.now.label:GetFont()),
+            "Interface\\AddOns\\GuildListeningParty\\Media\\Fonts\\Inter-SemiBold.ttf"
+        )
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("falls back to the game's own font when the game has not found Inter yet", function()
+        local ctx = H.Boot()
+        local Theme = ctx.ns.UI.Theme
+        local label = ctx.env.CreateFrame("Frame"):CreateFontString(nil, "OVERLAY", Theme.Template("body"))
+        T.truthy(Theme.ApplyFont(label, "body"))
+        -- A game updated without a restart: new files are not found yet.
+        label.__factory.fontsMissing = true
+        local other = ctx.env.CreateFrame("Frame"):CreateFontString(nil, "OVERLAY", Theme.Template("body"))
+        T.falsy(Theme.ApplyFont(other, "body"))
+        T.isNil(other:GetFont(), "left on the game font it was made with")
+        label.__factory.fontsMissing = false
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("ships the font with its licence", function()
+        for _, name in ipairs({ "Inter-Regular.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf", "Inter-LICENSE.txt" }) do
+            T.truthy(H.ReadFile(H.ADDON_DIR .. "/Media/Fonts/" .. name), name)
+        end
+        T.contains(H.ReadFile(H.ADDON_DIR .. "/Media/Fonts/Inter-LICENSE.txt"), "SIL Open Font License")
+    end)
+
+    T.it("styles buttons: square and flat, the main action in the accent colour", function()
+        local ctx = H.Boot()
+        local UI = ctx.ns.UI
+        local parent = ctx.env.CreateFrame("Frame")
+        local button = UI.Button(parent, "Play", 60, 22):SetStyle("primary")
+        T.equal(button.style, "primary")
+        T.truthy(button.fill:IsShown())
+        local ghost = UI.Button(parent, "", 22, 22):SetStyle("ghost"):SetGlyph("close")
+        T.falsy(ghost.fill:IsShown(), "a ghost button has no fill until the mouse is over it")
+        T.equal(ghost.glyph.kind, "close")
+        T.equal(UI.Button(parent, "x", 10, 10):SetStyle("nonsense").style, "secondary")
+        ctx:AssertNoErrors()
+    end)
+end)
+
 T.describe("Window: tabs", function()
     T.it("opens on Now Playing and switches between its four pages", function()
         local ctx = H.Boot()
@@ -104,6 +154,21 @@ T.describe("Window: tabs", function()
         ctx.ns.UI:ShowPage("listeners")
         T.truthy(window.pages.stations:IsShown())
         T.equal(window.version:GetText(), "v0.1.0")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("puts the pages in a sidebar: the page showing is marked, the others are not", function()
+        local ctx = H.Boot()
+        local window = open(ctx)
+        T.truthy(window.sidebar:IsShown())
+        for name, tab in pairs(window.tabs) do
+            T.equal(tab:GetParent(), window.sidebar, name)
+            T.equal(tab.bar:IsShown(), name == "now", name)
+        end
+        window.tabs.music:Click()
+        T.truthy(window.tabs.music.bar:IsShown())
+        T.falsy(window.tabs.now.bar:IsShown())
+        T.equal(window.version:GetParent(), window.sidebar, "the version sits at the bottom of the sidebar")
         ctx:AssertNoErrors()
     end)
 

@@ -400,6 +400,35 @@ function impl:GetTexture()
     return self.__texture
 end
 
+--- Fonts: a file under Interface\AddOns loads when it is in the repository
+--- (as the game finds a font after a restart); anything else fails, and so
+--- does everything while the factory's fontsMissing is set (a game that
+--- was not restarted since the font arrived). Returns success, as the
+--- client does.
+function impl:SetFont(path, height, flags)
+    assert(type(path) == "string" and type(height) == "number" and height > 0, "SetFont needs a path and a height")
+    local relative = path:match("^Interface\\AddOns\\(.+)$")
+    local found = false
+    if relative and not self.__factory.fontsMissing then
+        local file = io.open((TEST_ROOT or ".") .. "/" .. relative:gsub("\\", "/"), "rb")
+        if file then
+            file:close()
+            found = true
+        end
+    end
+    if found then
+        self.__font = { path = path, height = height, flags = flags }
+    end
+    return found
+end
+
+function impl:GetFont()
+    local font = self.__font
+    if font then
+        return font.path, font.height, font.flags
+    end
+end
+
 function impl:SetColorTexture(r, g, b)
     assert(type(r) == "number" and type(g) == "number" and type(b) == "number", "SetColorTexture needs r, g, b")
     self.__texture = "color"

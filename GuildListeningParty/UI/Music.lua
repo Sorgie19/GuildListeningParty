@@ -313,7 +313,7 @@ local function updateSourceRow(row, entry)
     row.label:SetPoint("LEFT", row, "LEFT", entry.heading and 4 or 12, 0)
     row.label:SetPoint("RIGHT", row.count, "LEFT", -4, 0)
     row.label:SetText(entry.text)
-    local color = entry.heading and "gold" or (entry.dim and "locked" or (row.selected and "accent" or "text"))
+    local color = entry.heading and "textFaint" or (entry.dim and "locked" or (row.selected and "accent" or "text"))
     row.label:SetTextColor(Theme.Color(color))
     row.count:SetText(entry.count and tostring(entry.count) or "")
     row.remove:SetShown(entry.removable == true)
@@ -413,7 +413,7 @@ local function updateSongRow(row, item)
     if item.kind == "playlist" then
         -- One of the player's SoundCloud playlists: a click opens it.
         row.title:SetText(item.title)
-        row.title:SetTextColor(Theme.Color("gold"))
+        row.title:SetTextColor(Theme.Color("heading"))
         row.info:SetText(tostring(item.count))
         row.add:Hide()
         row.play:Hide()
@@ -593,7 +593,7 @@ function UI.BuildMusic(page)
         end
     end)
 
-    page.listHeader = UI.Label(panel, "header", "", "gold")
+    page.listHeader = UI.Label(panel, "header", "", "heading")
     page.listHeader:SetWordWrap(false)
 
     page.saveAll = UI.Button(panel, L.SC_SAVE_ALL, 70, 18, function()

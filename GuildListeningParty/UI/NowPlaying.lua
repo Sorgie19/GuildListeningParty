@@ -655,7 +655,7 @@ local function buildUpNext(page, booth)
     box.next:SetWordWrap(false)
 
     -- The DJ's song requests: who asked for what, and the answers.
-    box.requestsHeader = UI.Label(box, "small", "", "gold")
+    box.requestsHeader = UI.Label(box, "header", "", "heading")
     box.requestsHeader:SetPoint("TOPLEFT", box.next, "BOTTOMLEFT", 0, -12)
     box.take = UI.Checkbox(box, L.UPNEXT_TAKE_REQUESTS, function()
         return ns.Settings:Get("takeRequests")
@@ -674,7 +674,7 @@ local function buildUpNext(page, booth)
     box.requestsEmpty = UI.Label(box, "small", L.UPNEXT_REQUESTS_NONE, "textDim")
     box.requestsEmpty:SetPoint("TOPLEFT", box.requestsHeader, "BOTTOMLEFT", 0, -6)
 
-    box.queueHeader = UI.Label(box, "small", "", "gold")
+    box.queueHeader = UI.Label(box, "header", "", "heading")
     box.queueHeader:SetPoint("TOPLEFT", box.requestsHeader, "BOTTOMLEFT", 0, -64)
 
     box.clear = UI.Button(box, L.BOOTH_CLEAR_QUEUE, 84, 18, function()

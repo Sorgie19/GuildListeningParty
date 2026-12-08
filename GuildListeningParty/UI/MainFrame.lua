@@ -35,7 +35,7 @@ end
 
 local function createStationRow(list)
     local row = CreateFrame("Frame", nil, list)
-    row.marker = UI.Label(row, "small", L.STATIONS_HEARD, "gold")
+    row.marker = UI.Label(row, "small", L.STATIONS_HEARD, "accent")
     row.marker:SetPoint("LEFT", row, "LEFT", 4, 0)
     row.marker:SetWidth(10)
 
@@ -93,7 +93,7 @@ local function updateStationRow(row, station)
         name = string.format(L.STATIONS_CODJ, name)
     end
     row.name:SetText(name)
-    row.name:SetTextColor(Theme.Color(station.tuned and "gold" or "text"))
+    row.name:SetTextColor(Theme.Color(station.tuned and "accent" or "text"))
     row.dj:SetText(station.djName)
     local song = ""
     if station.lost then
@@ -135,7 +135,7 @@ local function updateListenerRow(row, listener)
         name = string.format(L.LISTENER_CODJ, name, listener.crew)
     end
     row.name:SetText(name)
-    row.name:SetTextColor(Theme.Color((listener.me or listener.crew) and "gold" or "text"))
+    row.name:SetTextColor(Theme.Color((listener.me or listener.crew) and "accent" or "text"))
     row.codj:SetShown(listener.hosting == true and not listener.me)
     if listener.crew then
         row.codj:SetLabel(L.STATIONS_CODJ_REMOVE)
@@ -223,39 +223,58 @@ end
 -- The window
 -------------------------------------------------------------------------------
 
+local SIDEBAR_WIDTH = 140
+local NAV_GLYPHS = { now = "play", music = "list", stations = "station", settings = "sliders" }
+
 local function build()
     local window = UI.Window("GuildListeningPartyWindow", {
         title = L.ADDON_TITLE,
-        width = 640,
-        height = 480,
+        width = 770,
+        height = 446,
         point = { "CENTER", 0, 40 },
         escClose = true,
     })
     local content = window.content
 
+    -- The sidebar: a link per page, and the version at the bottom.
+    local sidebar = CreateFrame("Frame", nil, content)
+    sidebar:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
+    sidebar:SetPoint("BOTTOMLEFT", content, "BOTTOMLEFT", 0, 0)
+    sidebar:SetWidth(SIDEBAR_WIDTH)
+    sidebar.fill = UI.Fill(sidebar, "BACKGROUND", "sidebar")
+    sidebar.line = sidebar:CreateTexture(nil, "BORDER")
+    sidebar.line:SetColorTexture(Theme.Color("borderDim"))
+    sidebar.line:SetWidth(1)
+    sidebar.line:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", 0, 0)
+    sidebar.line:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", 0, 0)
+    window.sidebar = sidebar
+
     window.tabs = {}
     local previous
     for _, name in ipairs(PAGES) do
-        local tab = UI.Button(content, L["TAB_" .. name:upper()], 104, 22, function()
+        local tab = UI.NavButton(sidebar, NAV_GLYPHS[name], L["TAB_" .. name:upper()], function()
             UI:ShowPage(name)
         end)
         if previous then
-            tab:SetPoint("LEFT", previous, "RIGHT", 4, 0)
+            tab:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -2)
+            tab:SetPoint("TOPRIGHT", previous, "BOTTOMRIGHT", 0, -2)
         else
-            tab:SetPoint("TOPLEFT", content, "TOPLEFT", 2, 0)
+            tab:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, -10)
+            tab:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -8, -10)
         end
         window.tabs[name] = tab
         previous = tab
     end
 
-    window.version = UI.Label(content, "dim", "v" .. ns.Compat.GetAddOnVersion())
-    window.version:SetPoint("TOPRIGHT", content, "TOPRIGHT", -4, -5)
-    window.version:SetJustifyH("RIGHT")
+    window.version = UI.Label(sidebar, "dim", "v" .. ns.Compat.GetAddOnVersion(), "textFaint")
+    window.version:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 18, 12)
+    window.version:SetPoint("RIGHT", sidebar, "RIGHT", -10, 0)
+    window.version:SetWordWrap(true)
 
     window.pages = {}
     for _, name in ipairs(PAGES) do
         local page = CreateFrame("Frame", nil, content)
-        page:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -30)
+        page:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 0, 0)
         page:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", 0, 0)
         page:Hide()
         window.pages[name] = page
@@ -304,13 +323,13 @@ function UI:Refresh()
     local newest = module("Updates"):GetNewest()
     local version = "v" .. ns.Compat.GetAddOnVersion()
     if newest then
-        version = Theme.Colorize(string.format(L.UPDATE_LABEL, newest), "gold")
+        version = Theme.Colorize(string.format(L.UPDATE_LABEL, newest), "warn")
     end
     window.version:SetText(version)
 
-    -- The tab says how many stations are on air, whichever page is showing.
+    -- The sidebar says how many stations are on air, whichever page is showing.
     local stations = module("Station"):GetStations()
-    window.tabs.stations:SetLabel(#stations > 0 and string.format(L.TAB_STATIONS_COUNT, #stations) or L.TAB_STATIONS)
+    window.tabs.stations:SetBadge(#stations > 0 and tostring(#stations) or "")
 
     local view = module("Station"):GetView()
     self.lastView = view
@@ -381,7 +400,8 @@ function UI:ShowStatus()
         local edit = CreateFrame("EditBox", nil, scroll)
         edit:SetMultiLine(true)
         edit:SetAutoFocus(false)
-        edit:SetFontObject(_G[Theme.fonts.small])
+        edit:SetFontObject(_G[Theme.Template("small")])
+        Theme.ApplyFont(edit, "small")
         edit:SetWidth(540)
         edit:SetScript("OnEscapePressed", function(box)
             box:ClearFocus()

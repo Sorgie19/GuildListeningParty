@@ -442,7 +442,6 @@ L.TAB_NOW = "Now Playing"
 L.TAB_MUSIC = "Music"
 L.TAB_SETTINGS = "Settings"
 L.TAB_STATIONS = "Stations"
-L.TAB_STATIONS_COUNT = "Stations (%d)"
 
 L.STATIONS_HEADER = "On air (%d)"
 L.STATIONS_EMPTY = "No station is on air. Start yours on Now Playing."

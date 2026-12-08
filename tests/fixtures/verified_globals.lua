@@ -63,19 +63,13 @@ return {
             .. "Compat.IsAddOnListOpen tolerates its absence",
     },
 
-    templates = {
-        BackdropTemplate = "defined in Blizzard_SharedXML/Backdrop.xml:5 with BackdropTemplateMixin (Backdrop.lua:142)",
-    },
+    templates = {},
 
     -- Built-in art referenced by path. The addon never ships these files.
     textures = {
-        ["Interface\\Buttons\\UI-CheckBox-Check"] = "Blizzard_AchievementUI/Cata/Blizzard_AchievementUI.xml:199",
-        ["Interface\\ChatFrame\\ChatFrameBackground"] = "Blizzard_ChatFrameBase/Mainline/FloatingChatFrame.xml:6",
         ["Interface\\Minimap\\MiniMap-TrackingBorder"] = "Blizzard_ArtifactUI/Blizzard_ArtifactUI.xml:137",
         ["Interface\\Minimap\\UI-Minimap-Background"] = "Blizzard_WorldMap/Blizzard_WorldMapTemplates.xml:18",
         ["Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight"] = "Blizzard_AuctionHouseBuyDialog.xml:31",
-        ["Interface\\TargetingFrame\\UI-StatusBar"] = "Blizzard_AchievementUI/Cata/Blizzard_AchievementUI.xml:635",
-        ["Interface\\Tooltips\\UI-Tooltip-Border"] = "Blizzard_SharedXML/Backdrop.lua:134",
     },
 
     -- Client settings (CVars) the addon reads; the last two it also writes.

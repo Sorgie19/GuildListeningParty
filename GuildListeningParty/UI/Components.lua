@@ -18,7 +18,8 @@ UI.windows = {}
 
 --- Creates a font string. `font` is a key of Theme.fonts.
 function UI.Label(parent, font, text, colorName)
-    local label = parent:CreateFontString(nil, "OVERLAY", Theme.fonts[font] or Theme.fonts.body)
+    local label = parent:CreateFontString(nil, "OVERLAY", Theme.Template(font))
+    Theme.ApplyFont(label, font)
     label:SetJustifyH("LEFT")
     label:SetJustifyV("MIDDLE")
     if colorName then
@@ -78,6 +79,83 @@ function UI.Box(parent, colorName, borderName)
     return box
 end
 
+-- Small line drawings, `size` square, in the coordinates of a 16 x 16 box
+-- (x right, y down): crisp at any scale, and no texture to ship.
+local GLYPHS = {
+    close = { { 4, 4, 12, 12 }, { 12, 4, 4, 12 } },
+    minus = { { 4, 8, 12, 8 } },
+    plus = { { 8, 3, 8, 13 }, { 3, 8, 13, 8 } },
+    chevron = { { 4, 6, 8, 10 }, { 8, 10, 12, 6 } },
+    up = { { 4, 10, 8, 6 }, { 8, 6, 12, 10 } },
+    down = { { 4, 6, 8, 10 }, { 8, 10, 12, 6 } },
+    check = { { 3.5, 8.5, 6.5, 11.5 }, { 6.5, 11.5, 12.5, 4.5 } },
+    play = { { 5, 3, 5, 13 }, { 5, 3, 13, 8 }, { 13, 8, 5, 13 } },
+    skip = { { 3, 3, 3, 13 }, { 3, 3, 10, 8 }, { 10, 8, 3, 13 }, { 13, 3, 13, 13 } },
+    stop = { { 4, 4, 12, 4 }, { 12, 4, 12, 12 }, { 12, 12, 4, 12 }, { 4, 12, 4, 4 } },
+    list = { { 2, 4, 14, 4 }, { 2, 8, 14, 8 }, { 2, 12, 10, 12 } },
+    bars = { { 3, 9, 3, 13 }, { 6.5, 5, 6.5, 13 }, { 10, 8, 10, 13 }, { 13.5, 3, 13.5, 13 } },
+    station = {
+        { 8, 7, 8, 9 },
+        { 5, 4, 3, 8 },
+        { 3, 8, 5, 12 },
+        { 11, 4, 13, 8 },
+        { 13, 8, 11, 12 },
+    },
+    sliders = { { 2, 5, 14, 5 }, { 2, 11, 14, 11 }, { 10, 3, 10, 7 }, { 5, 9, 5, 13 } },
+    external = {
+        { 9, 3, 13, 3 },
+        { 13, 3, 13, 7 },
+        { 13, 3, 7, 9 },
+        { 11, 9, 11, 13 },
+        { 11, 13, 3, 13 },
+        { 3, 13, 3, 5 },
+        { 3, 5, 7, 5 },
+    },
+    expand = { { 9, 3, 13, 3 }, { 13, 3, 13, 7 }, { 13, 3, 9, 7 }, { 3, 9, 3, 13 }, { 3, 13, 7, 13 }, { 3, 13, 7, 9 } },
+}
+
+--- A glyph (a key of GLYPHS) drawn with lines, `size` square. Returns a
+--- frame with SetColor(colorName) and SetGlyph(kind).
+function UI.Glyph(parent, kind, size, colorName, thickness)
+    local glyph = CreateFrame("Frame", nil, parent)
+    size = size or 12
+    glyph:SetSize(size, size)
+    glyph.lines = {}
+    glyph.colorName = colorName or "textDim"
+    local scale = size / 16
+
+    function glyph:SetColor(name)
+        self.colorName = name
+        local r, g, b = Theme.Color(name)
+        for _, line in ipairs(self.lines) do
+            line:SetColorTexture(r, g, b, 1)
+        end
+    end
+
+    function glyph:SetGlyph(name)
+        local segments = GLYPHS[name] or {}
+        for index, segment in ipairs(segments) do
+            local line = self.lines[index]
+            if not line then
+                line = self:CreateLine(nil, "ARTWORK")
+                line:SetThickness(thickness or 1.5)
+                self.lines[index] = line
+            end
+            line:SetStartPoint("TOPLEFT", self, segment[1] * scale, -segment[2] * scale)
+            line:SetEndPoint("TOPLEFT", self, segment[3] * scale, -segment[4] * scale)
+            line:Show()
+        end
+        for index = #segments + 1, #self.lines do
+            self.lines[index]:Hide()
+        end
+        self.kind = name
+        self:SetColor(self.colorName)
+    end
+
+    glyph:SetGlyph(kind)
+    return glyph
+end
+
 --- Plays a short interface click.
 function UI.ClickSound(on)
     ns.Compat.PlayKit(on == false and "IG_MAINMENU_OPTION_CHECKBOX_OFF" or "IG_MAINMENU_OPTION_CHECKBOX_ON")
@@ -119,33 +197,122 @@ end
 -- Controls
 -------------------------------------------------------------------------------
 
---- A flat push button. Supports a highlighted state (SetActive), a disabled
---- state (SetUsable) and an optional tooltip (SetTip).
+-- How each style of button looks: fill, border and text, at rest and under
+-- the mouse. A fill or border of false is not drawn.
+local BUTTON_STYLES = {
+    secondary = {
+        fill = "panel",
+        hoverFill = "panelRaised",
+        border = "border",
+        hoverBorder = "borderHover",
+        text = "text",
+    },
+    primary = {
+        fill = "accent",
+        hoverFill = "accent",
+        border = "accent",
+        hoverBorder = "text",
+        text = "onAccent",
+    },
+    ghost = {
+        fill = false,
+        hoverFill = "panelRaised",
+        border = false,
+        hoverBorder = false,
+        text = "textDim",
+        hoverText = "text",
+    },
+    danger = {
+        fill = false,
+        hoverFill = "redDim",
+        border = "redDim",
+        hoverBorder = "red",
+        text = "red",
+    },
+}
+
+--- A flat, square push button. Supports a style (SetStyle: "secondary",
+--- the default, "primary", "ghost" or "danger"), a highlighted state
+--- (SetActive), a disabled state (SetUsable), a glyph instead of or before
+--- the text (SetGlyph) and an optional tooltip (SetTip).
 function UI.Button(parent, text, width, height, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(width or 100, height or 22)
-    button.fill = UI.Fill(button, "BACKGROUND", "panelRaised")
-    button.border = UI.Border(button, "borderDim")
-    button.label = UI.Label(button, "small", text)
+    button.fill = UI.Fill(button, "BACKGROUND", "panel")
+    button.border = UI.Border(button, "border")
+    button.label = UI.Label(button, "button", text)
     button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
     button.label:SetJustifyH("CENTER")
     button.active = false
+    button.style = "secondary"
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
     local function paint(self, hovered)
-        local name = hovered and self:IsEnabled() and "panelHover" or "panelRaised"
-        local r, g, b = Theme.Color(name)
-        self.fill:SetColorTexture(r, g, b, 1)
-        self.border.SetColor(self.active and "accent" or (hovered and "border" or "borderDim"))
-        if not self:IsEnabled() then
-            self.label:SetTextColor(Theme.Color("locked"))
-        elseif self.active then
-            self.label:SetTextColor(Theme.Color("gold"))
+        local style = BUTTON_STYLES[self.style] or BUTTON_STYLES.secondary
+        hovered = hovered and self:IsEnabled()
+        local fill = hovered and style.hoverFill or style.fill
+        if not self:IsEnabled() and self.style == "primary" then
+            fill = "panelRaised"
+        end
+        if fill then
+            local r, g, b = Theme.Color(fill)
+            self.fill:SetColorTexture(r, g, b, 1)
+            self.fill:Show()
         else
-            self.label:SetTextColor(Theme.Color("text"))
+            self.fill:Hide()
+        end
+        local border = hovered and style.hoverBorder or style.border
+        if self.active then
+            border = "accent"
+        end
+        for index = 1, 4 do
+            self.border[index]:SetShown(border ~= false)
+        end
+        if border then
+            self.border.SetColor(not self:IsEnabled() and "border" or border)
+        end
+        local textColor
+        if not self:IsEnabled() then
+            textColor = "locked"
+        elseif self.active then
+            textColor = "accent"
+        else
+            textColor = hovered and style.hoverText or style.text
+        end
+        self.label:SetTextColor(Theme.Color(textColor))
+        if self.glyph then
+            self.glyph:SetColor(textColor)
         end
     end
     button.Paint = paint
+
+    function button:SetStyle(name)
+        self.style = BUTTON_STYLES[name] and name or "secondary"
+        paint(self, false)
+        return self
+    end
+
+    --- Draws a glyph: alone and centred when the button has no text,
+    --- otherwise before the text.
+    function button:SetGlyph(kind, size)
+        if not self.glyph then
+            self.glyph = UI.Glyph(self, kind, size or 12)
+        else
+            self.glyph:SetGlyph(kind)
+        end
+        self.glyph:ClearAllPoints()
+        self.label:ClearAllPoints()
+        if (self.label:GetText() or "") == "" then
+            self.glyph:SetPoint("CENTER", self, "CENTER", 0, 0)
+            self.label:SetPoint("CENTER", self, "CENTER", 0, 0)
+        else
+            self.glyph:SetPoint("LEFT", self, "LEFT", 9, 0)
+            self.label:SetPoint("LEFT", self.glyph, "RIGHT", 6, 0)
+            self.label:SetPoint("RIGHT", self, "RIGHT", -8, 0)
+        end
+        paint(self, false)
+        return self
+    end
 
     button:SetScript("OnEnter", function(self)
         paint(self, true)
@@ -184,19 +351,20 @@ end
 function UI.Checkbox(parent, text, getter, setter)
     local check = CreateFrame("Button", nil, parent)
     check:SetSize(340, 20)
-    check.box = UI.Box(check, "panel", "border")
+    check.box = UI.Box(check, "sidebar", "border")
     check.box:SetSize(14, 14)
     check.box:SetPoint("LEFT", check, "LEFT", 0, 0)
-    check.tick = check.box:CreateTexture(nil, "OVERLAY")
-    check.tick:SetTexture(Theme.textures.check)
+    check.tick = UI.Glyph(check.box, "check", 12, "onAccent", 2)
     check.tick:SetPoint("CENTER", check.box, "CENTER", 0, 0)
-    check.tick:SetSize(18, 18)
     check.label = UI.Label(check, "small", text)
     check.label:SetPoint("LEFT", check.box, "RIGHT", 8, 0)
 
     function check:Refresh()
         local value = getter() == true
         self.tick:SetShown(value)
+        local r, g, b = Theme.Color(value and "accent" or "sidebar")
+        self.box.fill:SetColorTexture(r, g, b, 1)
+        self.box.border.SetColor(value and "accent" or "border")
         self.label:SetTextColor(Theme.Color(self:IsEnabled() and "text" or "locked"))
     end
     function check:SetTip(title, body)
@@ -217,16 +385,16 @@ function UI.Checkbox(parent, text, getter, setter)
         UI.ShowTooltip(self, self.tipTitle, self.tipText)
     end)
     check:SetScript("OnLeave", function(self)
-        self.box.border.SetColor("border")
+        self.box.border.SetColor(getter() == true and "accent" or "border")
         UI.HideTooltip()
     end)
     check:Refresh()
     return check
 end
 
---- A gold section heading with a thin line under it, `width` wide.
+--- A section heading with a thin line under it, `width` wide.
 function UI.Section(parent, text, width)
-    local header = UI.Label(parent, "header", text, "gold")
+    local header = UI.Label(parent, "header", text, "heading")
     header:SetWidth(width or 360)
     header.line = parent:CreateTexture(nil, "ARTWORK")
     local r, g, b = Theme.Color("borderDim")
@@ -243,14 +411,16 @@ function UI.TextBox(parent, width, maxBytes, hint)
     local box = CreateFrame("EditBox", nil, parent)
     box:SetSize(width, 20)
     box:SetAutoFocus(false)
-    box:SetFontObject(_G[Theme.fonts.small])
-    box:SetTextInsets(6, 6, 0, 0)
+    box:SetFontObject(_G[Theme.Template("small")])
+    Theme.ApplyFont(box, "small")
+    box:SetTextColor(Theme.Color("text"))
+    box:SetTextInsets(8, 8, 0, 0)
     box:SetMaxBytes(maxBytes or 255)
-    box.fill = UI.Fill(box, "BACKGROUND", "window")
-    box.border = UI.Border(box, "borderDim")
-    box.hint = UI.Label(box, "small", hint or "", "locked")
-    box.hint:SetPoint("LEFT", box, "LEFT", 7, 0)
-    box.hint:SetPoint("RIGHT", box, "RIGHT", -7, 0)
+    box.fill = UI.Fill(box, "BACKGROUND", "sidebar")
+    box.border = UI.Border(box, "border")
+    box.hint = UI.Label(box, "small", hint or "", "textFaint")
+    box.hint:SetPoint("LEFT", box, "LEFT", 9, 0)
+    box.hint:SetPoint("RIGHT", box, "RIGHT", -8, 0)
     box.hint:SetWordWrap(false)
 
     local function showHint(self)
@@ -264,7 +434,7 @@ function UI.TextBox(parent, width, maxBytes, hint)
         showHint(self)
     end)
     box:SetScript("OnEditFocusLost", function(self)
-        self.border.SetColor("borderDim")
+        self.border.SetColor("border")
         showHint(self)
     end)
     box:SetScript("OnTextChanged", function(self)
@@ -317,10 +487,9 @@ local function menuFrame()
     catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     catcher:Hide()
 
-    local menu = CreateFrame("Frame", "GuildListeningPartyMenu", UIParent, "BackdropTemplate")
-    menu:SetBackdrop(Theme.backdrop)
-    menu:SetBackdropColor(Theme.colors.panel[1], Theme.colors.panel[2], Theme.colors.panel[3], 0.98)
-    menu:SetBackdropBorderColor(Theme.Color("border"))
+    local menu = CreateFrame("Frame", "GuildListeningPartyMenu", UIParent)
+    menu.fill = UI.Fill(menu, "BACKGROUND", "panel", 0.99)
+    menu.border = UI.Border(menu, "border")
     menu:SetFrameStrata("FULLSCREEN_DIALOG")
     menu:SetFrameLevel(catcher:GetFrameLevel() + 10)
     menu:EnableMouse(true)
@@ -364,7 +533,7 @@ local function menuFrame()
         row.label:SetText(item.text)
         local owner = menu.owner
         local chosen = owner and owner.getter() == item.value
-        row.label:SetTextColor(Theme.Color(chosen and "gold" or "text"))
+        row.label:SetTextColor(Theme.Color(chosen and "accent" or "text"))
     end)
     menu.list:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4)
     menu.list:SetPoint("BOTTOMRIGHT", menu, "BOTTOMRIGHT", -2, 4)
@@ -387,12 +556,12 @@ function UI.Dropdown(parent, width, options, getter, setter)
     end)
     dropdown.getter, dropdown.setter = getter, setter
     dropdown.label:ClearAllPoints()
-    dropdown.label:SetPoint("LEFT", dropdown, "LEFT", 6, 0)
-    dropdown.label:SetPoint("RIGHT", dropdown, "RIGHT", -16, 0)
+    dropdown.label:SetPoint("LEFT", dropdown, "LEFT", 8, 0)
+    dropdown.label:SetPoint("RIGHT", dropdown, "RIGHT", -20, 0)
     dropdown.label:SetJustifyH("LEFT")
     dropdown.label:SetWordWrap(false)
-    dropdown.arrow = UI.Label(dropdown, "small", "v", "textDim")
-    dropdown.arrow:SetPoint("RIGHT", dropdown, "RIGHT", -5, 0)
+    dropdown.arrow = UI.Glyph(dropdown, "chevron", 10, "textDim")
+    dropdown.arrow:SetPoint("RIGHT", dropdown, "RIGHT", -7, 0)
 
     function dropdown:GetOptions()
         local list = type(options) == "function" and options() or options
@@ -482,10 +651,10 @@ end
 function UI.Bar(parent, height)
     local bar = CreateFrame("Frame", nil, parent)
     bar:SetHeight(height or 8)
-    bar.fill = UI.Fill(bar, "BACKGROUND", "window")
+    bar.fill = UI.Fill(bar, "BACKGROUND", "track")
     bar.fraction = 0
     bar.progress = bar:CreateTexture(nil, "ARTWORK")
-    bar.progress:SetTexture(Theme.textures.statusBar)
+    bar.progress:SetColorTexture(1, 1, 1, 1)
     bar.progress:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
     bar.progress:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
     bar.progress:SetVertexColor(Theme.Color("accent"))
@@ -527,15 +696,15 @@ function UI.Slider(parent, width, low, high, onChange, wheelStep)
     slider.track = slider:CreateTexture(nil, "BACKGROUND")
     slider.track:SetPoint("LEFT", slider, "LEFT", 0, 0)
     slider.track:SetPoint("RIGHT", slider, "RIGHT", 0, 0)
-    slider.track:SetHeight(4)
-    slider.track:SetColorTexture(Theme.Color("borderDim"))
+    slider.track:SetHeight(3)
+    slider.track:SetColorTexture(Theme.Color("track"))
     slider.filled = slider:CreateTexture(nil, "ARTWORK")
     slider.filled:SetPoint("LEFT", slider, "LEFT", 0, 0)
-    slider.filled:SetHeight(4)
+    slider.filled:SetHeight(3)
     slider.filled:SetColorTexture(Theme.Color("accent"))
     slider.thumb = slider:CreateTexture(nil, "OVERLAY")
-    slider.thumb:SetSize(6, 14)
-    slider.thumb:SetColorTexture(Theme.Color("gold"))
+    slider.thumb:SetSize(3, 12)
+    slider.thumb:SetColorTexture(Theme.Color("text"))
     slider:SetThumbTexture(slider.thumb)
 
     local function paint(self, value)
@@ -575,7 +744,7 @@ function UI.Slider(parent, width, low, high, onChange, wheelStep)
     end
     function slider:SetUsable(usable)
         self:SetEnabled(usable and true or false)
-        self.thumb:SetColorTexture(Theme.Color(usable and "gold" or "locked"))
+        self.thumb:SetColorTexture(Theme.Color(usable and "text" or "locked"))
     end
     return slider
 end
@@ -593,13 +762,13 @@ function UI.List(parent, rowHeight, createRow, updateRow)
     list.rowHeight = rowHeight
 
     list.track = list:CreateTexture(nil, "BACKGROUND")
-    list.track:SetColorTexture(Theme.colors.panel[1], Theme.colors.panel[2], Theme.colors.panel[3], 1)
+    list.track:SetColorTexture(Theme.Color("borderDim"))
     list.track:SetPoint("TOPRIGHT", list, "TOPRIGHT", 0, 0)
     list.track:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", 0, 0)
-    list.track:SetWidth(4)
+    list.track:SetWidth(3)
     list.thumb = list:CreateTexture(nil, "ARTWORK")
-    list.thumb:SetColorTexture(Theme.colors.border[1], Theme.colors.border[2], Theme.colors.border[3], 1)
-    list.thumb:SetWidth(4)
+    list.thumb:SetColorTexture(Theme.Color("borderHover"))
+    list.thumb:SetWidth(3)
 
     function list:VisibleCount()
         local height = self:GetHeight()
@@ -672,42 +841,50 @@ end
 --- options: title, width, height, point = { point, x, y }, strata,
 ---   escClose   close with the Escape key
 function UI.Window(name, options)
-    local window = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
+    local window = CreateFrame("Frame", name, UIParent)
     window.layoutKey = name
     window.options = options
     window:SetSize(options.width, options.height)
-    window:SetBackdrop(Theme.backdrop)
     window:SetFrameStrata(options.strata or "MEDIUM")
     window:SetToplevel(true)
     window:SetClampedToScreen(true)
     window:SetMovable(true)
     window:EnableMouse(true)
     window:SetDontSavePosition(true)
-    local r, g, b = Theme.Color("window")
-    window:SetBackdropColor(r, g, b, 0.96)
-    window:SetBackdropBorderColor(Theme.Color("border"))
+    window.fill = UI.Fill(window, "BACKGROUND", "window", 0.98)
+    window.border = UI.Border(window, "panelHover")
 
     local titleBar = CreateFrame("Frame", nil, window)
-    titleBar:SetPoint("TOPLEFT", window, "TOPLEFT", 4, -4)
-    titleBar:SetPoint("TOPRIGHT", window, "TOPRIGHT", -4, -4)
-    titleBar:SetHeight(22)
+    titleBar:SetPoint("TOPLEFT", window, "TOPLEFT", 1, -1)
+    titleBar:SetPoint("TOPRIGHT", window, "TOPRIGHT", -1, -1)
+    titleBar:SetHeight(30)
     titleBar:EnableMouse(true)
     titleBar:RegisterForDrag("LeftButton")
-    titleBar.fill = UI.Fill(titleBar, "BACKGROUND", "panelRaised", 0.9)
+    titleBar.line = titleBar:CreateTexture(nil, "BORDER")
+    titleBar.line:SetColorTexture(Theme.Color("borderDim"))
+    titleBar.line:SetHeight(1)
+    titleBar.line:SetPoint("BOTTOMLEFT", titleBar, "BOTTOMLEFT", 0, 0)
+    titleBar.line:SetPoint("BOTTOMRIGHT", titleBar, "BOTTOMRIGHT", 0, 0)
     window.titleBar = titleBar
 
-    window.title = UI.Label(titleBar, "header", options.title, "gold")
-    window.title:SetPoint("LEFT", titleBar, "LEFT", 8, 0)
+    window.logo = titleBar:CreateTexture(nil, "ARTWORK")
+    window.logo:SetTexture(Theme.textures.icon)
+    window.logo:SetSize(16, 16)
+    window.logo:SetPoint("LEFT", titleBar, "LEFT", 10, 0)
 
-    window.closeButton = UI.Button(titleBar, "x", 18, 18, function()
+    window.title = UI.Label(titleBar, "title", options.title, "heading")
+    window.title:SetPoint("LEFT", window.logo, "RIGHT", 8, 0)
+
+    window.closeButton = UI.Button(titleBar, "", 22, 22, function()
         window:Hide()
     end)
-    window.closeButton:SetPoint("RIGHT", titleBar, "RIGHT", -2, 0)
+    window.closeButton:SetStyle("ghost"):SetGlyph("close", 12)
+    window.closeButton:SetPoint("RIGHT", titleBar, "RIGHT", -5, 0)
     window.closeButton:SetTip(ns.L.CLOSE)
 
     window.content = CreateFrame("Frame", nil, window)
-    window.content:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", 2, -4)
-    window.content:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -6, 6)
+    window.content:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", 0, 0)
+    window.content:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -1, 1)
 
     function window:SaveLayout()
         local point, _, relativePoint, x, y = self:GetPoint(1)
@@ -754,6 +931,63 @@ function UI.Window(name, options)
     window:ApplyLayout()
     UI.windows[#UI.windows + 1] = window
     return window
+end
+
+--- A page link in a window's sidebar: a glyph, a label and a count on the
+--- right. The page showing has a raised fill, an accent bar on its left
+--- edge and an accent glyph (SetActive).
+function UI.NavButton(parent, glyph, text, onClick)
+    local button = CreateFrame("Button", nil, parent)
+    button:SetHeight(28)
+    button.fill = UI.Fill(button, "BACKGROUND", "panelRaised")
+    button.bar = button:CreateTexture(nil, "ARTWORK")
+    button.bar:SetColorTexture(Theme.Color("accent"))
+    button.bar:SetWidth(2)
+    button.bar:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
+    button.bar:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, 0)
+    button.icon = UI.Glyph(button, glyph, 13, "textFaint")
+    button.icon:SetPoint("LEFT", button, "LEFT", 10, 0)
+    button.badge = UI.Label(button, "small", "", "textFaint")
+    button.badge:SetPoint("RIGHT", button, "RIGHT", -10, 0)
+    button.badge:SetJustifyH("RIGHT")
+    button.label = UI.Label(button, "strong", text)
+    button.label:SetPoint("LEFT", button.icon, "RIGHT", 9, 0)
+    button.label:SetPoint("RIGHT", button.badge, "LEFT", -4, 0)
+    button.label:SetWordWrap(false)
+    button.active = false
+    button:RegisterForClicks("LeftButtonUp")
+
+    local function paint(self, hovered)
+        self.fill:SetShown(self.active or hovered)
+        self.fill:SetAlpha(self.active and 1 or 0.6)
+        self.bar:SetShown(self.active)
+        self.icon:SetColor(self.active and "accent" or "textFaint")
+        self.label:SetTextColor(Theme.Color((self.active or hovered) and "text" or "textDim"))
+    end
+    button:SetScript("OnEnter", function(self)
+        paint(self, true)
+    end)
+    button:SetScript("OnLeave", function(self)
+        paint(self, false)
+    end)
+    button:SetScript("OnClick", function(self)
+        UI.ClickSound(true)
+        if onClick then
+            onClick(self)
+        end
+    end)
+    function button:SetActive(active)
+        self.active = active and true or false
+        paint(self, false)
+    end
+    function button:SetLabel(value)
+        self.label:SetText(value)
+    end
+    function button:SetBadge(value)
+        self.badge:SetText(value or "")
+    end
+    paint(button, false)
+    return button
 end
 
 --- Moves every window back to its default position.

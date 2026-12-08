@@ -1,6 +1,7 @@
--- Guild Listening Party: visual theme. Colours, fonts and texture paths used
--- by every window: dark charcoal panels, bronze borders, gold headings and a
--- teal accent for anything that is on air.
+-- Guild Listening Party: visual theme. Colours, fonts and textures used by
+-- every window: a dark, flat player with square corners, one teal accent for
+-- what is on air or chosen, and the Inter typeface (shipped in Media/Fonts,
+-- SIL Open Font License) with the game's own fonts as a fallback.
 
 local _, ns = ...
 
@@ -10,53 +11,76 @@ ns.UI = UI
 local Theme = {}
 UI.Theme = Theme
 
-Theme.colors = {
-    window = { 0.06, 0.06, 0.07 },
-    panel = { 0.10, 0.10, 0.11 },
-    panelRaised = { 0.15, 0.14, 0.14 },
-    panelHover = { 0.21, 0.19, 0.17 },
-    border = { 0.62, 0.47, 0.25 },
-    borderDim = { 0.30, 0.25, 0.19 },
-    gold = { 1.00, 0.82, 0.00 },
-    text = { 0.93, 0.90, 0.84 },
-    textDim = { 0.62, 0.59, 0.54 },
-    accent = { 0.33, 0.80, 0.82 },
-    accentDim = { 0.14, 0.36, 0.38 },
-    green = { 0.35, 0.90, 0.45 },
-    red = { 0.92, 0.36, 0.32 },
-    locked = { 0.46, 0.44, 0.42 },
-}
+local function hex(value)
+    return {
+        tonumber(value:sub(1, 2), 16) / 255,
+        tonumber(value:sub(3, 4), 16) / 255,
+        tonumber(value:sub(5, 6), 16) / 255,
+    }
+end
 
-Theme.fonts = {
-    title = "GameFontNormalLarge",
-    header = "GameFontNormal",
-    body = "GameFontHighlight",
-    small = "GameFontHighlightSmall",
-    dim = "GameFontDisableSmall",
+Theme.colors = {
+    -- Surfaces, darkest first.
+    sidebar = hex("0F1015"),
+    window = hex("121318"),
+    panel = hex("171920"),
+    panelRaised = hex("1C1E25"),
+    panelHover = hex("23252D"),
+    track = hex("262830"),
+    -- Lines.
+    borderDim = hex("1E2027"),
+    border = hex("2A2D36"),
+    borderHover = hex("3A3E4A"),
+    -- Text.
+    heading = hex("F2F3F5"),
+    text = hex("F2F3F5"),
+    textDim = hex("A3A8B4"),
+    textFaint = hex("8A8F9C"),
+    locked = hex("5B606C"),
+    -- The accent: on air, chosen, the main action. Text on it is onAccent.
+    accent = hex("2DD4BF"),
+    accentDim = hex("17302F"),
+    onAccent = hex("0B0C10"),
+    -- Signals.
+    warn = hex("FBBF24"),
+    gold = hex("FBBF24"),
+    green = hex("4ADE80"),
+    red = hex("FCA5A5"),
+    redDim = hex("4B2A2D"),
+    fight = hex("FB923C"),
 }
 
 local MEDIA = "Interface\\AddOns\\GuildListeningParty\\Media\\"
+local FONTS = MEDIA .. "Fonts\\"
+
+Theme.faces = {
+    regular = FONTS .. "Inter-Regular.ttf",
+    semibold = FONTS .. "Inter-SemiBold.ttf",
+    bold = FONTS .. "Inter-Bold.ttf",
+}
+
+--- Each text style: the game font it falls back to (and starts from), and
+--- the Inter face and size it is drawn in when the game has the font. A
+--- game that was not restarted since the font arrived only has the fallback.
+Theme.fonts = {
+    display = { template = "GameFontHighlightLarge", face = "bold", size = 17 },
+    title = { template = "GameFontNormalLarge", face = "bold", size = 13 },
+    header = { template = "GameFontNormal", face = "semibold", size = 11.5 },
+    body = { template = "GameFontHighlight", face = "regular", size = 11 },
+    strong = { template = "GameFontHighlight", face = "semibold", size = 11 },
+    button = { template = "GameFontHighlightSmall", face = "semibold", size = 10.5 },
+    small = { template = "GameFontHighlightSmall", face = "regular", size = 10.5 },
+    dim = { template = "GameFontDisableSmall", face = "regular", size = 9.5 },
+    eyebrow = { template = "GameFontDisableSmall", face = "semibold", size = 8.5 },
+}
 
 Theme.textures = {
     -- Original artwork shipped with the addon (see Media/README.md).
     icon = MEDIA .. "Icon.tga",
     -- Built-in client art, referenced by path and never redistributed.
-    backdropFill = "Interface\\ChatFrame\\ChatFrameBackground",
-    backdropEdge = "Interface\\Tooltips\\UI-Tooltip-Border",
-    statusBar = "Interface\\TargetingFrame\\UI-StatusBar",
-    check = "Interface\\Buttons\\UI-CheckBox-Check",
     minimapBorder = "Interface\\Minimap\\MiniMap-TrackingBorder",
     minimapHighlight = "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight",
     minimapBackground = "Interface\\Minimap\\UI-Minimap-Background",
-}
-
-Theme.backdrop = {
-    bgFile = Theme.textures.backdropFill,
-    edgeFile = Theme.textures.backdropEdge,
-    tile = true,
-    tileSize = 16,
-    edgeSize = 14,
-    insets = { left = 3, right = 3, top = 3, bottom = 3 },
 }
 
 function Theme.Color(name)
@@ -68,4 +92,28 @@ end
 function Theme.Colorize(text, name)
     local r, g, b = Theme.Color(name)
     return string.format("|cff%02x%02x%02x%s|r", r * 255, g * 255, b * 255, tostring(text))
+end
+
+--- The game font template a text style starts from.
+function Theme.Template(style)
+    local font = Theme.fonts[style] or Theme.fonts.body
+    return font.template
+end
+
+--- Draws `target` (a font string or an edit box) in a text style: Inter
+--- when the game has the font, otherwise the template it started from, which
+--- is left as it was. Returns whether Inter is in use.
+function Theme.ApplyFont(target, style)
+    local font = Theme.fonts[style] or Theme.fonts.body
+    local called, ok = pcall(target.SetFont, target, Theme.faces[font.face], font.size, "")
+    if called and ok then
+        target:SetShadowOffset(0, 0)
+        return true
+    end
+    -- The font file is not there (yet): back to the game's own font.
+    local fallback = _G[font.template]
+    if fallback then
+        target:SetFontObject(fallback)
+    end
+    return false
 end

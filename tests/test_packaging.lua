@@ -85,7 +85,7 @@ T.describe("Packaging: the TOC", function()
     end)
 
     T.it("ships only runtime files", function()
-        local allowed = { lua = true, toc = true, tga = true, ogg = true, txt = true, md = true }
+        local allowed = { lua = true, toc = true, tga = true, ttf = true, ogg = true, txt = true, md = true }
         for _, relative in ipairs(shipped) do
             local extension = relative:match("%.(%w+)$")
             T.truthy(extension and allowed[extension:lower()], "unexpected file in the addon folder: " .. relative)

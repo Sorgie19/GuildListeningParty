@@ -339,7 +339,7 @@ T.describe("API usage: events and templates", function()
                 end
             end
         end
-        T.equal(checked, 7)
+        T.equal(checked, 3)
         local used = sources["UI/Theme.lua"]
         for texture in pairs(verified.textures) do
             T.truthy(used:find(texture:gsub("\\", "\\\\"), 1, true), "verified but unused texture: " .. texture)
@@ -557,7 +557,7 @@ T.describe("Text", function()
     end)
 
     T.it("has no unused strings", function()
-        local dynamic = { TAB_NOW = true, TAB_MUSIC = true, TAB_SETTINGS = true }
+        local dynamic = { TAB_NOW = true, TAB_MUSIC = true, TAB_STATIONS = true, TAB_SETTINGS = true }
         for _, entry in ipairs(ctx.ns.Constants.CHANNELS) do
             dynamic["CHANNEL_" .. entry.value:upper()] = true
         end

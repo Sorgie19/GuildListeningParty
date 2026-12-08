@@ -55,7 +55,7 @@ $names = [string[]]@($entries.Keys)
 if ($names.Count -eq 0) { Add-Problem 'The archive is empty.' }
 
 # --- Layout -----------------------------------------------------------------
-$allowedExtensions = @('.lua', '.toc', '.tga', '.blp', '.txt', '.md', '.ogg')
+$allowedExtensions = @('.lua', '.toc', '.tga', '.blp', '.ttf', '.txt', '.md', '.ogg')
 $forbiddenFragments = @('/tests/', '/test_', '/mocks/', '/fixtures/', '/scripts/', '/docs/', '/.git', '/.github',
     '/.tools', '/dist/', '/node_modules/', '/__macosx', '.ds_store', 'thumbs.db')
 
