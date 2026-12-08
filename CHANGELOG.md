@@ -11,7 +11,7 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
-## [Unreleased]
+## [0.4.1] - 2026-12-08
 
 ### Fixed
 
@@ -190,6 +190,7 @@ The first public release, with SoundCloud.
   DJ's queue and playlists, open decks for officers, and a list of who is
   listening.
 
+[0.4.1]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.4.1
 [0.4.0]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.3.0
