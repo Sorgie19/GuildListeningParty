@@ -49,7 +49,7 @@ SoundCloud needs the free **companion app** for Windows, which plays the music f
 ## Features
 
 - **Stations**: start your own, named as you like; tune in to any station on the Stations tab; officers can end one.
-- **Global stations**: play a station for everybody with the addon and the companion app, whatever their guild or realm, or tune in to one on the Global page. DJs need to be signed in to SoundCloud.
+- **Global stations**: play a station for everybody with the addon and the companion app, whatever their guild or realm, or tune in to one on the Stations page. DJs need to be signed in to SoundCloud.
 - **Song requests**: listeners paste a SoundCloud link and click Request; the DJ queues it, plays it next or declines.
 - **Co-DJs**: up to three per station; they queue, skip and answer requests, and take the station over when the DJ leaves.
 - **Vote to skip**: the DJ decides whether listeners can vote a song off (half or two-thirds).

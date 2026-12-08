@@ -292,7 +292,9 @@ the DJ's app puts the station on the website's list, and each listener's
 app follows the one station its player tuned in to. No audio goes through
 the website, only the programme, the same one a guild station sends.
 
-- **Listening**: the **Global** page (`/glp global`) lists what is on;
+- **Listening**: the **Stations** page lists the global stations with the
+  guild's and the party's (the **Global** button shows them alone;
+  `/glp global` in chat);
   **Tune in** (`/glp global 2`). A global station is only heard when picked,
   never automatically. **Report** sends the website's keepers a note about
   an offensive or spam station.

@@ -58,7 +58,7 @@ UI\Components.lua
 UI\NowPlaying.lua
 UI\Music.lua
 UI\Settings.lua
-UI\Global.lua
+UI\Stations.lua
 UI\MainFrame.lua
 UI\MiniPlayer.lua
 UI\Welcome.lua

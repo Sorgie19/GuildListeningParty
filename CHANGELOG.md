@@ -11,6 +11,16 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [Unreleased]
+
+### Changed
+
+- **Global stations are on the Stations page.** The separate Global page is
+  gone: the Stations page lists every station you can hear, your party's,
+  your guild's and the global ones, each marked with its room. The buttons
+  at the top (**All**, **Guild**, **Party**, **Global**) show one room at a
+  time. `/glp global` still lists the global ones in chat.
+
 ## [0.6.0] - 2026-12-08
 
 ### Added

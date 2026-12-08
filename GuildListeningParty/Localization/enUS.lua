@@ -454,7 +454,6 @@ L.STATIONS_END_TIP = "Officers: end this station for everyone. Its DJ goes off a
 L.STATIONS_CONFIRM_END = "End the station %s for everyone?"
 L.STATIONS_HEARD = "Listening"
 L.STATIONS_LISTENING = "%d listening"
-L.STATIONS_PARTY = "Party: %s"
 L.STATIONS_YOURS = "%s (yours)"
 L.STATIONS_LOST = "lost contact"
 L.LISTENERS_HEADER = "Listening to %s (%d)"
@@ -632,14 +631,20 @@ L.MSG_ADDON_WAITING =
     "Guild Listening Party %s is installed, but the game is still running %s. Exit WoW completely and start it again to load it."
 
 -- Global stations (docs/GLOBAL.md) ---------------------------------------------
-L.TAB_GLOBAL = "Global"
 L.ROOM_GLOBAL = "Global"
-L.GLOBAL_HEADER = "Global stations (%d)"
-L.GLOBAL_INTRO =
-    "Stations for everybody with Guild Listening Party and the companion app, whatever their guild or realm. Their DJs are known by their SoundCloud name."
-L.GLOBAL_REFRESH = "Refresh"
-L.GLOBAL_REFRESH_TIP =
-    "Asks the website for the list again. It also refreshes by itself every minute while this page is open."
+-- The Stations page: which room a station is for, and its filter buttons.
+L.ROOM_TAG_GUILD = "Guild"
+L.ROOM_TAG_PARTY = "Party"
+L.ROOM_TAG_GLOBAL = "Global"
+L.STATIONS_FILTER_ALL = "All"
+L.STATIONS_FILTER_ALL_TIP = "Every station you can hear: your party's, your guild's and the global ones."
+L.STATIONS_FILTER_GUILD_TIP = "Only your guild's stations."
+L.STATIONS_FILTER_PARTY_TIP = "Only your party's or raid's station."
+L.STATIONS_FILTER_GLOBAL_TIP =
+    "Only the global stations: for everybody with Guild Listening Party and the companion app, whatever their guild or realm."
+L.STATIONS_EMPTY_GUILD = "No guild station is on air. Start yours on Now Playing."
+L.STATIONS_EMPTY_PARTY = "Nobody in your party is on air. Go on air for them on Now Playing."
+L.STATIONS_EMPTY_NO_PARTY = "You are not in a party or raid."
 L.GLOBAL_TUNE_TIP = "Hear this station. Its songs come through your companion app."
 L.GLOBAL_REPORT = "Report"
 L.GLOBAL_REPORT_TIP = "Tell the website's keepers that this station is offensive or spam."

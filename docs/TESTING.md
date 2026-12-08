@@ -164,12 +164,12 @@ it").
 
 | # | Do | Expect | If not |
 | --- | --- | --- | --- |
-| G1 | Both open the **Global** page | "No global station is on air right now" within a few seconds | "Your companion app is too old" or "come through the companion app": the app is not 0.6.0 or not running. "The website did not answer": the storage is not set up |
+| G1 | Both open the **Stations** page and click **Global** | "No global station is on air right now" within a few seconds | "Your companion app is too old" or "come through the companion app": the app is not 0.6.0 or not running. "The website did not answer": the storage is not set up |
 | G2 | The DJ picks **Play for: Global** and clicks **Start global station**, then plays a SoundCloud track | Chat: "Your global station is on air: <SoundCloud name>'s Station"; the booth says it is on the global list | "sign in to SoundCloud": sign in under Settings |
 | G3 | The listener clicks **Refresh**, then **Tune in** | The station is listed with its DJ's SoundCloud name and the song; within about 5 s the song plays through the app, in step with the DJ (compare by ear) | Listed but silent: `/glp status`, "[Global room]", shows "following" and messages received |
 | G4 | The DJ skips to another song | The listener changes song within about 5 s of the DJ, at the same moment as the DJ when the next song was already announced | - |
 | G5 | The DJ's booth after a minute | "Your station is on the global list: 1 listening" | 0: the listener's app could not reach the website |
-| G6 | The DJ renames the station, then ends it | The listener sees the new name within a few seconds; after the end the song stops and the Global page no longer lists it | - |
+| G6 | The DJ renames the station, then ends it | The listener sees the new name within a few seconds; after the end the song stops and the Stations page no longer lists it | - |
 | G7 | The DJ exits the game without ending the station | The station leaves the list within about 30 s (the app ends it) | It stays about 90 s: the app closed too |
 | G8 | The listener clicks **Report** on a station and confirms | "Thanks: the station was reported"; it shows in the admin route's `reports` | - |
 

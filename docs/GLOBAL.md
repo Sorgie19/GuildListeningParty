@@ -189,8 +189,8 @@ after 75 s the addon takes the DJ for gone, as it would in the guild.
 ## 3. The addon
 
 - `Modules/Global.lua` keeps the global room: whether the app carries it,
-  the list (asked for when the Global page opens, every 60 s while it is
-  open, and by `/glp global`), the station followed, the DJ names of the
+  the list (asked for when the Stations page opens, every 60 s while it is
+  open, when its All or Global button is clicked, and by `/glp global`), the station followed, the DJ names of the
   senders (`@sc123456` is the key of `sc123456`), and how publishing goes.
   It tells the app what to follow whenever what is heard changes, and again
   after every app HELLO (a new app session follows nothing).
@@ -203,8 +203,10 @@ after 75 s the addon takes the DJ for gone, as it would in the guild.
   picked automatically: only by the player (and then it is heard as soon as
   its programme arrives, or given up after 20 s). A global station the
   player did not pick, or no longer follows, is not kept. The Stations page
-  and its sidebar count leave global stations out; the Global page lists
-  them.
+  and the Stations page (`UI/Stations.lua`) lists global stations with the
+  guild's and the party's, each marked with its room; its buttons (All,
+  Guild, Party, Global) show one room at a time. The sidebar's count is the
+  guild's and the party's stations only.
 - A DJ whose number turned out taken (GSTATUS 3) goes on under a new one;
   the site ends the old one, so its listeners hear it end and have to tune
   in again. Two DJs starting in the same second is the only way to get

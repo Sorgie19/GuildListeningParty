@@ -321,16 +321,16 @@ T.describe("Global stations: the list", function()
         ctx:AssertNoErrors()
     end)
 
-    T.it("is kept fresh while the Global page is open", function()
+    T.it("is kept fresh while the Stations page is open", function()
         local ctx, app = setup()
         local UI = ctx.ns.UI
-        UI:ShowPage("global")
+        UI:ShowPage("stations")
         ctx.wow:Advance(2)
         local asked = #app:Received(0x16)
         T.truthy(asked >= 1)
         answerList(ctx, app, line(500, 9, "Night Owl", "Late Night", "Flickermood"))
-        local page = UI:GetWindow().pages.global
-        T.equal(#page.list.items, 1)
+        local page = UI:GetWindow().pages.stations
+        T.equal(#page.stations.items, 1)
         ctx.wow:Advance(61)
         T.truthy(#app:Received(0x16) > asked)
         UI:GetWindow():Hide()
@@ -579,24 +579,84 @@ T.describe("Global stations: the contract's bytes", function()
 end)
 
 T.describe("Global stations: the window", function()
-    T.it("has a Global page with a row per station, and says what is missing", function()
+    T.it("the Stations page lists the guild's and the global stations together, each with its room", function()
+        local ctx, app = setup()
+        local L = ctx.ns.L
+        local officer = { name = "Dee", realm = "Jay" }
+        ctx.wow:AddGuildMember(officer, 1)
+        ctx:Module("Roster"):ScanRoster()
+        local t = math.floor(ctx.wow.time)
+        ctx:AddonMessage(officer, ctx:StateText({ station = t - 100, track = 1, startAt = t - 5, duration = 101 }))
+        local UI = ctx.ns.UI
+        UI:ShowPage("stations")
+        local window = UI:GetWindow()
+        T.isNil(window.tabs.global, "no Global tab any more")
+        T.isNil(window.pages.global)
+        ctx.wow:Advance(2)
+        local ask = app:Last(0x16)
+        local body = table.concat(
+            { "G", 500, 9, BASE + 293, 1796000000, 200, "sc500", "Night Owl", "Late Night", "Flickermood", "" },
+            "\t"
+        ) .. "\n"
+        app:Send(string.char(0x86, ask:byte(2), 0) .. body)
+        ctx.wow:Advance(3)
+        local page = window.pages.stations
+        T.equal(page.stationsHeader:GetText(), string.format(L.STATIONS_HEADER, 2))
+        local guild, global = page.stations.rows[1], page.stations.rows[2]
+        T.same({ guild.room.label:GetText(), guild.dj:GetText() }, { L.ROOM_TAG_GUILD, "Dee Jay" })
+        T.same({
+            global.room.label:GetText(),
+            global.name:GetText(),
+            global.dj:GetText(),
+            global.song:GetText(),
+            global.count:GetText(),
+        }, { L.ROOM_TAG_GLOBAL, "Late Night", "Night Owl", "Flickermood", "9 listening" })
+        T.truthy(global.report:IsShown(), "a global station can be reported")
+        T.falsy(guild.report:IsShown())
+        T.truthy(global.tune:IsShown())
+
+        -- The Global button shows the global ones only; Guild the guild's.
+        page.filters.global:Click()
+        ctx.wow:Advance(0.5)
+        T.equal(#page.stations.items, 1)
+        T.equal(page.stations.items[1].room, "global")
+        page.filters.guild:Click()
+        ctx.wow:Advance(0.5)
+        T.equal(#page.stations.items, 1)
+        T.equal(page.stations.items[1].room, "guild")
+        page.filters.party:Click()
+        ctx.wow:Advance(0.5)
+        T.equal(#page.stations.items, 0)
+        T.equal(page.stationsEmpty:GetText(), L.STATIONS_EMPTY_NO_PARTY)
+
+        -- Tune in on a global row: the app follows it.
+        page.filters.all:Click()
+        ctx.wow:Advance(0.5)
+        page.stations.rows[2].tune:Click()
+        ctx.wow:Advance(2)
+        T.equal(following(app), 500)
+        T.equal(page.stations.rows[2].marker.label:GetText(), L.GLOBAL_TUNING)
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("the Global button says what is missing", function()
         local ctx, app = setup()
         local UI = ctx.ns.UI
-        UI:ShowPage("global")
-        local window = UI:GetWindow()
-        T.truthy(window.tabs.global)
-        T.truthy(window.pages.global:IsShown())
+        UI:ShowPage("stations")
+        local page = UI:GetWindow().pages.stations
+        page.filters.global:Click()
         ctx.wow:Advance(2)
         local ask = app:Last(0x16)
         app:Send(string.char(0x86, ask:byte(2), 0)) -- nothing on air
         ctx.wow:Advance(3)
-        local page = window.pages.global
-        T.equal(page.empty:GetText(), ctx.ns.L.GLOBAL_EMPTY)
+        T.equal(page.stationsEmpty:GetText(), ctx.ns.L.GLOBAL_EMPTY)
 
         local old = setup({ hello = HELLO_OLD })
-        old.ns.UI:ShowPage("global")
+        old.ns.UI:ShowPage("stations")
+        local oldPage = old.ns.UI:GetWindow().pages.stations
+        oldPage.filters.global:Click()
         old.wow:Advance(1)
-        T.equal(old.ns.UI:GetWindow().pages.global.empty:GetText(), old.ns.L.GLOBAL_EMPTY_OLD_APP)
+        T.equal(oldPage.stationsEmpty:GetText(), old.ns.L.GLOBAL_EMPTY_OLD_APP)
         ctx:AssertNoErrors()
     end)
 
