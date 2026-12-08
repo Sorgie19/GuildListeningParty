@@ -944,8 +944,18 @@ function UI.Cover(parent, size)
     cover.glyph = UI.Glyph(cover, "bars", glyphSize, "textFaint", math.max(1.5, size / 30))
     cover.glyph:SetPoint("BOTTOMLEFT", cover, "BOTTOMLEFT", math.floor(size * 0.12), math.floor(size * 0.12))
 
-    --- Colours the tile for the song `trackId` (nil: nothing on).
-    function cover:SetTrack(trackId, fight)
+    -- "SOUNDCLOUD" in a corner for a SoundCloud track (large tiles only).
+    cover.tag = CreateFrame("Frame", nil, cover)
+    cover.tag.fill = UI.Fill(cover.tag, "BACKGROUND", "coverTag", 0.55)
+    cover.tag.label = UI.Label(cover.tag, "eyebrow", ns.L.COVER_SOUNDCLOUD, "text")
+    cover.tag.label:SetPoint("CENTER", cover.tag, "CENTER", 0, 0)
+    cover.tag:SetSize(70, 14)
+    cover.tag:SetPoint("TOPRIGHT", cover, "TOPRIGHT", -6, -6)
+    cover.tag:Hide()
+
+    --- Colours the tile for the song `trackId` (nil: nothing on); `remote`
+    --- marks a SoundCloud track.
+    function cover:SetTrack(trackId, fight, remote)
         local name = "panelRaised"
         local on = type(trackId) == "number" and trackId > 0
         if fight then
@@ -956,6 +966,7 @@ function UI.Cover(parent, size)
         local r, g, b = Theme.Color(name)
         self.fill:SetColorTexture(r, g, b, 1)
         self.glyph:SetColor(fight and "fight" or (on and "text" or "textFaint"))
+        self.tag:SetShown(remote == true and on and size >= 80)
         self.colorName = name
     end
 

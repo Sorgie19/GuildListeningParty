@@ -91,6 +91,33 @@ T.describe("Window: the look", function()
         ctx:AssertNoErrors()
     end)
 
+    T.it("sizes text to whole screen pixels, so it is not drawn soft", function()
+        local ctx = H.Boot()
+        local Theme = ctx.ns.UI.Theme
+        -- 1080 pixels for 768 / 0.64 units: 0.8533 of a unit is one pixel.
+        ctx.env.GetPhysicalScreenSize = function()
+            return 1920, 1080
+        end
+        ctx.env.GetScreenHeight = function()
+            return 768 / 0.64
+        end
+        local perUnit = Theme.PixelsPerUnit()
+        T.truthy(math.abs(perUnit - 0.9) < 1e-9, perUnit)
+        local size = Theme.CrispSize(12)
+        T.truthy(math.abs(size * perUnit - 11) < 1e-9, "12 units is 10.8 pixels: drawn at 11")
+        ctx.env.GetPhysicalScreenSize, ctx.env.GetScreenHeight = nil, nil
+        T.equal(Theme.CrispSize(12), 12, "unchanged when the game does not say")
+    end)
+
+    T.it("loads every face of the font as the addon loads, before any window is built", function()
+        local ctx = H.Boot()
+        local Theme = ctx.ns.UI.Theme
+        for name, path in pairs(Theme.faces) do
+            T.equal((Theme.preloaded[name]:GetFont()), path, name)
+        end
+        T.isNil(ctx.ns.UI.window, "no window yet")
+    end)
+
     T.it("falls back to the game's own font when the game has not found Inter yet", function()
         local ctx = H.Boot()
         local Theme = ctx.ns.UI.Theme
@@ -106,7 +133,13 @@ T.describe("Window: the look", function()
     end)
 
     T.it("ships the font with its licence", function()
-        for _, name in ipairs({ "Inter-Regular.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf", "Inter-LICENSE.txt" }) do
+        for _, name in ipairs({
+            "Inter-Regular.ttf",
+            "Inter-Medium.ttf",
+            "Inter-SemiBold.ttf",
+            "Inter-Bold.ttf",
+            "Inter-LICENSE.txt",
+        }) do
             T.truthy(H.ReadFile(H.ADDON_DIR .. "/Media/Fonts/" .. name), name)
         end
         T.contains(H.ReadFile(H.ADDON_DIR .. "/Media/Fonts/Inter-LICENSE.txt"), "SIL Open Font License")
@@ -1068,7 +1101,8 @@ T.describe("Window: SoundCloud tracks on Now Playing", function()
         local _, dj = open(net.Dj)
         T.truthy(dj.now.open:IsShown())
         T.truthy(dj.now.seek:IsShown())
-        T.contains(dj.now.title:GetText(), "SC")
+        T.truthy(dj.now.cover.tag:IsShown(), "a SoundCloud track says so on its cover")
+        T.equal(dj.now.title:GetText(), "Flickermood")
         dj.now.open:Click()
         net:Advance(2)
         T.equal(App.Unpack(app:Last(0x05), 2, 6), 293)

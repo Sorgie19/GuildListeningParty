@@ -49,7 +49,7 @@ local function buildCard(page)
 
     -- A SoundCloud track links to its page there: the uploader gets the
     -- credit, and the listener a way to like it or follow them.
-    card.open = UI.Button(card, L.NOW_OPEN, 96, 20, function()
+    card.open = UI.Button(card, L.NOW_OPEN, 112, 20, function()
         local view = UI.lastView
         if view and view.remote then
             module("Companion"):Open(view.trackId)
@@ -210,11 +210,9 @@ local function refreshCard(card, view, booth)
     local statusColor = view.onAir and (view.lost and "red" or (view.fight and "fight" or "accent")) or "textFaint"
     card.status:SetTextColor(Theme.Color(statusColor))
     card.dot:SetColorTexture(Theme.Color(statusColor))
-    card.cover:SetTrack(view.trackId, view.fight)
+    card.cover:SetTrack(view.trackId, view.fight, view.remote)
+    -- A SoundCloud track says so on its cover tile.
     local title, artist = UI.SongText(view)
-    if view.remote then
-        title = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "textFaint") .. "  " .. title
-    end
     card.title:SetText(title)
     card.title:SetTextColor(Theme.Color(view.status == "playing" and "text" or "textDim"))
     card.artist:SetText(artist)

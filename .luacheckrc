@@ -42,6 +42,8 @@ files["GuildListeningParty/**/*.lua"] = {
         "Minimap",
         "GameTooltip",
         "GetCursorPosition",
+        "GetPhysicalScreenSize",
+        "GetScreenHeight",
         "StaticPopup_Show",
     },
 }

@@ -6,7 +6,8 @@ procedurally by `scripts/dev/generate-assets.mjs` in the source repository.
 The shapes are defined mathematically in that script, so there is no source
 image and nothing here is derived from game assets.
 
-`Fonts/Inter-Regular.ttf`, `Inter-SemiBold.ttf` and `Inter-Bold.ttf` are the
+`Fonts/Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf` and
+`Inter-Bold.ttf` are the
 Inter typeface by The Inter Project Authors (<https://github.com/rsms/inter>,
 release 4.1), shipped unchanged under the SIL Open Font License 1.1, whose
 text is in `Fonts/Inter-LICENSE.txt`. The windows draw their text in it, and
