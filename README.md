@@ -50,8 +50,9 @@ To remove the addon again: `.\scripts\install-dev.ps1 -Uninstall`.
 
 **Listening.** Nothing to do. When a DJ starts a station you hear it; a chat
 line says who it is. When several are on air, you hear the **busiest** (the
-one with the most listeners): after logging in the addon listens for about
-ten seconds to find out, and it never switches you while a station plays.
+one with the most listeners): after logging in the addon asks what is on
+and picks within a few seconds, and it never switches you while a station
+plays.
 **Tune out** (button, minimap right click, or `/glp tune`) stops it until you
 tune in again.
 

@@ -26,11 +26,12 @@ end
 T.describe("Protocol: encoding", function()
     T.it("writes a programme as one line of text", function()
         -- After the offset: the station's name, then crossfade, vote to skip
-        -- and votes, which a later phase fills in and which are 0 until then.
-        T.equal(Comm.Encode("S", state()), "2;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.1.0;0;;0;0;0")
+        -- and votes, which a later phase fills in and which are 0 until then,
+        -- and how many listen, as the host counts them.
+        T.equal(Comm.Encode("S", state()), "2;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.1.0;0;;0;0;0;0")
         T.equal(
-            Comm.Encode("S", state({ name = "Raid Night" })),
-            "2;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.1.0;0;Raid Night;0;0;0"
+            Comm.Encode("S", state({ name = "Raid Night", listeners = 14 })),
+            "2;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.1.0;0;Raid Night;0;0;0;14"
         )
     end)
 
@@ -84,6 +85,7 @@ T.describe("Protocol: encoding", function()
                 crossfade = 12,
                 skip = 2,
                 votes = 999,
+                listeners = 9999,
             })
         )
         T.truthy(longest and #longest <= 255, "longest programme is " .. tostring(longest and #longest))
@@ -200,8 +202,16 @@ T.describe("Protocol: decoding", function()
         T.equal(reason(idle .. "Fine;13;0;0"), "bad_value", "crossfade beyond 12 s")
         T.equal(reason(idle .. "Fine;0;3;0"), "bad_value", "no such vote to skip setting")
         T.equal(reason(idle .. "Fine;0;0;1000"), "bad_value")
+        T.equal(assert(Comm.Decode(idle .. "Fine;0;0;0;37")).listeners, 37)
+        T.equal(reason(idle .. "Fine;0;0;0;10000"), "bad_value")
+        T.equal(reason(idle .. "Fine;0;0;0;-1"), "bad_value")
+        -- A copy that leaves them off (an earlier build of protocol 2): 0.
         local defaults = assert(Comm.Decode("2;S;1796000000;1;0;0;0;0;0;0;0;0.4.0"))
-        T.same({ defaults.name, defaults.crossfade, defaults.skip, defaults.votes }, { "", 0, 0, 0 })
+        T.same(
+            { defaults.name, defaults.crossfade, defaults.skip, defaults.votes, defaults.listeners },
+            { "", 0, 0, 0, 0 }
+        )
+        T.equal(assert(Comm.Decode(idle .. "Fine;0;0;0")).listeners, 0)
         T.equal(assert(Comm.Decode("2;E;1796000000;4;closed")).reason, "closed")
         T.equal(assert(Comm.Decode("2;E;1796000000;4")).reason, "off")
         T.equal(assert(Comm.Decode("2;E;1796000000;4;somethingnew")).reason, "off", "a later reason")

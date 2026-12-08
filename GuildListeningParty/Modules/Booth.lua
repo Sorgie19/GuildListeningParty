@@ -166,6 +166,10 @@ function Booth:Snapshot()
         offset = self.offset,
         flags = tierIn(self.room) == 2 and Constants.FLAG_LEADER or 0,
         version = Compat.GetAddOnVersion(),
+        -- Counted afresh for every message (heartbeats and answers to a
+        -- QUERY included), so that a newcomer knows the busiest station
+        -- from the answers alone.
+        listeners = math.min(module("Audience"):CountFor(self.room, self.station, false), Constants.MAX_LISTENERS),
     }
 end
 

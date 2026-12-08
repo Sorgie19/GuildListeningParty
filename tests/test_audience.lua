@@ -536,7 +536,7 @@ T.describe("Listeners: a guild", function()
         net.Olive:Module("Booth"):Play(1)
         net:Advance(30)
         local late = net:Join({ name = "Lena", realm = "Late", rankIndex = 3 })
-        net:Advance(30) -- picks a station 18 s after login, says so a few seconds later
+        net:Advance(20)
         T.same(listed(late), { "Gil Master", "Lena Late*", "Mo Member", "Pat Plain" })
         everyoneSees(net, { "Gil Master", "Lena Late", "Mo Member", "Pat Plain" })
         net:AssertNoErrors()

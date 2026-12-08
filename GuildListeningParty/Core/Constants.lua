@@ -94,6 +94,9 @@ Constants.STATION_NAME_BYTES = 96
 Constants.MAX_CROSSFADE = 12
 Constants.MAX_SKIP_MODE = 2
 Constants.MAX_VOTES = 999
+-- How many listeners a host may say its station has (the STATE's
+-- `listeners`).
+Constants.MAX_LISTENERS = 9999
 
 -------------------------------------------------------------------------------
 -- Station timing (seconds unless noted)
@@ -144,8 +147,11 @@ Constants.REASSERT_INTERVAL = 1.5
 -- ...and at a random moment within this many seconds of being asked, so
 -- that the guild's stations do not all answer in the same instant.
 Constants.QUERY_SPREAD = 2
--- A listener who has just logged in, or tuned in to silence, listens this
--- long to hear the stations and their listeners before it picks one.
+-- A listener who has just logged in, or tuned in to silence, picks a
+-- station this long after asking what is on: the stations answer within
+-- QUERY_SPREAD, and each answer says how many listen to it...
+Constants.STATION_PICK = 3
+-- ...or, when no station has answered by then, this long after asking.
 Constants.STATION_SETTLE = 10
 -- A set numbered further into the future than this cannot be real (a set's
 -- number is the realm time it began) and is refused.
@@ -278,10 +284,10 @@ Constants.PING_IDLE = 30
 -- A pasted link the app has not answered for this long is given up.
 Constants.RESOLVE_TIMEOUT = 15
 -- For this long after login (or /reload) the app is not told "silence": the
--- station first has to hear the stations again and pick one
--- (GREETING_DELAY, then STATION_SETTLE), and meanwhile the app plays on what
--- it was playing.
-Constants.SILENCE_GRACE = 20
+-- station first has to hear the stations again and pick one (the login
+-- greeting, at most GREETING_DELAY, then STATION_PICK), and meanwhile the
+-- app plays on what it was playing.
+Constants.SILENCE_GRACE = 15
 Constants.URL_MAX_BYTES = 300
 
 -- The project's website, where the companion app is downloaded. The addon

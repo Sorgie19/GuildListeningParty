@@ -110,7 +110,7 @@ T.describe("Seek: the message", function()
         local ctx = H.Boot({ login = false })
         local Comm = ctx:Module("Comm")
         local text = state(ctx, { offset = 40 })
-        T.equal(text, "2;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;40;;0;0;0")
+        T.equal(text, "2;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;40;;0;0;0;0")
         T.equal(Comm.Decode(text).offset, 40)
         T.equal(Comm.Decode(state(ctx)).offset, 0, "left out by the caller: from the start")
     end)
@@ -549,10 +549,9 @@ T.describe("Seek: a guild", function()
         T.near(member[#member].time, dj[#dj].time, 0.001, "at the same moment")
         T.near(position(net.Mo), position(net.Olive), 0.01)
 
-        -- Somebody logs in after the jump: they land at the same spot too
-        -- (once their copy has heard the stations, 18 s after login).
+        -- Somebody logs in after the jump: they land at the same spot too.
         local late = net:Join({ name = "Lena", realm = "Late", rankIndex = 3 })
-        net:Advance(30)
+        net:Advance(25)
         T.truthy(late:Module("Player"):GetCurrent(), "Lena is listening")
         T.near(position(late), position(net.Olive), 0.01)
         T.near(position(net.Mo), position(net.Olive), 0.01)

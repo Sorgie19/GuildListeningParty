@@ -150,28 +150,30 @@ T.describe("Companion: what the app is told to play", function()
         local ctx = H.Boot({ helpers = true, settle = false })
         local app = App.new(ctx.wow)
         app:Start()
-        ctx.wow:Advance(6)
-        T.truthy(ctx:Module("Companion"):IsReady())
+        while #ctx:Sent("Q") == 0 do -- the login greeting (8 s after login)
+            ctx.wow:Advance(0.5)
+        end
         T.equal(#app:Received(0x03), 0, "no silence while the station may still be finding the set")
-        -- A station is heard; it is picked once the stations have answered
-        -- the login greeting (18 s after login), and the song said at once.
+        -- The DJ answers the greeting: the station is picked 3 s after the
+        -- greeting, and the song said at once.
         local dj = { name = "Boss", realm = "Tester" }
         ctx.wow:AddGuildMember(dj, 0)
         ctx.wow:Fire("GUILD_ROSTER_UPDATE", false)
         local now = math.floor(ctx.wow.time)
         ctx:AddonMessage(dj, ctx:StateText({ track = BASE + 293, startAt = now - 60, duration = 213 }))
-        ctx.wow:Advance(11)
+        ctx.wow:Advance(1)
+        T.truthy(ctx:Module("Companion"):IsReady())
         T.equal(#app:Received(0x03), 0, "still no silence while the station is picked")
-        ctx.wow:Advance(2)
+        ctx.wow:Advance(2.5)
         T.equal(App.ReadState(assert(app:Last(0x03))).current.track, 293)
 
         -- Nobody on air at all: silence, once the grace is over.
         local quiet = H.Boot({ helpers = true, settle = false })
         local quietApp = App.new(quiet.wow)
         quietApp:Start()
-        quiet.wow:Advance(15)
+        quiet.wow:Advance(10)
         T.equal(#quietApp:Received(0x03), 0)
-        quiet.wow:Advance(7)
+        quiet.wow:Advance(10)
         local state = App.ReadState(assert(quietApp:Last(0x03)))
         T.same({ state.current, state.next }, { nil, nil })
     end)

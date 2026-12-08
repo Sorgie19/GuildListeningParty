@@ -139,6 +139,10 @@ function kinds.votes(text)
     return integer(text, 3, Constants.MAX_VOTES)
 end
 
+function kinds.listeners(text)
+    return integer(text, 4, Constants.MAX_LISTENERS)
+end
+
 local SCHEMAS = {
     [MSG.STATE] = {
         { "station", "time" },
@@ -160,6 +164,10 @@ local SCHEMAS = {
         { "crossfade", "crossfade", 0 },
         { "skip", "skip", 0 },
         { "votes", "votes", 0 },
+        -- How many listen to the station, as its host counts them: what a
+        -- newcomer picks the busiest station by, before the listeners have
+        -- spoken to it themselves.
+        { "listeners", "listeners", 0 },
     },
     [MSG.END] = {
         { "station", "time" },

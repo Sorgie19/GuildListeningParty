@@ -614,7 +614,7 @@ T.describe("Station: senders whose rank is not known yet", function()
         ctx.wow:Fire("GUILD_ROSTER_UPDATE", false)
         ctx.wow:Advance(1)
         T.equal(#ctx:Module("Station"):GetStations(), 1, "known as soon as the roster is in")
-        -- Picked once the login greeting has been answered (18 s after login).
+        -- Picked once the stations have answered the login greeting.
         ctx.wow:Advance(8)
         T.equal(ctx:Module("Station"):GetSession().djName, "Dee Jay")
         ctx.wow:Advance(8)

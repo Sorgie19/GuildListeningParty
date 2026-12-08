@@ -53,7 +53,7 @@ Both need the same version installed and the game restarted since.
 | 15c | The listener sets "When I join mid-song" to **Play it from the top**, tunes out and in | The song from its beginning ("You joined late and run behind"), then in step again from the next song |
 | 15d | The DJ clicks the progress bar during a long song | **Both** jump to the new spot at the same moment, and stay in step. Listen across a few ten-second marks here too |
 | 16 | The listener sets "When I join mid-song" to wait, tunes out and in | Silence with a countdown, then the next song on time |
-| 17 | The listener types `/reload` mid-song | Now Playing says "Finding the busiest station..." for about twenty seconds, then the station is back |
+| 17 | The listener types `/reload` mid-song | Now Playing says "Finding the busiest station..." for a few seconds, then the station is back, about ten seconds after the reload |
 | 18 | The DJ clicks **End my station** | Both go quiet; the listener is told |
 | 19 | An ordinary member (not an officer, not an owner) opens `/glp` | No DJ controls, and an explanation instead |
 | 20 | An officer ticks **Open decks** in Settings | Everybody online is told; the ordinary member now has a **Start my station** button and can DJ |
@@ -76,7 +76,7 @@ end.
 | ST3 | A and B click **Start my station** in the same second (count down on voice) | Both are on air, both listed everywhere, with two numbers in `/glp status` ("stations known: 2") | Only one listed on some copy: report both status copies |
 | ST4 | L2 clicks **Tune in** on B's row | Within ten seconds L2 hears B's song at the right spot; L2's row marker moves to B; within about ten seconds every copy shows "1 listening" on each row | - |
 | ST5 | B renames the station in the box while on air | Every copy shows the new name within a second or two | - |
-| ST6 | L1 types `/reload` | "Finding the busiest station..." for about twenty seconds, then L1 hears the station with more listeners (or, with as many, the one that started first) | L1 hears the other one: `/glp stations` on L1 just after, compare the listener counts |
+| ST6 | L1 types `/reload` | "Finding the busiest station..." for a few seconds; about ten seconds after the reload L1 hears the station with more listeners (or, with as many, the one that started first). L1's Stations tab shows the counts at once | L1 hears the other one: `/glp stations` on L1 just after, compare the listener counts with another copy's |
 | ST7 | B ends the station | L2 (who picked it) hears A's at once and is told B went off air | Silence on L2: `/glp status copy` on L2 |
 | ST8 | An officer clicks **End** on A's row and confirms | A is off air and told "<officer> closed your station"; L1 is told "An officer closed ..." and A's row is gone everywhere | A plays on, on A's copy only: A is on an old version, or A's copy did not take the officer for one (A's status: "my standing") |
 | ST9 | `/glp stations`, `/glp tune 2`, `/glp tune <part of a name>`, `/glp station name Late Show` | The list in chat; the station picked; the name set | - |

@@ -128,7 +128,9 @@ T.describe("Stations: several at once", function()
         T.same(listenerNames(net.Gil), { "Mo Member" })
         T.same(listenerNames(net.Olive), { "Pat Plain" })
         T.same(listenerNames(net.Otto), { "Lars Listener" })
-        -- Every copy counts the same listeners for each station.
+        -- Every copy counts the same listeners for each station, once each
+        -- host has said its count again with its next heartbeat.
+        net:Advance(30)
         for _, ctx in ipairs(net.clients) do
             local counts = {}
             for _, station in ipairs(ctx:Module("Station"):GetStations()) do
@@ -215,24 +217,105 @@ T.describe("Stations: several at once", function()
 end)
 
 T.describe("Stations: which one is heard", function()
-    T.it("waits to hear the stations and their listeners after login, then picks the busiest", function()
+    --- Lets a client that has just logged in (settle = false) run until its
+    --- login greeting has gone out; returns the moment it did (uptime).
+    local function untilGreeted(ctx)
+        for _ = 1, 60 do
+            if #ctx:Sent("Q") > 0 then
+                return ctx:Sent("Q")[1].at
+            end
+            ctx.wow:Advance(0.25)
+        end
+        error("no greeting")
+    end
+
+    --- A STATE as a host of protocol 2 sends it, saying how many listen.
+    local function hosted(ctx, id, listeners)
+        return ctx:StateText({ station = id, listeners = listeners })
+    end
+
+    T.it("picks the busiest by what the hosts say, 3 s after asking", function()
         local ctx = listener({ settle = false })
-        ctx.wow:Advance(2)
+        local asked = untilGreeted(ctx)
         local t = now(ctx)
-        local dee, rita = t - 100, t - 50
-        ctx:AddonMessage(DJ, ctx:StateText({ station = dee }))
-        ctx:AddonMessage(RIVAL, ctx:StateText({ station = rita }))
-        says(ctx, ANA, rita)
-        says(ctx, BO, rita)
-        says(ctx, CY, dee)
-        ctx.wow:Advance(10)
-        T.isNil(ctx:Module("Station"):GetSession(), "still finding out what is on")
+        -- The answers to the greeting: nobody has said to this copy yet that
+        -- they listen, but the hosts know their listeners.
+        ctx:AddonMessage(DJ, hosted(ctx, t - 100, 1))
+        ctx:AddonMessage(RIVAL, hosted(ctx, t - 50, 4))
+        ctx.wow:Advance(asked + 2.9 - ctx.wow.uptime)
+        T.isNil(ctx:Module("Station"):GetSession(), "the other answers may still be coming")
         T.truthy(view(ctx).choosing)
         T.equal(ctx.ns.UI.OnAirText(view(ctx)), "Finding the busiest station...")
-        ctx.wow:Advance(7) -- 19 s after login: the greeting at 8 s, then 10 s
-        T.equal(view(ctx).djName, "Rita Rival", "two listeners against one")
+        local counts = {}
+        for index, station in ipairs(ctx:Module("Station"):GetStations()) do
+            counts[index] = station.listeners
+        end
+        T.same(counts, { 1, 4 }, "the Stations page shows the hosts' counts at once")
+        ctx.wow:Advance(0.2)
+        T.equal(view(ctx).djName, "Rita Rival", "four listeners against one")
         T.truthy(ctx:Said("Rita Rival is on air (Rita's Station)"))
         T.falsy(view(ctx).chosen, "picked by the addon")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("counts a station's listeners as the more of what its host says and what this copy heard", function()
+        local ctx = listener({ settle = false })
+        ctx.wow:Advance(1)
+        local t = now(ctx)
+        local dee, rita = t - 100, t - 50
+        -- Dee's last programme went out before two of these three tuned in.
+        ctx:AddonMessage(DJ, hosted(ctx, dee, 1))
+        ctx:AddonMessage(RIVAL, hosted(ctx, rita, 2))
+        says(ctx, ANA, dee)
+        says(ctx, BO, dee)
+        says(ctx, CY, dee)
+        local counts = {}
+        for index, station in ipairs(ctx:Module("Station"):GetStations()) do
+            counts[index] = station.listeners
+        end
+        T.same(counts, { 3, 2 })
+        untilGreeted(ctx)
+        ctx.wow:Advance(3.5)
+        T.equal(view(ctx).djName, "Dee Jay", "three heard here against two said by the host")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("waits up to 10 s when no station has answered within 3 s, and reads a missing count as 0", function()
+        local ctx = listener({ settle = false })
+        local asked = untilGreeted(ctx)
+        ctx.wow:Advance(asked + 4 - ctx.wow.uptime)
+        T.isNil(ctx:Module("Station"):GetSession())
+        -- A late answer, from a copy that does not say how many listen.
+        local t = now(ctx)
+        ctx:AddonMessage(RIVAL, "2;S;" .. (t - 50) .. ";1;0;0;0;0;0;0;1;0.4.0")
+        ctx:AddonMessage(DJ, hosted(ctx, t - 100, 0))
+        T.equal(ctx:Module("Station"):GetStations()[2].listeners, 0)
+        ctx.wow:Advance(asked + 9.9 - ctx.wow.uptime)
+        T.isNil(ctx:Module("Station"):GetSession(), "still within the 10 s")
+        ctx.wow:Advance(0.2)
+        T.equal(view(ctx).djName, "Dee Jay", "as many listeners: the oldest")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("says in every programme how many listen to it, answers to a question included", function()
+        local ctx = listener({ player = { name = "Olive", realm = "Officer", rankIndex = 1 } })
+        ctx.wow.randomValue = 0 -- answers without a random wait
+        ctx:Module("Booth"):Request()
+        ctx.wow:Advance(5)
+        local id = ctx:LastSent("S").station
+        T.equal(ctx:LastSent("S").listeners, 0)
+        says(ctx, ANA, id)
+        says(ctx, BO, id)
+        says(ctx, CY, id + 1) -- another station's
+        ctx.wow:Advance(2)
+        ctx:ClearSent()
+        ctx:AddonMessage(MEMBER, "2;Q;0.4.0")
+        ctx.wow:Advance(0.1)
+        T.equal(#ctx:Sent("S"), 1)
+        T.equal(ctx:LastSent("S").listeners, 2)
+        says(ctx, ANA, id, false)
+        ctx.wow:Advance(30)
+        T.equal(ctx:LastSent("S").listeners, 1, "and with every heartbeat")
         ctx:AssertNoErrors()
     end)
 

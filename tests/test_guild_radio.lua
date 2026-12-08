@@ -125,15 +125,12 @@ T.describe("Guild radio: arriving late", function()
         net.Olive:Module("Booth"):Play(1)
         net:Advance(40)
 
-        -- A fifth member logs in. Their copy greets the guild 8 s later and
-        -- picks a station once the answers are in, 10 s after that.
+        -- A fifth member logs in. Their copy greets the guild, and picks a
+        -- station 3 s after asking, from the answers.
         local late = net:Join({ name = "Lena", realm = "Late", rankIndex = 3 })
         net:Advance(12)
-        T.equal(#late:Module("Station"):GetStations(), 1, "heard the DJ's answer to the login greeting")
-        T.truthy(late:Module("Station"):GetView().choosing)
-        net:Advance(8)
         local view = late:Module("Station"):GetView()
-        T.truthy(view.onAir, "picked the station")
+        T.truthy(view.onAir, "heard the DJ's answer to the login greeting")
         T.equal(view.djName, "Olive Officer")
         net:Advance(10) -- at most ten seconds to the next join point
         T.equal(playing(late), 1)

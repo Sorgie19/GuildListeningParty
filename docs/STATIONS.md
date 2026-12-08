@@ -98,14 +98,18 @@ sender is on the station's crew (C) and the previous host is gone (END
 `tests/test_stations.lua`, protocol in `docs/PROTOCOL.md`). Where the build
 differs from the plan below, or settles what it left open:
 
-- **The settle time** is 10 s after the copy *asks* what is on, not 10 s
-  after login: the login greeting goes 8 s after login, and listeners answer
-  a QUERY 1 to 6 s later, so a pick at 10 s after login would hear almost no
-  listeners. So the pick at login comes 18 s after it (the companion app's
-  "no silence after a reload" grace went from 15 to 20 s to cover that).
-  Joining a guild and tuning in to silence also wait 10 s; joining a group
-  does not (a party has one station). Before the greeting, stations that
-  are heard (heartbeats) are kept but not picked.
+- **The settle time** is 3 s after the copy *asks* what is on (the login
+  greeting, at most 8 s after login; joining a guild; tuning in to
+  silence), not 10 s after login. Listeners answer a QUERY 1 to 6 s later,
+  too late for a quick pick, so every STATE carries a new appended field,
+  `listeners`: the host's own count of fresh LISTEN messages naming its
+  station. The choice takes, per station, the more of the host's count and
+  the copy's own. 10 s after asking remains as a fallback when no station
+  has answered within 3 s (a restricted area). Joining a group does not
+  wait (a party has one station). Before the greeting, stations that are
+  heard (heartbeats) are kept but not picked. The companion app's "no
+  silence after a reload" grace stays at 15 s: the first pick comes at most
+  11 s after login (greeting at 8 s, then 3 s).
 - **A lost station** (DJ silent for 75 s) is not hopped away from while its
   announced songs play; once they are over, or when a new station appears,
   another live one is picked (as a new set used to replace a lost one).
@@ -113,7 +117,8 @@ differs from the plan below, or settles what it left open:
   32 characters *and* 96 bytes, so that the longest STATE still fits 255
   bytes.
 - **The later STATE fields** `crossfade`, `skip` and `votes` are sent now,
-  as 0, so later phases append nothing. END's `reason` is decoded as a
+  as 0, so later phases append nothing; `listeners` follows them (see the
+  settle time). END's `reason` is decoded as a
   lower-case word; one this version does not know counts as `off`.
 - **The 0.3 copies "on an old version"**: `/glp status` shows how many and
   their versions only (the report keeps other players' names out, as

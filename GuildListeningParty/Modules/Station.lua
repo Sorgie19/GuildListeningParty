@@ -61,8 +61,9 @@ function Station:Enable()
     ns:GetModule("Scheduler"):StartTicker(TICK_KEY, TICK_INTERVAL, function()
         self:Tick()
     end)
-    -- Just logged in: the stations answer the login greeting, and their
-    -- listeners say so, before one is picked (see Greet).
+    -- Just logged in: the stations answer the login greeting, each saying
+    -- how many listen to it, before one is picked (see Greet). Heartbeats
+    -- heard before the greeting are kept until then.
     self:Settle(Constants.GREETING_DELAY + Constants.STATION_SETTLE)
 end
 
@@ -270,6 +271,7 @@ local function newStation(self, djKey, state, tier, mine, room)
         rev = state.rev,
         flags = state.flags,
         tier = tier,
+        reported = state.listeners or 0, -- how many listen, as its host says
         lastHeard = Compat.Uptime(),
         lost = false,
         slots = buildSlots(state),
@@ -306,9 +308,16 @@ local function partyAir(self, except)
     return nil
 end
 
---- How many listeners a station has, by what the room has said lately.
+--- How many listeners a station has: the more of what its host said in its
+--- latest STATE and what the room has said to this copy lately (a copy that
+--- has just logged in has heard few listeners itself; the host has heard
+--- them all).
 local function audienceOf(station, withSelf)
-    return module("Audience"):CountFor(station.room, station.id, withSelf)
+    local heard = module("Audience"):CountFor(station.room, station.id, withSelf)
+    if station.mine then
+        return heard
+    end
+    return math.max(station.reported or 0, heard)
 end
 
 --- The station an automatic choice lands on: of the live stations of the
@@ -412,14 +421,28 @@ function Station:Choose()
     end
 end
 
---- Holds back an automatic choice for `seconds` (time to hear the stations
---- and their listeners), then makes it.
-function Station:Settle(seconds)
+--- Holds back an automatic choice while the stations answer, then makes it:
+--- after `quick` seconds when a station has been heard by then (each
+--- answer says how many listen to it), otherwise after `seconds` (nothing
+--- answered in time: a restricted area, or nobody on air).
+function Station:Settle(seconds, quick)
     self.settleUntil = Compat.Uptime() + seconds
-    module("Scheduler"):Debounce(SETTLE_KEY, seconds, function()
+    local Scheduler = module("Scheduler")
+    local function choose()
         self.settleUntil = nil
         if not self.session then
             self:Choose()
+        end
+    end
+    if not quick or quick >= seconds then
+        Scheduler:Debounce(SETTLE_KEY, seconds, choose)
+        return
+    end
+    Scheduler:Debounce(SETTLE_KEY, quick, function()
+        if next(self.stations) then
+            choose()
+        else
+            Scheduler:Debounce(SETTLE_KEY, seconds - quick, choose)
         end
     end)
 end
@@ -574,6 +597,7 @@ function Station:Accept(senderKey, state, tier, room)
         local wasLost = known.lost
         known.lastHeard, known.tier, known.flags, known.lost = Compat.Uptime(), tier, state.flags, false
         known.name = nameFor(self, state.name, senderKey)
+        known.reported = state.listeners or 0
         local changed = state.rev > known.rev
         if changed then
             updateProgramme(known, state)
@@ -1169,7 +1193,7 @@ end
 function Station:Greet(room)
     local Roster, Comm = module("Roster"), module("Comm")
     if room ~= "party" then
-        self:Settle(Constants.STATION_SETTLE)
+        self:Settle(Constants.STATION_SETTLE, Constants.STATION_PICK)
     end
     local asked = self:Query(true, room)
     for _, name in ipairs(Constants.ROOMS) do
@@ -1245,7 +1269,7 @@ function Station:OnSettingChanged(key, value)
         if value and not self.session then
             -- Tuned in to silence: ask, and listen a moment before picking.
             if self:Query() then
-                self:Settle(Constants.STATION_SETTLE)
+                self:Settle(Constants.STATION_SETTLE, Constants.STATION_PICK)
             else
                 self:Choose()
             end

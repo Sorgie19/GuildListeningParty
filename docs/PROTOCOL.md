@@ -65,7 +65,7 @@ members of that guild or that group:
 
 | Type | Name | Fields | Sent by |
 | --- | --- | --- | --- |
-| `S` | STATE | `station`, `rev`, `track`, `startAt`, `duration`, `next`, `nextStartAt`, `nextDuration`, `flags`, `version`, `offset`, `name`, `crossfade`, `skip`, `votes` | The DJ: on every change, every 30 s, and when asked |
+| `S` | STATE | `station`, `rev`, `track`, `startAt`, `duration`, `next`, `nextStartAt`, `nextDuration`, `flags`, `version`, `offset`, `name`, `crossfade`, `skip`, `votes`, `listeners` | The DJ: on every change, every 30 s, and when asked |
 | `E` | END | `station`, `rev`, `reason` | The DJ, going off air |
 | `Q` | QUERY | `version` | Anyone: 8 s after login, 2 s after joining a group, 3 s after joining a guild, on tuning in to silence, before going on air, and after having been cut off by a restricted area |
 | `L` | LISTEN | `station`, `on`, `version` | A listener: a few seconds after tuning in to a station, every 60 s after that, when somebody asks what is on, and on tuning out, going over to another station or logging out |
@@ -97,15 +97,19 @@ one of them brings a listener fully up to date and a lost one does no harm.
 | `crossfade` | Kept for a later version (seconds of crossfade, 0 to 12). Always `0` for now |
 | `skip` | Kept for a later version (vote to skip: 0 off, 1 more than half, 2 two-thirds). Always `0` for now |
 | `votes` | Kept for a later version (votes to skip the song that is on, 0 to 999). Always `0` for now |
+| `listeners` | How many listen to the station, as its host counts them (fresh LISTEN messages naming it, see [Who is listening](#who-is-listening)), 0 to 9999. Counted afresh for every STATE, heartbeats and answers to QUERY included, so that a copy that has just asked knows the busiest station from the answers alone |
 
 Every field from `offset` on may be left off the end of the message, which
-means `0` (and an empty `name`); a 0.4 copy always sends them all. Renaming
+means `0` (and an empty `name`); a 0.4 copy always sends them all.
+`listeners` was appended to protocol 2 during its development; the
+number stayed 2, as for any appended field. Renaming
 a station on air is a change: the DJ sends a new STATE with a higher `rev`.
 
-Example, song 12 playing and song 4 announced, on the station "Raid Night":
+Example, song 12 playing and song 4 announced, on the station "Raid Night"
+with five listeners:
 
 ```
-2;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.4.0;0;Raid Night;0;0;0
+2;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.4.0;0;Raid Night;0;0;0;5
 ```
 
 A programme that contradicts itself (a start time without a song, a next
@@ -318,23 +322,29 @@ otherwise the one the player picked (Tune in on the Stations page, or
 `/glp tune`), kept until that station ends, or else one picked
 automatically.
 
-The automatic choice is the **busiest** live station (most listeners, see
-[Who is listening](#who-is-listening)); with as many listeners, the oldest
-(lowest number). A party's station comes first when the player prefers the
-party (setting "preferRoom", party by default), as in protocol 1; with the
-setting on "guild", the guild's stations come first.
+The automatic choice is the **busiest** live station; with as many
+listeners, the oldest (lowest number). A station's listeners are the more of
+what its host said in its latest STATE (`listeners`) and what this copy has
+heard itself (see [Who is listening](#who-is-listening)): a copy that has
+just logged in has heard few LISTEN messages, the host has heard them all,
+and a host's count can be up to one heartbeat (30 s) behind. The Stations
+page shows the same count. A party's station comes first when the player
+prefers the party (setting "preferRoom", party by default), as in protocol
+1; with the setting on "guild", the guild's stations come first.
 
 It is made only at these moments, never while a station plays for the
 player:
 
-- 10 s after the copy asks what is on at login (18 s after login: the
-  greeting goes 8 s after login), after joining a guild, and after tuning in
-  to silence: time to hear the stations and their listeners;
+- 3 s after the copy asks what is on at login (the greeting goes at most
+  8 s after login), after joining a guild, and after tuning in to silence:
+  the hosts answer within 2 s, each with its listener count. When no
+  station has answered by then (a restricted area, nobody on air), 10 s
+  after asking. Joining a group does not wait (a party has one station);
 - when the station heard ends (END, CLOSE, the DJ no longer allowed, or
   lost and forgotten), or its DJ went silent and nothing of it plays any
   more;
 - when the player's own station ends;
-- when a station appears while none is heard (after the 10 s above), or a
+- when a station appears while none is heard (after the wait above), or a
   station of the preferred room appears while one of the other room plays.
 
 ### Closing a station
