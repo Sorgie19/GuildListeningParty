@@ -180,15 +180,17 @@ are best done with a character that is in no guild, or has no rank to DJ.
 
 | # | Do | Expect |
 | --- | --- | --- |
-| W1 | `/glp`, then each of the four tabs | Nothing overlaps or is cut off; text fits its boxes |
+| W1 | `/glp`, then each of the four pages in the sidebar | Nothing overlaps or is cut off; text fits its boxes; every section heading (DJ booth, Up next) shows |
 | W2 | Click a drop-down in the booth or Settings, then click elsewhere | The list opens under it and closes again; a choice in it takes effect |
-| W3 | Go on air, queue three songs on Music, reorder them with ^ and v on Now Playing | The order changes and "Up next" follows it |
+| W3 | Go on air, queue three songs on Music, reorder them with the up and down arrows on Now Playing | The order changes and "Up next" follows it |
 | W4 | Type in Music's filter box | The list narrows as you type |
 | W5 | While on air, close the window | The mini player shows the song; drag it, `/reload`, it is where you left it; its x hides it until the next set |
 | W6 | Settings, **Show advanced settings** | The built-in songs' choices appear; scroll with the wheel |
 | W7 | First login with this version (or `/glp setup`) | The guide opens after a few seconds; Next, Back and Skip work; step 2 shows the app's state; it does not open again at the next login |
 | W9 | With the app connected, drag the volume slider on Now Playing, click along it, turn the mouse wheel over it | The number beside it follows every value from 0 to 100; the SoundCloud track gets quieter and louder within a second or two; the mini player's slider shows the same value |
 | W8 | `/glp app` (or **Get the app** in the guide, Music or Settings) | A box with the website's address, already selected: Ctrl+C, paste into a browser, the setup page opens. Typing in the box does not change the address |
+| W10 | After updating to the new look, exit the game completely, start it, `/glp` | The text is Inter (a clean modern sans), sharp, not the game's own font; a song's cover tile has a colour; a SoundCloud track's tile says SOUNDCLOUD. Only a `/reload` after the update: the game's fonts until the next restart, and nothing blank |
+| W11 | On air with two songs played, close the window: in the mini player click the back arrow once, then twice quickly, then the forward arrow | Once: the song starts again for everyone. Twice: the song before plays, and the one you left is next. Forward: the next song. A listener's mini player shows no arrows, only the vote to skip when the station takes votes |
 
 ## 2a'. The companion app's setup and updates (ten minutes)
 
