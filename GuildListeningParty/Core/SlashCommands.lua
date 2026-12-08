@@ -713,6 +713,10 @@ define("lead", "HELP_LEAD", function(argument)
     setSeconds("leadTime", argument, ns.Constants.MAX_LEAD_TIME, ns.L.CMD_MSG_LEAD)
 end)
 
+define("crossfade", "HELP_CROSSFADE", function(argument)
+    setSeconds("crossfade", argument, ns.Constants.MAX_CROSSFADE, ns.L.CMD_MSG_CROSSFADE)
+end)
+
 define("sc", "HELP_SC", function(argument)
     local L = ns.L
     local Companion = module("Companion")

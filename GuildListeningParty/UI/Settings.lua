@@ -130,6 +130,7 @@ function UI.BuildSettings(page)
     section(L.SET_HEADER_DJ)
     seconds("leadTime", Constants.MAX_LEAD_TIME, L.LEAD_AT_ONCE, L.SET_LEAD_TIME, L.SET_LEAD_TIME_TIP)
     seconds("songGap", Constants.MAX_SONG_GAP, L.GAP_NONE, L.SET_SONG_GAP, L.SET_SONG_GAP_TIP)
+    seconds("crossfade", Constants.MAX_CROSSFADE, L.CROSSFADE_OFF, L.SET_CROSSFADE, L.SET_CROSSFADE_TIP)
 
     -- Guild -------------------------------------------------------------------
     section(L.SET_HEADER_GUILD)

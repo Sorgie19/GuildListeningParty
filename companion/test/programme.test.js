@@ -290,6 +290,107 @@ test('no position reports for a while reads as buffering', () => {
   assert.equal(r.status().player, PLAYER.PLAYING);
 });
 
+/** The volumes of an equal-power crossfade `through` (0 to 1) of the way along. */
+function faded(volume, through) {
+  const angle = (through * Math.PI) / 2;
+  return { out: Math.round(volume * Math.cos(angle)), in: Math.round(volume * Math.sin(angle)) };
+}
+
+/** Deck 0 plays song 1 from now for ten seconds; song 2 begins four seconds in: a six-second crossfade. */
+function crossfading(volume = 80) {
+  const r = rig();
+  const current = slot(r, 1, 0, 10);
+  const next = slot(r, 2, 4000, 200);
+  r.programme.setState({ current, next, muted: false, volume });
+  r.event(0, 'ready', 1, { durationMs: 10000 });
+  r.event(1, 'ready', 2, { durationMs: 200000 });
+  r.event(0, 'play', 1);
+  return { r, current, next };
+}
+
+test('an overlap is a crossfade: both decks play, the current one fading out and the next one in', () => {
+  const { r } = crossfading();
+  assert.deepEqual(r.last(0, 'setVolume'), ['setVolume', 80], 'full volume before the overlap');
+  r.advance(3900); // 100 ms before the next slot begins: asked to start, silent
+  assert.equal(r.count(1, 'play'), 1);
+  assert.deepEqual(r.last(1, 'setVolume'), ['setVolume', 0]);
+  assert.equal(r.count(0, 'pause'), 0, 'the current one goes on');
+  r.event(1, 'play', 2);
+  r.advance(1600); // a quarter of the way through
+  let expected = faded(80, 0.25);
+  assert.deepEqual(r.last(0, 'setVolume'), ['setVolume', expected.out]);
+  assert.deepEqual(r.last(1, 'setVolume'), ['setVolume', expected.in]);
+  r.advance(1500); // halfway: as loud as each other
+  expected = faded(80, 0.5);
+  assert.equal(expected.out, expected.in);
+  assert.deepEqual(r.last(0, 'setVolume'), ['setVolume', expected.out]);
+  assert.deepEqual(r.last(1, 'setVolume'), ['setVolume', expected.in]);
+  r.advance(2850); // nearly at the end
+  assert.ok(r.last(0, 'setVolume')[1] <= 3, `nearly silent, got ${r.last(0, 'setVolume')[1]}`);
+  assert.ok(r.last(1, 'setVolume')[1] >= 79);
+  assert.equal(r.count(0, 'pause'), 0);
+  r.advance(200); // the current slot is over: its deck stops, the next one is at full volume
+  assert.deepEqual(r.last(0, 'pause'), ['pause']);
+  assert.deepEqual(r.last(1, 'setVolume'), ['setVolume', 80]);
+  assert.equal(r.status().track, 2);
+  assert.equal(r.count(1, 'seekTo'), 0, 'on time: not moved');
+});
+
+test('the crossfade follows the player\'s volume, the app\'s and mute', () => {
+  const { r, current, next } = crossfading();
+  r.advance(3900);
+  r.event(1, 'play', 2);
+  r.advance(3100); // halfway
+  r.programme.setState({ current, next, muted: true, volume: 80 });
+  assert.deepEqual(r.last(0, 'setVolume'), ['setVolume', 0]);
+  assert.deepEqual(r.last(1, 'setVolume'), ['setVolume', 0]);
+  assert.equal(r.count(0, 'pause') + r.count(1, 'pause'), 0, 'muted, not stopped');
+  r.programme.setState({ current, next, muted: false, volume: 80 });
+  r.programme.setMasterVolume(50);
+  const expected = faded(40, 0.5);
+  assert.deepEqual(r.last(0, 'setVolume'), ['setVolume', expected.out]);
+  assert.deepEqual(r.last(1, 'setVolume'), ['setVolume', expected.in]);
+});
+
+test('a player who arrives in the middle of a crossfade starts both decks at their places and their volumes', () => {
+  const r = rig();
+  // Song 1 is 100 s in with 6 s left; song 2 began 2 s ago: 8 s of overlap, a quarter gone.
+  const current = slot(r, 1, -100000, 106);
+  const next = slot(r, 2, -2000, 200);
+  r.programme.setState({ current, next, muted: false, volume: 80 });
+  r.event(0, 'ready', 1, { durationMs: 106000 });
+  r.event(1, 'ready', 2, { durationMs: 200000 });
+  assert.equal(r.count(0, 'play'), 1, 'both start');
+  assert.equal(r.count(1, 'play'), 1);
+  assert.deepEqual(r.last(0, 'setVolume'), ['setVolume', 0], 'silent until moved');
+  assert.deepEqual(r.last(1, 'setVolume'), ['setVolume', 0]);
+  r.advance(200);
+  r.event(0, 'play', 1);
+  r.event(1, 'play', 2);
+  assert.deepEqual(r.last(0, 'seekTo'), ['seekTo', 100200]);
+  assert.deepEqual(r.last(1, 'seekTo'), ['seekTo', 2200]);
+  r.advance(400);
+  r.event(0, 'progress', 1, { positionMs: 100600 });
+  r.event(1, 'progress', 2, { positionMs: 2600 });
+  const expected = faded(80, 2600 / 8000);
+  assert.deepEqual(r.last(0, 'setVolume'), ['setVolume', expected.out]);
+  assert.deepEqual(r.last(1, 'setVolume'), ['setVolume', expected.in]);
+});
+
+test('without an overlap there is no fade: a next slot that begins as the current one ends plays at full volume', () => {
+  const r = rig();
+  const current = slot(r, 1, 0, 5);
+  const next = slot(r, 2, 5000, 100);
+  r.programme.setState({ current, next, muted: false, volume: 70 });
+  r.event(0, 'ready', 1, { durationMs: 5000 });
+  r.event(1, 'ready', 2, { durationMs: 100000 });
+  r.event(0, 'play', 1);
+  r.advance(4900);
+  assert.deepEqual(r.last(1, 'setVolume'), ['setVolume', 70], 'at full volume from its first moment');
+  assert.deepEqual(r.last(0, 'pause'), ['pause'], 'and the current one gives way, as before');
+  assert.deepEqual(r.last(0, 'setVolume'), ['setVolume', 70], 'never faded');
+});
+
 test('events about a track a deck no longer holds are ignored', () => {
   const r = rig();
   r.programme.setState({ current: slot(r, 1, 0, 300), next: null, muted: false, volume: 70 });

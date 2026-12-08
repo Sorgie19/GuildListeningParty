@@ -112,6 +112,18 @@ A DJ and three or four listeners, all on the list of listeners.
 | V5 | **Two-thirds**, four listening: two vote | Nothing; a third vote skips | - |
 | V6 | `/glp vote` twice on one song; the DJ types `/glp vote` | "You already voted"; the DJ is told to use Next song | - |
 
+## 2f. Crossfade (ten minutes)
+
+A DJ and a listener, both with the companion app 0.4 or later.
+
+| # | Do | Expect | If not |
+| --- | --- | --- | --- |
+| X1 | The DJ sets "Crossfade SoundCloud tracks" to **8 s**, plays a SoundCloud track and queues another, then clicks the bar to near the end of the first | About eight seconds before the first ends, the second comes in quietly and grows while the first fades away; at the middle both are about as loud. Both hear it at the same moment | A hard cut: the listener's app is older than 0.4; or one of the two is a built-in song (those keep the pause) |
+| X2 | The listener moves their SoundCloud volume during a fade, then mutes | Both tracks follow at once; mute silences both | - |
+| X3 | The listener `/reload`s, or tunes in, during a fade | Both tracks come in at their spots and at their fade levels within a couple of seconds | - |
+| X4 | Queue a built-in song after a SoundCloud track | The pause between songs, no overlap | - |
+| X5 | During a fade, the DJ clicks **Next song** | The track fading in is the one skipped: the one after it plays | - |
+
 ## 2a. In a party (ten minutes)
 
 Two characters in one party, both with the addon and both outside any

@@ -155,6 +155,49 @@ function Booth:GetStationName()
     return module("Station"):DefaultName(module("Roster"):GetPlayerKey() or "?")
 end
 
+-------------------------------------------------------------------------------
+-- Crossfade
+--
+-- With the setting "crossfade" above 0, a SoundCloud track that follows
+-- another SoundCloud track starts that many seconds before the other one
+-- ends, instead of after the pause between songs: the two overlap, and the
+-- listeners' companion apps fade one into the other across the overlap. The
+-- game cannot fade its own sounds, so a built-in song, before or after, keeps
+-- the pause. A crossfade is never longer than half of either song (the part
+-- of the current one that is heard, from where it began).
+--
+-- During the overlap the programme still names the song fading out as the
+-- current one and the one fading in as the next, so that both stay on it;
+-- the next becomes the current one when the song fading out is over.
+-------------------------------------------------------------------------------
+
+--- How many seconds the song that is on and `track`, following it, overlap.
+local function crossfadeInto(self, track)
+    local Library = module("Library")
+    local setting = ns.Settings:Get("crossfade")
+    if setting <= 0 or self.track == 0 or not track then
+        return 0
+    end
+    if not Library.IsRemoteId(self.track) or not Library.IsRemoteId(track.id) then
+        return 0
+    end
+    local heard = self.duration - self.offset
+    return math.max(0, math.min(setting, math.floor(heard / 2), math.floor(track.seconds / 2)))
+end
+
+--- How many seconds the announced next song overlaps the one that is on.
+local function overlapOf(self)
+    if self.track == 0 or self.next == 0 then
+        return 0
+    end
+    return math.max(0, self.startAt + self.duration - self.nextStartAt)
+end
+
+--- Whether the two songs are sounding together right now.
+local function crossfading(self)
+    return overlapOf(self) > 0 and module("Clock"):Now() >= self.nextStartAt
+end
+
 --- The vote to skip setting as the STATE's `skip`: 0 off, 1 more than
 --- half, 2 two-thirds.
 local function skipMode()
@@ -171,6 +214,9 @@ end
 local function currentSlot(self)
     if self.track == 0 then
         return nil
+    end
+    if crossfading(self) then
+        return self.next .. ":" .. self.nextStartAt -- the song fading in is the one on
     end
     return self.track .. ":" .. self.startAt
 end
@@ -214,17 +260,25 @@ function Booth:Snapshot()
         listeners = math.min(module("Audience"):CountFor(self.room, self.station, false), Constants.MAX_LISTENERS),
         skip = skipMode(),
         votes = math.min(votes, Constants.MAX_VOTES),
+        -- The setting, or the overlap already announced when that is more
+        -- (the setting was lowered meanwhile): listeners check the one
+        -- against the other.
+        crossfade = math.min(Constants.MAX_CROSSFADE, math.max(ns.Settings:Get("crossfade"), overlapOf(self))),
     }
 end
 
---- Arms the timer for the moment the current song's turn is over.
+--- Arms the timer for the moment the current song's turn is over: when the
+--- next one starts, or, in a crossfade, when the one fading out is over.
 local function scheduleAdvance(self)
     self.generation = self.generation + 1
     local generation = self.generation
     if not self.onAir or self.track == 0 then
         return
     end
-    local at = self.next ~= 0 and self.nextStartAt or (self.startAt + self.duration)
+    local at = self.startAt + self.duration
+    if self.next ~= 0 and overlapOf(self) == 0 then
+        at = self.nextStartAt
+    end
     module("Scheduler"):After(at - module("Clock"):Now(), function()
         if self.generation == generation then
             self:Advance()
@@ -362,7 +416,10 @@ local function planNext(self, earliest)
     local track = id and module("Library"):Get(id)
     if track then
         self.next, self.nextFromQueue = track.id, fromQueue
-        self.nextStartAt = math.max(self.startAt + self.duration + ns.Settings:Get("songGap"), earliest or 0)
+        local fade = crossfadeInto(self, track)
+        local start = fade > 0 and (self.startAt + self.duration - fade)
+            or (self.startAt + self.duration + ns.Settings:Get("songGap"))
+        self.nextStartAt = math.max(start, earliest or 0)
         self.nextDuration = track.seconds
     else
         self.next, self.nextStartAt, self.nextDuration, self.nextFromQueue = 0, 0, 0, false
@@ -694,6 +751,9 @@ function Booth:Seek(position)
     if not self.onAir then
         return false, "offair"
     end
+    if crossfading(self) then
+        self:Advance() -- the song that is on is the one fading in
+    end
     local Library = module("Library")
     local track = self.track ~= 0 and Library:Get(self.track)
     if not track then
@@ -723,6 +783,10 @@ end
 function Booth:Skip()
     if not self.onAir then
         return false, "offair"
+    end
+    if crossfading(self) then
+        -- The song fading in is the one on: it is the one to skip.
+        self:Advance()
     end
     local id, fromQueue = self.next, self.nextFromQueue
     if id == 0 then
@@ -892,7 +956,9 @@ function Booth:Advance()
         self.offset = 0
         self.lastTrack = self.track
         self.next, self.nextFromQueue = 0, false
-        planNext(self)
+        -- After a crossfade this comes when the song fading in is already
+        -- some way in: what follows it is never announced too late.
+        planNext(self, math.ceil(module("Clock"):Now() + Constants.NEXT_LOCK))
         self.rev = self.rev + 1
         broadcast(self)
         return
@@ -912,7 +978,7 @@ function Booth:Advance()
 end
 
 function Booth:OnSettingChanged(key)
-    if key == "autoplay" or key == "playlist" or key == "songGap" then
+    if key == "autoplay" or key == "playlist" or key == "songGap" or key == "crossfade" then
         self:Replan()
     elseif key == "stationName" then
         -- Renamed on air: everyone sees the new name with a new programme.

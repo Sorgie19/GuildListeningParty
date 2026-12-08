@@ -61,6 +61,12 @@ L.CMD_MSG_PLAYLIST_UNKNOWN = "No such playlist. Type /glp playlist for the list.
 L.CMD_MSG_NUMBER_RANGE = "Give a whole number from %d to %d."
 L.CMD_MSG_GAP = "Pause between songs: %d s"
 L.CMD_MSG_LEAD = "A song you pick starts after: %d s"
+L.CMD_MSG_CROSSFADE = "Crossfade between SoundCloud tracks: %d s (0 is none)"
+L.HELP_CROSSFADE = "DJ: seconds one SoundCloud track fades into the next, 0 to 12, 0 for none (/glp crossfade 6)"
+L.SET_CROSSFADE = "Crossfade SoundCloud tracks:"
+L.SET_CROSSFADE_TIP =
+    "One SoundCloud track fades into the next over this many seconds, instead of the pause between songs. The listeners' companion apps do the fading, so it only happens between two SoundCloud tracks: the built-in songs keep the pause. Never longer than half of either track."
+L.CROSSFADE_OFF = "None"
 L.CMD_MSG_STATION_NAME = "Station: %s"
 L.CMD_MSG_NO_STATIONS = "No station is on air."
 L.CMD_MSG_STATIONS = "Stations on air (%d):"

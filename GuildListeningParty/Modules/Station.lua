@@ -1034,7 +1034,14 @@ function Station:GetRemoteProgramme()
         return nil, nil
     end
     local Library = module("Library")
-    local active, upcoming = locate(session.slots, module("Clock"):Now())
+    local now = module("Clock"):Now()
+    local active, upcoming = locate(session.slots, now)
+    -- A crossfade: the song after has begun while the one before is not
+    -- over. Both go to the app, the one fading out as the current one.
+    local before = session.slots[1]
+    if before and active and before ~= active and now < before.startAt + before.duration then
+        active, upcoming = before, active
+    end
     if active and not Library.IsRemoteId(active.track) then
         active = nil
     end

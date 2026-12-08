@@ -41,6 +41,11 @@ for players: what changed for them, in plain words.
   answers **Queue**, **Next** or **Decline**, and you are told in chat. The
   DJ's queue shows who asked for each song. A DJ who would rather not take
   requests unticks **Take requests**.
+- **Crossfade.** A DJ can have one SoundCloud track fade into the next over
+  up to twelve seconds, instead of a pause (Settings, "When you DJ", or
+  `/glp crossfade 6`). The companion app does the fading, so it happens
+  between two SoundCloud tracks only; built-in songs keep the pause. Update
+  the companion app too: an older one cuts instead of fading.
 - **Vote to skip.** A DJ can let listeners vote against the song that is
   on ("Vote to skip" in the booth: more than half, or two-thirds, of the
   listeners, and at least two). Listeners click **Vote to skip** on Now

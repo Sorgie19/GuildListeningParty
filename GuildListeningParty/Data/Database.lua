@@ -76,6 +76,9 @@ local SCHEMA = {
     leadTime = { default = Constants.LEAD_TIME, valid = wholeNumber(0, Constants.MAX_LEAD_TIME) },
     -- DJ: seconds of silence between two songs of a set.
     songGap = { default = Constants.TRACK_GAP, valid = wholeNumber(0, Constants.MAX_SONG_GAP) },
+    -- DJ: seconds two SoundCloud tracks overlap, the one fading into the
+    -- other (0: none, the pause between songs instead).
+    crossfade = { default = 0, valid = wholeNumber(0, Constants.MAX_CROSSFADE) },
     -- DJ: listeners may ask for songs (song requests).
     takeRequests = { default = true, valid = isBoolean },
     -- DJ: listeners may vote to skip a song, and how many have to.

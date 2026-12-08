@@ -248,6 +248,36 @@ tests in `tests/test_votes.lua`). Settled or different from the plan below:
 
 ## Phase D: crossfade
 
+**Status: done** (2026-12-07; `Booth.lua` schedules, `Station.lua` hands
+both slots to the app, `companion/src/main/programme.js` fades; tests in
+`tests/test_crossfade.lua` and `companion/test/programme.test.js`).
+Settled or different from the plan below:
+
+- **Length**: at most the setting, half of the next track, and half of the
+  part of the current track that is heard (from its offset). The STATE's
+  `crossfade` is the setting, or the overlap already announced when that is
+  more (the setting was lowered after the next song was locked in), so that
+  listeners never refuse the programme; they accept a next song that starts
+  at most `crossfade` seconds before the current one ends, and never before
+  it has begun.
+- **During the overlap** the programme keeps the song fading out as the
+  current one and the song fading in as the next one; the host makes the
+  next one current when the song fading out is over (not when the next one
+  starts), and plans what follows from then, at least 4 s ahead. Skip, a
+  jump in the song (seek) and votes apply to the song fading in.
+- **Listeners**: the game and the window go over to the song fading in when
+  it begins; the companion app gets both slots (the one fading out as the
+  current one) until the first is over.
+- **The app's fade** is equal-power: the outgoing deck at cos and the
+  incoming at sin of how far through the overlap (both at about 71 % at the
+  middle), times the player's volume (and mute) and the app's own, updated
+  every 250 ms tick. A deck that has to seek into place stays silent until
+  it is there, as before. With no overlap nothing changes: the slot that
+  began last has the air.
+- **Where**: Settings, When you DJ, "Crossfade SoundCloud tracks" (None, 1 to
+  12 s), and `/glp crossfade <0-12>`. Not in the booth, which has no room
+  left.
+
 - The DJ's setting `crossfade`: 0 (default) to 12 s, in STATE.
 - The host schedules the next song to start `crossfade` seconds before the
   current one ends, only when both are SoundCloud songs (the game cannot

@@ -94,7 +94,7 @@ is (a code-signing certificate).
 | `src/main/messages.js` | Every message of the bridge |
 | `src/main/bulk.js` | Long messages through `Inbox.lua` |
 | `src/main/clock.js` | The realm clock, learned from the addon |
-| `src/main/programme.js` | What the two decks do, from the newest programme and the clock |
+| `src/main/programme.js` | What the two decks do, from the newest programme and the clock; when the next slot overlaps the current one, both play and it crossfades (equal-power) |
 | `src/main/player-host.js` | Commands to, and checked reports from, the player window |
 | `src/main/controller.js` | What the app does about each message from the addon |
 | `src/main/auth.js`, `soundcloud-api.js` | Sign-in (PKCE, through the server) and the player's lists |

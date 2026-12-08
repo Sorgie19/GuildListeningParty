@@ -296,7 +296,11 @@ local function programmeIsSane(message)
     if message.next == 0 then
         return message.nextStartAt == 0 and message.nextDuration == 0
     end
-    return message.nextDuration >= 1 and message.nextStartAt >= message.startAt + message.duration
+    -- The next song starts after the current one is over, or overlaps its
+    -- end by at most the crossfade (and never before it has begun).
+    return message.nextDuration >= 1
+        and message.nextStartAt >= message.startAt + message.duration - message.crossfade
+        and message.nextStartAt > message.startAt + message.offset
 end
 
 --- Builds the text of a message from a table of field values. Returns nil

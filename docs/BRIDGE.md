@@ -331,6 +331,12 @@ STATE is the whole of what this player should hear, never a command:
 - The next slot is to start by itself when its beginning comes; the app
   should load it ahead of time.
 - A slot is over at `startAtMs + durationS * 1000`.
+- When the next slot begins before the current one is over, the two overlap:
+  that is a crossfade (the DJ's setting, at most 12 s). Both play across the
+  overlap, the current one fading out and the next one fading in; the app's
+  is equal-power (the cosine and the sine of how far through the overlap),
+  times the player's volume and the app's own. The current one still stops
+  at its end.
 - A STATE with no slots is silence. The app stops whatever is not in the
   newest STATE, and leaves playing whatever is in it (same `track` and
   `startAtMs`) undisturbed.

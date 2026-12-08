@@ -97,7 +97,7 @@ one of them brings a listener fully up to date and a lost one does no harm.
 | `version` | The sender's addon version, for the update notice |
 | `offset` | Where in the song the DJ began it, in whole seconds; `0` for its start. The sound begins at `startAt + offset` |
 | `name` | What the station is called: at most 32 characters (and 96 bytes), no control characters, no `;` and no `\|`. Empty means "not named", which a listener shows as "<first name>'s Station". The DJ's copy sends "<first name>'s Station" itself until the DJ names it |
-| `crossfade` | Kept for a later version (seconds of crossfade, 0 to 12). Always `0` for now |
+| `crossfade` | The DJ's crossfade, 0 to 12 s (or the overlap already announced, when that is more): how much the next song may overlap the end of the current one. See [Crossfade](#crossfade) |
 | `skip` | Vote to skip: `0` off, `1` more than half of the listeners, `2` at least two-thirds |
 | `votes` | Votes to skip the song that is on, as the host counts them (0 to 999) |
 | `listeners` | How many listen to the station, as its host counts them (fresh LISTEN messages naming it, see [Who is listening](#who-is-listening)), 0 to 9999. Counted afresh for every STATE, heartbeats and answers to QUERY included, so that a copy that has just asked knows the busiest station from the answers alone |
@@ -116,8 +116,30 @@ with five listeners:
 ```
 
 A programme that contradicts itself (a start time without a song, a next
-song that starts before the current one ends, a beginning that is not
-inside the song) is rejected whole.
+song that starts more than `crossfade` seconds before the current one ends,
+or before it has begun, a beginning that is not inside the song) is
+rejected whole.
+
+### Crossfade
+
+With the DJ's setting `crossfade` above 0, a SoundCloud track that follows
+another SoundCloud track starts that many seconds **before** the other one
+ends, instead of after the pause: the two slots overlap, and the companion
+app fades one into the other across the overlap ([BRIDGE.md](BRIDGE.md)).
+
+- Only between two SoundCloud tracks: the game cannot fade its own sounds,
+  so a built-in song, before or after, keeps the pause.
+- An overlap is never longer than half of either track (of the current one,
+  the part heard: from its `offset` on), nor than `crossfade`.
+- Through the overlap the programme still names the song fading out as the
+  current one and the song fading in as the next, so that both stay on it.
+  The next becomes the current one when the song fading out is over; for
+  skipping, jumping and votes, the song fading in is the one that is on.
+- A listener's copy hands both slots to the companion app through the
+  overlap, the one fading out as the current one; the game itself and the
+  window go over to the song fading in when it begins.
+- A companion app older than 0.4 hears a cut instead of a fade,
+  `crossfade` seconds early (it gave the slot that began last the air).
 
 ### Song numbers
 
@@ -159,7 +181,8 @@ that station. A copy that has heard nothing shows "SoundCloud track".
 - The next song is announced ahead of time, starting **1 s** after the
   current one's turn ends. The DJ can set this pause from 0 to 10 s
   (`songGap`). Listeners change songs from their own clock; the DJ's
-  confirmation afterwards changes nothing.
+  confirmation afterwards changes nothing. Between two SoundCloud tracks the
+  DJ can have a crossfade instead (see [Crossfade](#crossfade)).
 - An announced next song is not changed in the last **4 s** before it starts.
   Before that, the DJ may announce a different next song or a different start
   for it (the queue, the playlist or the pause changed), but never a start

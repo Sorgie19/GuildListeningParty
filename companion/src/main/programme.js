@@ -12,6 +12,11 @@
 //   - a slot is over at startAtMs + durationS * 1000;
 //   - whatever is not in the newest STATE stops, and whatever is in it
 //     (same track and startAtMs) is left undisturbed.
+//   - when the next slot begins before the current one is over, the two
+//     overlap: that is a crossfade (the DJ's setting). Both decks play
+//     across the overlap, the current one fading out and the next one fading
+//     in, equal-power (cos and sin of how far through the overlap), on top of
+//     the player's own volume and the app's.
 //
 // A deck: load(trackId), play(), pause(), seekTo(ms), setVolume(0..100).
 // Its events arrive through deckEvent(index, { type, trackId, ... }):
@@ -175,6 +180,40 @@ class Programme {
     return this.state.muted ? 0 : Math.round((this.state.volume * this.master) / 100);
   }
 
+  /**
+   * The crossfade of the newest STATE: { start, end, outKey, inKey } when the
+   * next slot begins before the current one is over, otherwise null.
+   */
+  _overlap() {
+    const { current, next } = this.state;
+    if (!current || !next || keyOf(current) === keyOf(next)) {
+      return null;
+    }
+    const start = beginOf(next);
+    const end = endOf(current);
+    if (end <= start || start < beginOf(current)) {
+      return null;
+    }
+    return { start, end, outKey: keyOf(current), inKey: keyOf(next) };
+  }
+
+  /** How loud a deck is in a crossfade (0 to 1): equal-power, 1 outside one. */
+  _gain(deck) {
+    const overlap = this._overlap();
+    const realm = this.realmNow();
+    if (!overlap || realm === null || (deck.key !== overlap.outKey && deck.key !== overlap.inKey)) {
+      return 1;
+    }
+    const through = Math.max(0, Math.min(1, (realm - overlap.start) / (overlap.end - overlap.start)));
+    const angle = (through * Math.PI) / 2;
+    return deck.key === overlap.inKey ? Math.sin(angle) : Math.cos(angle);
+  }
+
+  /** The volume a deck should have now: the player's, the app's, and its fade. */
+  _deckVolume(deck) {
+    return Math.round(this._effectiveVolume() * this._gain(deck));
+  }
+
   _setVolume(deck, value) {
     if (deck.volume !== value) {
       deck.volume = value;
@@ -183,7 +222,7 @@ class Programme {
   }
 
   _applyVolume(deck) {
-    this._setVolume(deck, deck.muffledSince !== null ? 0 : this._effectiveVolume());
+    this._setVolume(deck, deck.muffledSince !== null ? 0 : this._deckVolume(deck));
   }
 
   _release(deck) {
@@ -330,6 +369,10 @@ class Programme {
         }
       }
     }
+    // In a crossfade the slot it overtook goes on until its end, fading out.
+    const overlap = this._overlap();
+    const fadingOut = (deck) =>
+      overlap !== null && sounding !== null && sounding.key === overlap.inKey && deck.key === overlap.outKey;
 
     for (const deck of this.decks) {
       if (!deck.slot) {
@@ -338,7 +381,7 @@ class Programme {
       if (deck.phase === 'loading' && now - deck.loadedAt > LOAD_TIMEOUT_MS) {
         this._fail(deck, REASON.OFFLINE);
       }
-      if (deck !== sounding) {
+      if (deck !== sounding && !fadingOut(deck)) {
         // Waiting for its turn (or overtaken by the slot after it): silent.
         if (deck.phase === 'playing' || deck.phase === 'starting') {
           deck.api.pause();
@@ -348,7 +391,7 @@ class Programme {
       }
       if (deck.phase === 'ready') {
         const willSeek = this._expected(deck) > DRIFT_MS;
-        this._setVolume(deck, willSeek ? 0 : this._effectiveVolume());
+        this._setVolume(deck, willSeek ? 0 : this._deckVolume(deck));
         deck.muffledSince = willSeek ? now : null;
         deck.phase = 'starting';
         deck.startAskedAt = now;

@@ -112,6 +112,13 @@ minutes or when the station ends. The DJ's **Take requests** tick (or
 `/glp requests on`, `/glp requests off`) opens and closes them; they are
 open by default.
 
+**Crossfade.** Under Settings, "When you DJ", "Crossfade SoundCloud
+tracks" (or `/glp crossfade 6`) fades one SoundCloud track into the next
+over up to twelve seconds, instead of the pause between songs. The
+listeners' companion apps do the fading, so it only happens between two
+SoundCloud tracks; the built-in songs keep the pause. A crossfade is never
+longer than half of either track.
+
 **Vote to skip.** In the booth, "Vote to skip" lets your listeners vote
 against the song that is on: **More than half** or **Two-thirds** of those
 listening (and at least two) skip it for everyone. Listeners get a **Vote to
@@ -193,6 +200,7 @@ can take over from whoever is.
 | `/glp playlist`, `/glp playlist 2`, `/glp playlist all` | DJ: list the playlists; play from one; play from all songs |
 | `/glp gap 0` | DJ: seconds of pause between songs (0 to 10) |
 | `/glp lead 1` | DJ: seconds before a song you pick starts (0 to 5) |
+| `/glp crossfade 6` | DJ: seconds one SoundCloud track fades into the next (0 to 12, 0 for none) |
 | `/glp open on`, `/glp open off` | Officers: let every member DJ, or not |
 | `/glp sc <link>` | SoundCloud: play a track or playlist for everyone (DJ); also `/glp sc queue <link>`, `/glp sc save <link>`, `/glp sc signin`, `/glp sc signout` |
 | `/glp volume 50`, `/glp volume mute` | How loud SoundCloud is for you |
