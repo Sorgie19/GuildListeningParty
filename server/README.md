@@ -1,5 +1,13 @@
 # Sign-in server
 
+> **Where it runs now:** the same logic is part of the website, at
+> `https://www.guildlisteningparty.com/api/token` and `/api/refresh`
+> (`src/soundcloud-broker.ts` in the `VersaLaunch/GuildListeningPartySite`
+> repository), with `SOUNDCLOUD_CLIENT_ID` and `SOUNDCLOUD_CLIENT_SECRET`
+> set on that Vercel project. The companion app's `config.json` points
+> there. This folder stays as the reference and for running it locally
+> (`node dev.js`); keep the two in step.
+
 SoundCloud asks for the app's **client secret** on every token request. A
 secret cannot be kept inside a program that players download, so the
 companion app sends the sign-in code here; these two functions add the

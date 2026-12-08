@@ -11,6 +11,16 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [Unreleased]
+
+### Added
+
+- **SoundCloud sign-in works.** Click **Sign in** (in the companion app, or
+  `/glp`, Music tab) and log in on SoundCloud's own page; then your likes,
+  playlists, uploads, new tracks from people you follow and SoundCloud
+  search are on the Music tab. Your password never goes through the game or
+  the app.
+
 ## [0.4.1] - 2026-12-08
 
 ### Fixed

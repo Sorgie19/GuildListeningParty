@@ -22,10 +22,13 @@ Where things stood on 2026-12-07:
   `guildlisteningparty.vercel.app`, which keeps working.
 - The companion app is not code-signed: Windows SmartScreen warns on first
   run ("More info", "Run anyway"). The website and the release notes say so.
-- SoundCloud sign-in in the released app needs `companion/config.json`
-  (`clientId`, `brokerUrl`) filled and the sign-in server deployed
-  (`server/README.md`). Until then the app says sign-in is not set up, and
-  pasted links still work.
+- SoundCloud sign-in is set up (2026-12-08): the SoundCloud app "Guild
+  Listening Party" (owner's Artist Pro account, redirect
+  `glparty://soundcloud/callback`), its client ID in `companion/config.json`,
+  and the sign-in server running on the website (`/api/token`,
+  `/api/refresh`; the secret only in that Vercel project's environment).
+  Tested end to end on 2026-12-08; it reaches players with the first release
+  that carries the filled `config.json`.
 
 ## At a glance
 

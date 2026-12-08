@@ -275,9 +275,11 @@ the app to hear it.
 - **SoundCloud** on the now-playing line opens the track's page in your
   browser, to like it or follow the artist.
 
-Sign-in needs a SoundCloud app and a small sign-in server set up once by
-whoever builds the companion app ([companion/README.md](companion/README.md),
-[server/README.md](server/README.md)). Without it, pasted links still work.
+Sign-in uses one SoundCloud app registered by the project's owner and a
+small sign-in server that keeps its secret, which runs on the website
+([companion/README.md](companion/README.md), [server/README.md](server/README.md)).
+Players only log in to their own SoundCloud account. Pasted links work
+without signing in.
 
 How the addon and the app talk is in [docs/BRIDGE.md](docs/BRIDGE.md).
 

@@ -1,5 +1,5 @@
 {
-  "soundcloudClientId": "",
-  "brokerUrl": "",
+  "soundcloudClientId": "os8C1jMyOViju8Ocmsy4d6CKXWoExM2U",
+  "brokerUrl": "https://www.guildlisteningparty.com",
   "redirectUri": "glparty://soundcloud/callback"
 }

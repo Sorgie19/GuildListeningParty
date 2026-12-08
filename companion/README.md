@@ -49,7 +49,11 @@ machine. It writes nothing in the game folder.
 
 ## Sign-in
 
-Sign-in needs three things, none of which ship in this repository:
+Set up for this project (2026-12-08): `config.json` holds the client ID of
+the SoundCloud app "Guild Listening Party" and `brokerUrl`
+`https://www.guildlisteningparty.com`, where the website runs the sign-in
+server. For a copy of your own, sign-in needs three things, none of which
+ship in this repository:
 
 1. A SoundCloud app, registered at <https://soundcloud.com/you/apps> (needs
    Artist Pro), with the redirect URI `glparty://soundcloud/callback`.
