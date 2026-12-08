@@ -197,7 +197,8 @@ the app to hear it.
   has an **x** in the left column to delete it (its tracks stay).
 - A SoundCloud track can be started anywhere: click the progress bar, to the
   second, and late listeners join at the exact spot at once.
-- **Volume**: the **-** and **+** next to Tune out, and **Mute**, set how loud
+- **Volume**: the slider next to Tune out (0 to 100: drag it, click it, or
+  turn the mouse wheel over it, five a notch) and **Mute** set how loud
   SoundCloud is for you only (`/glp volume 50`, `/glp volume mute`). The
   game's own songs still follow the game's sliders.
 - **SoundCloud** on the now-playing line opens the track's page in your

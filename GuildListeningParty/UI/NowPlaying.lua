@@ -12,7 +12,9 @@ local Theme = UI.Theme
 local Util = ns.Util
 local L = ns.L
 
-local VOLUME_STEP = 10
+-- The SoundCloud volume: a slider from 0 to 100, five a notch of the mouse wheel.
+local VOLUME_WIDTH = 90
+local VOLUME_WHEEL_STEP = 5
 local BOOTH_WIDTH = 300
 
 local function module(name)
@@ -219,20 +221,17 @@ function UI.VolumeControls(parent)
         Settings:Toggle("muted")
     end)
     controls.mute:SetTip(L.MUTE, L.MUTE_TIP)
-    controls.louder = UI.Button(parent, "+", 18, 20, function()
-        Settings:Set("volume", math.min(100, Settings:Get("volume") + VOLUME_STEP))
-    end)
-    controls.louder:SetPoint("RIGHT", controls.mute, "LEFT", -6, 0)
-    controls.louder:SetTip(L.VOLUME_UP_TIP)
     controls.volume = UI.Label(parent, "small", "", "textDim")
-    controls.volume:SetPoint("RIGHT", controls.louder, "LEFT", -4, 0)
-    controls.volume:SetWidth(44)
-    controls.volume:SetJustifyH("CENTER")
-    controls.quieter = UI.Button(parent, "-", 18, 20, function()
-        Settings:Set("volume", math.max(0, Settings:Get("volume") - VOLUME_STEP))
-    end)
-    controls.quieter:SetPoint("RIGHT", controls.volume, "LEFT", -4, 0)
-    controls.quieter:SetTip(L.VOLUME_DOWN_TIP)
+    controls.volume:SetPoint("RIGHT", controls.mute, "LEFT", -6, 0)
+    controls.volume:SetWidth(24)
+    controls.volume:SetJustifyH("RIGHT")
+    controls.slider = UI.Slider(parent, VOLUME_WIDTH, 0, 100, function(value)
+        Settings:Set("volume", value)
+    end, VOLUME_WHEEL_STEP)
+    controls.slider:SetPoint("RIGHT", controls.volume, "LEFT", -6, 0)
+    controls.slider:SetTip(L.VOLUME_TITLE, L.VOLUME_TIP)
+    -- The leftmost control, for anything laid out beside them.
+    controls.left = controls.slider
     return controls
 end
 
@@ -241,13 +240,18 @@ end
 function UI.RefreshVolume(controls)
     local status = module("Companion"):GetView().status
     local hasApp = status ~= "helpers" and status ~= "client"
-    for _, name in ipairs({ "mute", "louder", "volume", "quieter" }) do
+    for _, name in ipairs({ "mute", "volume", "slider" }) do
         controls[name]:SetShown(hasApp)
     end
     local muted = ns.Settings:Get("muted")
-    controls.volume:SetText(string.format(L.VOLUME, ns.Settings:Get("volume")))
+    local volume = ns.Settings:Get("volume")
+    controls.volume:SetText(string.format(L.VOLUME, volume))
     controls.volume:SetTextColor(Theme.Color(muted and "locked" or "textDim"))
     controls.mute:SetActive(muted)
+    -- Not while the player is dragging it: the setting is already this value.
+    if controls.slider:GetValue() ~= volume then
+        controls.slider:ShowValue(volume)
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -539,11 +543,11 @@ function UI.BuildNowPlaying(page)
     local volume = UI.VolumeControls(page)
     volume.mute:SetPoint("TOPRIGHT", page.now, "BOTTOMRIGHT", 0, -9)
     page.volumeControls = volume
-    page.mute, page.louder, page.volume, page.quieter = volume.mute, volume.louder, volume.volume, volume.quieter
+    page.mute, page.volume, page.volumeSlider = volume.mute, volume.volume, volume.slider
 
     page.tuneHint = UI.Label(page, "small", "", "textDim")
     page.tuneHint:SetPoint("LEFT", page.tune, "RIGHT", 8, 0)
-    page.tuneHint:SetPoint("RIGHT", page.quieter, "LEFT", -8, 0)
+    page.tuneHint:SetPoint("RIGHT", volume.left, "LEFT", -8, 0)
     page.tuneHint:SetWordWrap(false)
 
     page.booth = buildBooth(page, page.tune)

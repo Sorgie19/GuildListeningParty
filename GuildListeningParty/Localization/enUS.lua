@@ -139,9 +139,10 @@ L.HINT_TUNED_OUT = "You are tuned out."
 L.SEEK_TIP_REMOTE = "Click anywhere on the bar and the song jumps there for everyone."
 L.NOW_OPEN = "SoundCloud"
 L.NOW_OPEN_TIP = "Open this track's page on SoundCloud in your browser, to like it or follow the artist."
-L.VOLUME = "Vol %d"
-L.VOLUME_DOWN_TIP = "Quieter SoundCloud tracks (your own volume, nobody else's)"
-L.VOLUME_UP_TIP = "Louder SoundCloud tracks (your own volume, nobody else's)"
+L.VOLUME = "%d"
+L.VOLUME_TITLE = "SoundCloud volume"
+L.VOLUME_TIP =
+    "Drag, click, or turn the mouse wheel: 0 to 100. Your own volume, nobody else's; /glp volume 50 sets it too."
 L.MUTE = "Mute"
 L.MUTE_TIP = "Silence SoundCloud tracks for you only. The game's own songs follow the game's volume sliders."
 

@@ -511,6 +511,75 @@ function UI.Bar(parent, height)
     return bar
 end
 
+--- A horizontal slider from `low` to `high` in whole steps: drag the thumb,
+--- click the track, or turn the mouse wheel over it (`wheelStep` a notch).
+--- `onChange(value)` runs only for the player's moves, not when the code
+--- shows a value with `slider:ShowValue(value)`.
+function UI.Slider(parent, width, low, high, onChange, wheelStep)
+    local slider = CreateFrame("Slider", nil, parent)
+    slider:SetSize(width, 16)
+    slider:SetOrientation("HORIZONTAL")
+    slider:SetMinMaxValues(low, high)
+    slider:SetValueStep(1)
+    slider:SetObeyStepOnDrag(true)
+    slider:EnableMouseWheel(true)
+
+    slider.track = slider:CreateTexture(nil, "BACKGROUND")
+    slider.track:SetPoint("LEFT", slider, "LEFT", 0, 0)
+    slider.track:SetPoint("RIGHT", slider, "RIGHT", 0, 0)
+    slider.track:SetHeight(4)
+    slider.track:SetColorTexture(Theme.Color("borderDim"))
+    slider.filled = slider:CreateTexture(nil, "ARTWORK")
+    slider.filled:SetPoint("LEFT", slider, "LEFT", 0, 0)
+    slider.filled:SetHeight(4)
+    slider.filled:SetColorTexture(Theme.Color("accent"))
+    slider.thumb = slider:CreateTexture(nil, "OVERLAY")
+    slider.thumb:SetSize(6, 14)
+    slider.thumb:SetColorTexture(Theme.Color("gold"))
+    slider:SetThumbTexture(slider.thumb)
+
+    local function paint(self, value)
+        local fraction = (value - low) / math.max(1, high - low)
+        self.filled:SetWidth(math.max(1, width * fraction))
+        self.filled:SetShown(fraction > 0)
+    end
+    slider:SetScript("OnValueChanged", function(self, value)
+        value = math.floor(value + 0.5)
+        paint(self, value)
+        if not self.quiet and value ~= self.shown then
+            self.shown = value
+            onChange(value)
+        end
+    end)
+    slider:SetScript("OnMouseWheel", function(self, delta)
+        local value = Util.Clamp(math.floor((self:GetValue() or low) + 0.5) + delta * (wheelStep or 1), low, high)
+        self:SetValue(value)
+    end)
+    slider:SetScript("OnEnter", function(self)
+        if self.tipTitle then
+            UI.ShowTooltip(self, self.tipTitle, self.tipText)
+        end
+    end)
+    slider:SetScript("OnLeave", UI.HideTooltip)
+
+    --- Shows `value` without calling onChange (the setting changed elsewhere).
+    function slider:ShowValue(value)
+        self.quiet = true
+        self.shown = value
+        self:SetValue(value)
+        self.quiet = false
+        paint(self, value)
+    end
+    function slider:SetTip(title, body)
+        self.tipTitle, self.tipText = title, body
+    end
+    function slider:SetUsable(usable)
+        self:SetEnabled(usable and true or false)
+        self.thumb:SetColorTexture(Theme.Color(usable and "gold" or "locked"))
+    end
+    return slider
+end
+
 --- A virtual scrolling list: only as many row frames exist as fit on
 --- screen, however many items there are. `createRow(list)` builds a row and
 --- `updateRow(row, item, index)` fills it.

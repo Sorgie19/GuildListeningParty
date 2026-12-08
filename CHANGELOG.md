@@ -11,6 +11,15 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [Unreleased]
+
+### Changed
+
+- **The SoundCloud volume is a slider** from 0 to 100 on Now Playing and the
+  mini player: drag it, click anywhere on it, or turn the mouse wheel over it
+  (five a notch), instead of the - and + buttons that moved ten at a time.
+  The companion app's own volume slider now moves one at a time too.
+
 ## [0.3.0] - 2026-12-07
 
 One download sets up everything, and keeps it up to date.

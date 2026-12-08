@@ -86,7 +86,7 @@ local function build()
     frame.volumeControls.mute:SetPoint("RIGHT", frame.tune, "LEFT", -8, 0)
 
     frame.time = UI.Label(frame, "small", "", "textDim")
-    frame.time:SetPoint("TOPRIGHT", frame.volumeControls.quieter, "TOPLEFT", -10, 4)
+    frame.time:SetPoint("TOPRIGHT", frame.volumeControls.left, "TOPLEFT", -10, 4)
     frame.time:SetJustifyH("RIGHT")
 
     frame.song = UI.Label(frame, "small", "")
@@ -97,7 +97,7 @@ local function build()
     frame.bar = UI.Bar(frame, 4)
     frame.bar.fallbackWidth = 230
     frame.bar:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 12, 9)
-    frame.bar:SetPoint("RIGHT", frame.volumeControls.quieter, "LEFT", -10, 0)
+    frame.bar:SetPoint("RIGHT", frame.volumeControls.left, "LEFT", -10, 0)
 
     frame:SetScript("OnShow", function()
         module("Scheduler"):StartTicker(TICK_KEY, 0.5, function()

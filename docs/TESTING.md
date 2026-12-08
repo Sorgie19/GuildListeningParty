@@ -93,6 +93,7 @@ are best done with a character that is in no guild, or has no rank to DJ.
 | W5 | While on air, close the window | The mini player shows the song; drag it, `/reload`, it is where you left it; its x hides it until the next set |
 | W6 | Settings, **Show advanced settings** | The built-in songs' choices appear; scroll with the wheel |
 | W7 | First login with this version (or `/glp setup`) | The guide opens after a few seconds; Next, Back and Skip work; step 2 shows the app's state; it does not open again at the next login |
+| W9 | With the app connected, drag the volume slider on Now Playing, click along it, turn the mouse wheel over it | The number beside it follows every value from 0 to 100; the SoundCloud track gets quieter and louder within a second or two; the mini player's slider shows the same value |
 | W8 | `/glp app` (or **Get the app** in the guide, Music or Settings) | A box with the website's address, already selected: Ctrl+C, paste into a browser, the setup page opens. Typing in the box does not change the address |
 
 ## 2a'. The companion app's setup and updates (ten minutes)

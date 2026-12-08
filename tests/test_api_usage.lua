@@ -300,7 +300,11 @@ T.describe("API usage: events and templates", function()
     end)
 
     T.it("uses only verified frame templates and widget types", function()
-        local allowedTypes = { Frame = true, Button = true, EditBox = true, ScrollFrame = true }
+        -- Slider: the volume control. Its methods are Blizzard's SimpleSliderAPI
+        -- in the Forever interface code (tests/fixtures/forever_api.lua).
+        local allowedTypes = { Frame = true, Button = true, EditBox = true, ScrollFrame = true, Slider = true }
+        local apiFixture = assert(io.open("tests/fixtures/forever_api.lua", "rb")):read("*a")
+        T.truthy(apiFixture:find('["SimpleSliderAPI"]', 1, true), "Forever has sliders")
         local checked = 0
         for relative, code in pairs(sources) do
             for arguments in code:gmatch("CreateFrame(%b())") do

@@ -915,19 +915,42 @@ T.describe("Window: position and minimap button", function()
 end)
 
 T.describe("Window: SoundCloud tracks on Now Playing", function()
-    T.it("turns the SoundCloud volume up and down, and mutes it", function()
+    T.it("sets the SoundCloud volume anywhere from 0 to 100 with a slider, and mutes it", function()
         local ctx, app = withApp()
         local _, page = open(ctx)
-        T.truthy(page.volume:IsShown())
-        T.equal(page.volume:GetText(), "Vol 70")
-        page.quieter:Click()
-        page.quieter:Click()
+        local slider = page.volumeSlider
+        T.truthy(slider:IsShown())
+        T.equal(slider:GetValue(), 70)
+        T.equal(page.volume:GetText(), "70")
+        T.same({ slider:GetMinMaxValues() }, { 0, 100 })
+
+        -- Dragging: every whole value in between, not steps of ten.
+        slider:SetValue(37.4)
         ctx.wow:Advance(0.2)
-        T.equal(page.volume:GetText(), "Vol 50")
-        for _ = 1, 10 do
-            page.louder:Click()
+        T.equal(ctx.ns.Settings:Get("volume"), 37)
+        T.equal(page.volume:GetText(), "37")
+        ctx.wow:Advance(2)
+        T.equal(App.ReadState(app:Last(0x03)).volume, 37, "the app hears it")
+
+        -- The mouse wheel: five a notch, and never past the ends.
+        slider:GetScript("OnMouseWheel")(slider, 1)
+        T.equal(ctx.ns.Settings:Get("volume"), 42)
+        for _ = 1, 30 do
+            slider:GetScript("OnMouseWheel")(slider, 1)
         end
         T.equal(ctx.ns.Settings:Get("volume"), 100)
+        for _ = 1, 30 do
+            slider:GetScript("OnMouseWheel")(slider, -1)
+        end
+        T.equal(ctx.ns.Settings:Get("volume"), 0)
+
+        -- Set elsewhere (/glp volume): the slider follows without setting it again.
+        ctx:Slash("volume 83")
+        ctx.wow:Advance(0.2)
+        T.equal(slider:GetValue(), 83)
+        T.equal(page.volume:GetText(), "83")
+        T.equal(ctx.ns.Settings:Get("volume"), 83)
+
         page.mute:Click()
         T.truthy(ctx.ns.Settings:Get("muted"))
         ctx.wow:Advance(2)
