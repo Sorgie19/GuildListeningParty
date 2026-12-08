@@ -91,6 +91,7 @@ local GLYPHS = {
     check = { { 3.5, 8.5, 6.5, 11.5 }, { 6.5, 11.5, 12.5, 4.5 } },
     play = { { 5, 3, 5, 13 }, { 5, 3, 13, 8 }, { 13, 8, 5, 13 } },
     skip = { { 3, 3, 3, 13 }, { 3, 3, 10, 8 }, { 10, 8, 3, 13 }, { 13, 3, 13, 13 } },
+    back = { { 13, 3, 13, 13 }, { 13, 3, 6, 8 }, { 6, 8, 13, 13 }, { 3, 3, 3, 13 } },
     stop = { { 4, 4, 12, 4 }, { 12, 4, 12, 12 }, { 12, 12, 4, 12 }, { 4, 12, 4, 4 } },
     list = { { 2, 4, 14, 4 }, { 2, 8, 14, 8 }, { 2, 12, 10, 12 } },
     bars = { { 3, 9, 3, 13 }, { 6.5, 5, 6.5, 13 }, { 10, 8, 10, 13 }, { 13.5, 3, 13.5, 13 } },
@@ -300,9 +301,23 @@ function UI.Button(parent, text, width, height, onClick)
         else
             self.glyph:SetGlyph(kind)
         end
+        self.glyphAlone = nil
+        self:LayoutGlyph()
+        paint(self, false)
+        return self
+    end
+
+    --- Places the glyph: centred alone, or before the text when there is
+    --- some (again whenever the text comes or goes).
+    function button:LayoutGlyph()
+        local alone = (self.label:GetText() or "") == ""
+        if not self.glyph or self.glyphAlone == alone then
+            return
+        end
+        self.glyphAlone = alone
         self.glyph:ClearAllPoints()
         self.label:ClearAllPoints()
-        if (self.label:GetText() or "") == "" then
+        if alone then
             self.glyph:SetPoint("CENTER", self, "CENTER", 0, 0)
             self.label:SetPoint("CENTER", self, "CENTER", 0, 0)
         else
@@ -310,8 +325,6 @@ function UI.Button(parent, text, width, height, onClick)
             self.label:SetPoint("LEFT", self.glyph, "RIGHT", 6, 0)
             self.label:SetPoint("RIGHT", self, "RIGHT", -8, 0)
         end
-        paint(self, false)
-        return self
     end
 
     button:SetScript("OnEnter", function(self)
@@ -330,6 +343,7 @@ function UI.Button(parent, text, width, height, onClick)
 
     function button:SetLabel(value)
         self.label:SetText(value)
+        self:LayoutGlyph()
     end
     function button:SetActive(active)
         self.active = active and true or false
@@ -943,6 +957,8 @@ function UI.Cover(parent, size)
     local glyphSize = math.floor(size * 0.4)
     cover.glyph = UI.Glyph(cover, "bars", glyphSize, "textFaint", math.max(1.5, size / 30))
     cover.glyph:SetPoint("BOTTOMLEFT", cover, "BOTTOMLEFT", math.floor(size * 0.12), math.floor(size * 0.12))
+    -- A small tile (a row of a list) is the colour alone.
+    cover.glyph:SetShown(size >= 24)
 
     -- "SOUNDCLOUD" in a corner for a SoundCloud track (large tiles only).
     cover.tag = CreateFrame("Frame", nil, cover)

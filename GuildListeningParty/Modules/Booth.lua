@@ -61,6 +61,7 @@ function Booth:Initialize()
     self.rev = 0 -- counts the changes within the station
     clearProgramme(self)
     self.queue = {} -- song numbers waiting to play, first one next
+    self.history = {} -- song numbers played before the current one, latest last
     self.lastTrack = nil
     self.lastStation = 0
     self.lastAssertAt = nil
@@ -468,6 +469,7 @@ local function reset(self)
     self.generation = self.generation + 1
     clearProgramme(self)
     self.queue = {}
+    self.history = {}
     self.requestedBy = {}
     self.votes = { slot = nil, voters = {} }
     module("Scheduler"):StopTicker(HEARTBEAT_KEY)
@@ -499,6 +501,7 @@ local function start(self, room)
     self.onAirAt, self.lastBeatAt, self.stalledAt = Compat.Uptime(), Compat.Uptime(), nil
     clearProgramme(self)
     self.queue = {}
+    self.history = {}
     module("Scheduler"):StartTicker(HEARTBEAT_KEY, Constants.HEARTBEAT, function()
         self:Heartbeat()
     end)
@@ -713,6 +716,7 @@ function Booth:Inherit(station)
     self.inherited = { id = station.id, name = station.name }
     clearProgramme(self)
     self.queue = {}
+    self.history = {}
     self.requestedBy = {}
     self.votes = { slot = nil, voters = {} }
     -- The programme as the old host left it.
@@ -827,6 +831,17 @@ end
 -- The DJ's controls
 -------------------------------------------------------------------------------
 
+--- Notes that the song `trackId` was played, for "previous song".
+local function remember(self, trackId)
+    if not trackId or trackId == 0 then
+        return
+    end
+    self.history[#self.history + 1] = trackId
+    if #self.history > Constants.HISTORY_LIMIT then
+        table.remove(self.history, 1)
+    end
+end
+
 --- Puts a song on: for everyone at once, "leadTime" seconds from now, from
 --- `offset` seconds into it (0, or one of its join points).
 local function putOn(self, track, offset, keepNext)
@@ -836,6 +851,11 @@ local function putOn(self, track, offset, keepNext)
         -- Only whole seconds are known yet: the real time may be almost a
         -- second later, so allow for it and never cut the lead short.
         beginAt = beginAt + 1
+    end
+    -- Another song replaces the one on (not a jump within it, and not a
+    -- step back, which takes its song off the history instead).
+    if not keepNext and not self.goingBack and self.track ~= track.id then
+        remember(self, self.track)
     end
     self.track = track.id
     self.startAt = beginAt - offset
@@ -894,6 +914,41 @@ function Booth:Seek(position)
     end
     putOn(self, track, offset, true)
     return true
+end
+
+--- Goes back to the song played before this one, for everyone, as the back
+--- button of any player does: the song that was on comes next (at the head
+--- of the queue), so that skipping returns to it.
+function Booth:Previous()
+    if not self.onAir then
+        return false, "offair"
+    end
+    if crossfading(self) then
+        self:Advance() -- the song that is on is the one fading in
+    end
+    local Library = module("Library")
+    local previous
+    while not previous and #self.history > 0 do
+        local id = table.remove(self.history)
+        if Library:Get(id) and id ~= self.track then
+            previous = id
+        end
+    end
+    if not previous then
+        return false, "noprevious"
+    end
+    if self.track ~= 0 and #self.queue < Constants.QUEUE_LIMIT then
+        table.insert(self.queue, 1, self.track)
+    end
+    self.goingBack = true
+    local ok, why = self:Play(previous)
+    self.goingBack = nil
+    return ok, why
+end
+
+--- Whether there is a song to go back to.
+function Booth:HasPrevious()
+    return self.onAir and #self.history > 0
 end
 
 --- Stops the music but stays on air.
@@ -1091,6 +1146,7 @@ function Booth:Advance()
         if self.nextFromQueue and self.queue[1] == self.next then
             table.remove(self.queue, 1)
         end
+        remember(self, self.track)
         self.track, self.startAt, self.duration = self.next, self.nextStartAt, self.nextDuration
         self.offset = 0
         self.lastTrack = self.track

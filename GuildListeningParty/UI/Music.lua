@@ -17,7 +17,9 @@ local Theme = UI.Theme
 local Util = ns.Util
 local L = ns.L
 
-local SIDEBAR_WIDTH = 176
+local SIDEBAR_WIDTH = 170
+local PAD = 16
+local ROW = 22
 
 local function module(name)
     return ns:GetModule(name)
@@ -262,7 +264,7 @@ local function createSourceRow(list)
     local row = CreateFrame("Button", nil, list)
     row.fill = UI.Fill(row, "BACKGROUND", "panelHover", 0)
     row:RegisterForClicks("LeftButtonUp")
-    row.remove = UI.Button(row, "x", 16, 14, function()
+    row.remove = UI.Button(row, "", 16, 16, function()
         local entry = row.item
         if entry and entry.removable then
             local playlist = module("Library"):GetPlaylist(entry.playlist)
@@ -276,9 +278,10 @@ local function createSourceRow(list)
             end
         end
     end)
+    row.remove:SetStyle("ghost"):SetGlyph("close", 9)
     row.remove:SetPoint("RIGHT", row, "RIGHT", -2, 0)
     row.remove:SetTip(L.BOOTH_DELETE_PLAYLIST_TIP)
-    row.count = UI.Label(row, "small", "", "textDim")
+    row.count = UI.Label(row, "small", "", "textFaint")
     row.count:SetPoint("RIGHT", row.remove, "LEFT", -4, 0)
     row.count:SetJustifyH("RIGHT")
     row.label = UI.Label(row, "small", "")
@@ -291,28 +294,31 @@ local function createSourceRow(list)
             choose(self.page, self.item)
         end
     end)
+    -- The source shown has the accent's dark fill; others light up under
+    -- the mouse.
+    local function paint(self, hovered)
+        local name = self.selected and "accentDim" or "panelHover"
+        local r, g, b = Theme.Color(name)
+        self.fill:SetColorTexture(r, g, b, (self.selected or hovered) and 1 or 0)
+    end
     row:SetScript("OnEnter", function(self)
-        if self.item and not self.item.heading then
-            local r, g, b = Theme.Color("panelHover")
-            self.fill:SetColorTexture(r, g, b, 0.7)
-        end
+        paint(self, self.item and not self.item.heading)
     end)
     row:SetScript("OnLeave", function(self)
-        local r, g, b = Theme.Color("panelHover")
-        self.fill:SetColorTexture(r, g, b, self.selected and 0.9 or 0)
+        paint(self, false)
     end)
+    row.Paint = paint
     return row
 end
 
 local function updateSourceRow(row, entry)
     row.item = entry
     row.selected = not entry.heading and row.page.source == entry.key
-    local r, g, b = Theme.Color("panelHover")
-    row.fill:SetColorTexture(r, g, b, row.selected and 0.9 or 0)
+    row:Paint(false)
     row.label:ClearAllPoints()
-    row.label:SetPoint("LEFT", row, "LEFT", entry.heading and 4 or 12, 0)
+    row.label:SetPoint("LEFT", row, "LEFT", entry.heading and 6 or 12, entry.heading and -3 or 0)
     row.label:SetPoint("RIGHT", row.count, "LEFT", -4, 0)
-    row.label:SetText(entry.text)
+    row.label:SetText(entry.heading and entry.text:upper() or entry.text)
     local color = entry.heading and "textFaint" or (entry.dim and "locked" or (row.selected and "accent" or "text"))
     row.label:SetTextColor(Theme.Color(color))
     row.count:SetText(entry.count and tostring(entry.count) or "")
@@ -324,29 +330,32 @@ local function createSongRow(list)
     row.fill = UI.Fill(row, "BACKGROUND", "panelHover", 0)
     row:RegisterForClicks("LeftButtonUp")
 
-    row.add = UI.Button(row, "+", 18, 16, function()
+    row.add = UI.Button(row, "", 20, 18, function()
         if row.item then
             use(row.item, "queue")
         end
     end)
+    row.add:SetStyle("ghost"):SetGlyph("plus", 11)
     row.add:SetPoint("RIGHT", row, "RIGHT", -2, 0)
     row.add:SetTip(L.LIBRARY_QUEUE_TIP)
-    row.play = UI.Button(row, ">", 18, 16, function()
+    row.play = UI.Button(row, "", 20, 18, function()
         if row.item then
             use(row.item, "play")
         end
     end)
-    row.play:SetPoint("RIGHT", row.add, "LEFT", -2, 0)
+    row.play:SetStyle("ghost"):SetGlyph("play", 11)
+    row.play:SetPoint("RIGHT", row.add, "LEFT", -1, 0)
     row.play:SetTip(L.LIBRARY_PLAY_TIP)
-    row.remove = UI.Button(row, "x", 18, 16, function()
+    row.remove = UI.Button(row, "", 20, 18, function()
         local track = row.item
         if track and track.remote and not track.kind then
             module("Library"):RemoveRemote(track.id)
         end
     end)
-    row.remove:SetPoint("RIGHT", row.play, "LEFT", -2, 0)
+    row.remove:SetStyle("ghost"):SetGlyph("close", 10)
+    row.remove:SetPoint("RIGHT", row.play, "LEFT", -1, 0)
     row.remove:SetTip(L.LIBRARY_REMOVE_TIP)
-    row.save = UI.Button(row, L.SC_SAVE, 44, 16, function()
+    row.save = UI.Button(row, L.SC_SAVE, 46, 18, function()
         if row.item then
             use(row.item, "save")
             refresh(row.page)
@@ -355,12 +364,16 @@ local function createSongRow(list)
     row.save:SetPoint("RIGHT", row.add, "RIGHT", 0, 0)
     row.save:SetTip(L.SC_SAVE, L.SC_SAVE_TIP)
 
-    row.info = UI.Label(row, "small", "", "textDim")
+    row.info = UI.Label(row, "small", "", "textFaint")
     row.info:SetPoint("RIGHT", row.remove, "LEFT", -6, 0)
     row.info:SetJustifyH("RIGHT")
 
+    -- The song's colour, as on its cover tile on Now Playing.
+    row.cover = UI.Cover(row, 14)
+    row.cover:SetPoint("LEFT", row, "LEFT", 6, 0)
+
     row.title = UI.Label(row, "small", "")
-    row.title:SetPoint("LEFT", row, "LEFT", 6, 0)
+    row.title:SetPoint("LEFT", row.cover, "RIGHT", 8, 0)
     row.title:SetPoint("RIGHT", row.info, "LEFT", -6, 0)
     row.title:SetWordWrap(false)
 
@@ -410,6 +423,11 @@ local function updateSongRow(row, item)
     local Library = module("Library")
     local onAir = canPlay()
     local view = UI.lastView
+    if item.kind == "track" then
+        row.cover:SetTrack(Library.RemoteId(item.scId))
+    else
+        row.cover:SetTrack(item.kind ~= "playlist" and item.id or nil)
+    end
     if item.kind == "playlist" then
         -- One of the player's SoundCloud playlists: a click opens it.
         row.title:SetText(item.title)
@@ -470,7 +488,8 @@ function UI.BuildMusic(page)
 
     -- Pasting a link.
     page.link = UI.TextBox(page, 380, ns.Constants.URL_MAX_BYTES, L.SC_PASTE_HINT)
-    page.link:SetPoint("TOPLEFT", page, "TOPLEFT", 4, -4)
+    page.link:SetHeight(24)
+    page.link:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -14)
     page.link:SetScript("OnEnter", function(self)
         UI.ShowTooltip(self, L.SC_PASTE_HEADER, L.SC_PASTE_TIP)
     end)
@@ -496,17 +515,18 @@ function UI.BuildMusic(page)
         end
     end
 
-    page.play = UI.Button(page, L.SC_PLAY, 60, 20, function()
+    page.play = UI.Button(page, L.SC_PLAY, 60, 24, function()
         useLink("play")
     end)
+    page.play:SetStyle("primary")
     page.play:SetPoint("LEFT", page.link, "RIGHT", 6, 0)
     page.play:SetTip(L.SC_PLAY, L.SC_PLAY_TIP)
-    page.queue = UI.Button(page, L.SC_QUEUE, 60, 20, function()
+    page.queue = UI.Button(page, L.SC_QUEUE, 60, 24, function()
         useLink("queue")
     end)
     page.queue:SetPoint("LEFT", page.play, "RIGHT", 4, 0)
     page.queue:SetTip(L.SC_QUEUE, L.SC_QUEUE_TIP)
-    page.save = UI.Button(page, L.SC_SAVE, 60, 20, function()
+    page.save = UI.Button(page, L.SC_SAVE, 60, 24, function()
         useLink("save")
     end)
     page.save:SetPoint("LEFT", page.queue, "RIGHT", 4, 0)
@@ -531,7 +551,8 @@ function UI.BuildMusic(page)
             refresh(page)
         end
     end
-    page.request = UI.Button(page, L.SC_REQUEST, 124, 20, request)
+    page.request = UI.Button(page, L.SC_REQUEST, 124, 24, request)
+    page.request:SetStyle("primary")
     page.request:SetPoint("LEFT", page.link, "RIGHT", 6, 0)
     page.request:SetTip(L.SC_REQUEST, L.SC_REQUEST_TIP)
     page.request:Hide()
@@ -546,39 +567,41 @@ function UI.BuildMusic(page)
         end
     end)
 
-    page.getApp = UI.Button(page, L.WELCOME_GET_APP, 130, 18, function()
+    page.getApp = UI.Button(page, L.WELCOME_GET_APP, 130, 20, function()
         UI:ShowAppLink()
     end)
-    page.getApp:SetPoint("TOPRIGHT", page, "TOPRIGHT", -4, -27)
+    page.getApp:SetStyle("primary")
+    page.getApp:SetPoint("TOPRIGHT", page, "TOPRIGHT", -PAD, -44)
     page.getApp:SetTip(L.WELCOME_GET_APP, L.WELCOME_GET_APP_TIP)
 
-    page.statusLine = UI.Label(page, "small", "", "textDim")
-    page.statusLine:SetPoint("TOPLEFT", page.link, "BOTTOMLEFT", 2, -5)
+    page.statusLine = UI.Label(page, "small", "", "textFaint")
+    page.statusLine:SetPoint("TOPLEFT", page.link, "BOTTOMLEFT", 1, -8)
     page.statusLine:SetPoint("RIGHT", page.getApp, "LEFT", -8, 0)
     page.statusLine:SetWordWrap(false)
 
     -- Where to look.
     page.sidebar = UI.Box(page)
-    page.sidebar:SetPoint("TOPLEFT", page, "TOPLEFT", 2, -44)
-    page.sidebar:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 2, 2)
+    page.sidebar:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -70)
+    page.sidebar:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", PAD, 14)
     page.sidebar:SetWidth(SIDEBAR_WIDTH)
-    page.sources = UI.List(page.sidebar, 19, function(list)
+    page.sources = UI.List(page.sidebar, ROW, function(list)
         local row = createSourceRow(list)
         row.page = page
         return row
     end, updateSourceRow)
     page.sources.fallbackHeight = 340
-    page.sources:SetPoint("TOPLEFT", page.sidebar, "TOPLEFT", 2, -4)
-    page.sources:SetPoint("BOTTOMRIGHT", page.sidebar, "BOTTOMRIGHT", 2, 4)
+    page.sources:SetPoint("TOPLEFT", page.sidebar, "TOPLEFT", 4, -6)
+    page.sources:SetPoint("BOTTOMRIGHT", page.sidebar, "BOTTOMRIGHT", 4, 6)
 
     -- What is there.
     local panel = UI.Box(page)
-    panel:SetPoint("TOPLEFT", page.sidebar, "TOPRIGHT", 6, 0)
-    panel:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -2, 2)
+    panel:SetPoint("TOPLEFT", page.sidebar, "TOPRIGHT", 12, 0)
+    panel:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -PAD, 14)
     page.panel = panel
 
     page.search = UI.TextBox(panel, 150, 80, L.MUSIC_FILTER_HINT)
-    page.search:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -8, -6)
+    page.search:SetHeight(22)
+    page.search:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -8, -7)
     page.search.onChange = function()
         if not (page.source or ""):find("^sc:") then
             page.list.offset = 0
@@ -596,7 +619,7 @@ function UI.BuildMusic(page)
     page.listHeader = UI.Label(panel, "header", "", "heading")
     page.listHeader:SetWordWrap(false)
 
-    page.saveAll = UI.Button(panel, L.SC_SAVE_ALL, 70, 18, function()
+    page.saveAll = UI.Button(panel, L.SC_SAVE_ALL, 70, 22, function()
         local entries = {}
         for _, item in ipairs(playableItems(page)) do
             local entry = ns.SlashCommands.SaveTrack(item)
@@ -631,24 +654,31 @@ function UI.BuildMusic(page)
     page.saveAll:SetPoint("RIGHT", page.search, "LEFT", -6, 0)
     page.saveAll:SetTip(L.SC_SAVE_ALL, L.SC_SAVE_ALL_TIP)
 
-    page.backButton = UI.Button(panel, L.SC_BACK, 54, 18, function()
+    page.backButton = UI.Button(panel, L.SC_BACK, 54, 22, function()
         goBack(page)
     end)
     page.backButton:SetPoint("RIGHT", page.saveAll, "LEFT", -4, 0)
 
     page.empty = UI.Label(panel, "small", "", "textDim")
-    page.empty:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, -36)
+    page.empty:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, -40)
     page.empty:SetPoint("RIGHT", panel, "RIGHT", -10, 0)
     page.empty:SetWordWrap(true)
     page.empty:SetJustifyV("TOP")
 
-    page.list = UI.List(panel, 20, function(list)
+    -- A line under the heading, as under a table's header.
+    panel.line = panel:CreateTexture(nil, "BORDER")
+    panel.line:SetColorTexture(Theme.Color("borderDim"))
+    panel.line:SetHeight(1)
+    panel.line:SetPoint("TOPLEFT", panel, "TOPLEFT", 1, -36)
+    panel.line:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -1, -36)
+
+    page.list = UI.List(panel, ROW, function(list)
         local row = createSongRow(list)
         row.page = page
         return row
     end, updateSongRow)
-    page.list.fallbackHeight = 320
-    page.list:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -32)
+    page.list.fallbackHeight = 300
+    page.list:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -40)
     page.list:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -2, 4)
     return page
 end
@@ -714,7 +744,7 @@ function UI.RefreshMusic(page)
         rightOf = page.saveAll
     end
     page.listHeader:ClearAllPoints()
-    page.listHeader:SetPoint("TOPLEFT", page.panel, "TOPLEFT", 10, -9)
+    page.listHeader:SetPoint("TOPLEFT", page.panel, "TOPLEFT", 10, -12)
     page.listHeader:SetPoint("RIGHT", rightOf, "LEFT", -8, 0)
 
     local items, title

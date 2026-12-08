@@ -296,6 +296,8 @@ Constants.CVAR_BACKGROUND_SOUND = "Sound_EnableSoundWhenGameIsInBG"
 
 Constants.MAX_ERROR_LOG = 20
 Constants.QUEUE_LIMIT = 50
+-- Songs the DJ's booth remembers having played, for "previous song".
+Constants.HISTORY_LIMIT = 20
 
 -------------------------------------------------------------------------------
 -- The bridge to the companion app (docs/BRIDGE.md is the contract)

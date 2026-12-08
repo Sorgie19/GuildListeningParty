@@ -257,7 +257,7 @@ T.describe("Fight music: in a fight", function()
         local page = net.Mo.ns.UI.window.pages.now
         T.equal(page.now.status:GetText(), "Fight music: Olive's Station")
         T.equal(page.now.title:GetText(), "Song Two")
-        T.contains(net.Mo.ns.UI.Mini.frame.song:GetText(), "Fight music")
+        T.contains(net.Mo.ns.UI.Mini.frame.sub:GetText(), "Fight music")
         T.contains(net.Mo.ns.UI.Mini.frame.song:GetText(), "Song Two")
         fire(net, "ENCOUNTER_END", "Mo")
         net:Advance(0.5)

@@ -22,8 +22,10 @@ local PROGRESS_KEY = "ui.progress"
 local PAGES = { "now", "music", "stations", "settings" }
 -- Older page names, still accepted.
 local ALIASES = { station = "now", soundcloud = "music", listeners = "stations" }
-local STATION_ROW = 22
-local STATION_ROWS = 6
+local STATION_ROW = 44
+local STATION_ROWS = 4
+local LISTENER_ROW = 24
+local PAD = 16
 
 local function module(name)
     return ns:GetModule(name)
@@ -35,11 +37,16 @@ end
 
 local function createStationRow(list)
     local row = CreateFrame("Frame", nil, list)
-    row.marker = UI.Label(row, "small", L.STATIONS_HEARD, "accent")
-    row.marker:SetPoint("LEFT", row, "LEFT", 4, 0)
-    row.marker:SetWidth(10)
+    row.fill = UI.Fill(row, "BACKGROUND", "panel")
+    row.line = row:CreateTexture(nil, "BORDER")
+    row.line:SetColorTexture(Theme.Color("borderDim"))
+    row.line:SetHeight(1)
+    row.line:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+    row.line:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+    row.cover = UI.Cover(row, 30)
+    row.cover:SetPoint("LEFT", row, "LEFT", 8, 0)
 
-    row.close = UI.Button(row, L.STATIONS_END, 40, 18, function()
+    row.close = UI.Button(row, L.STATIONS_END, 44, 22, function()
         local item = row.item
         if item then
             UI.Confirm(string.format(L.STATIONS_CONFIRM_END, item.name), function()
@@ -47,35 +54,49 @@ local function createStationRow(list)
             end)
         end
     end)
-    row.close:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+    row.close:SetStyle("danger")
+    row.close:SetPoint("RIGHT", row, "RIGHT", -8, 0)
     row.close:SetTip(L.STATIONS_END, L.STATIONS_END_TIP)
 
-    row.tune = UI.Button(row, L.STATIONS_TUNE, 64, 18, function()
+    row.tune = UI.Button(row, L.STATIONS_TUNE, 66, 22, function()
         if row.item then
             ns.SlashCommands.TuneTo(row.item.key)
         end
     end)
-    row.tune:SetPoint("RIGHT", row.close, "LEFT", -4, 0)
+    row.tune:SetPoint("RIGHT", row.close, "LEFT", -6, 0)
     row.tune:SetTip(L.STATIONS_TUNE, L.STATIONS_TUNE_TIP)
 
-    row.count = UI.Label(row, "small", "", "textDim")
-    row.count:SetPoint("RIGHT", row.tune, "LEFT", -8, 0)
-    row.count:SetWidth(76)
+    -- The station heard here: a tag where its Tune in would be.
+    row.marker = CreateFrame("Frame", nil, row)
+    row.marker:SetSize(72, 22)
+    row.marker:SetPoint("RIGHT", row.close, "LEFT", -6, 0)
+    row.marker.fill = UI.Fill(row.marker, "BACKGROUND", "accentDim")
+    row.marker.dot = row.marker:CreateTexture(nil, "ARTWORK")
+    row.marker.dot:SetColorTexture(Theme.Color("accent"))
+    row.marker.dot:SetSize(6, 6)
+    row.marker.dot:SetPoint("LEFT", row.marker, "LEFT", 9, 0)
+    row.marker.label = UI.Label(row.marker, "button", L.STATIONS_HEARD, "accent")
+    row.marker.label:SetPoint("LEFT", row.marker.dot, "RIGHT", 6, 0)
+
+    row.count = UI.Label(row, "small", "", "textFaint")
+    row.count:SetPoint("RIGHT", row.tune, "LEFT", -12, 0)
+    row.count:SetWidth(80)
     row.count:SetJustifyH("RIGHT")
 
-    row.name = UI.Label(row, "small", "")
-    row.name:SetPoint("LEFT", row.marker, "RIGHT", 4, 0)
-    row.name:SetWidth(170)
+    -- The station's name above; its DJ and song below.
+    row.name = UI.Label(row, "strong", "")
+    row.name:SetPoint("TOPLEFT", row.cover, "TOPRIGHT", 10, 0)
+    row.name:SetPoint("RIGHT", row.count, "LEFT", -10, 0)
     row.name:SetWordWrap(false)
 
     row.dj = UI.Label(row, "small", "", "textDim")
-    row.dj:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
+    row.dj:SetPoint("BOTTOMLEFT", row.cover, "BOTTOMRIGHT", 10, 0)
     row.dj:SetWidth(110)
     row.dj:SetWordWrap(false)
 
-    row.song = UI.Label(row, "small", "", "textDim")
-    row.song:SetPoint("LEFT", row.dj, "RIGHT", 6, 0)
-    row.song:SetPoint("RIGHT", row.count, "LEFT", -6, 0)
+    row.song = UI.Label(row, "small", "", "textFaint")
+    row.song:SetPoint("LEFT", row.dj, "RIGHT", 8, 0)
+    row.song:SetPoint("RIGHT", row.count, "LEFT", -10, 0)
     row.song:SetWordWrap(false)
     return row
 end
@@ -94,6 +115,9 @@ local function updateStationRow(row, station)
     end
     row.name:SetText(name)
     row.name:SetTextColor(Theme.Color(station.tuned and "accent" or "text"))
+    row.cover:SetTrack(station.trackId)
+    local r, g, b = Theme.Color(station.tuned and "panelRaised" or "panel")
+    row.fill:SetColorTexture(r, g, b, 1)
     row.dj:SetText(station.djName)
     local song = ""
     if station.lost then
@@ -113,8 +137,17 @@ end
 
 local function createListenerRow(list)
     local row = CreateFrame("Frame", nil, list)
+    row.line = row:CreateTexture(nil, "BORDER")
+    row.line:SetColorTexture(Theme.Color("borderDim"))
+    row.line:SetHeight(1)
+    row.line:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+    row.line:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+    -- A square of colour before each name: the accent for you and the crew.
+    row.dot = row:CreateTexture(nil, "ARTWORK")
+    row.dot:SetSize(8, 8)
+    row.dot:SetPoint("LEFT", row, "LEFT", 8, 0)
     -- The host makes a listener a co-DJ, or no longer one.
-    row.codj = UI.Button(row, "", 64, 16, function()
+    row.codj = UI.Button(row, "", 64, 20, function()
         local item = row.item
         if item then
             ns.SlashCommands.SetCoDJ(item.key, item.crew ~= nil)
@@ -122,7 +155,7 @@ local function createListenerRow(list)
     end)
     row.codj:SetPoint("RIGHT", row, "RIGHT", -2, 0)
     row.name = UI.Label(row, "small", "")
-    row.name:SetPoint("LEFT", row, "LEFT", 6, 0)
+    row.name:SetPoint("LEFT", row.dot, "RIGHT", 10, 0)
     row.name:SetPoint("RIGHT", row.codj, "LEFT", -6, 0)
     row.name:SetWordWrap(false)
     return row
@@ -135,7 +168,9 @@ local function updateListenerRow(row, listener)
         name = string.format(L.LISTENER_CODJ, name, listener.crew)
     end
     row.name:SetText(name)
-    row.name:SetTextColor(Theme.Color((listener.me or listener.crew) and "accent" or "text"))
+    local marked = listener.me or listener.crew
+    row.name:SetTextColor(Theme.Color(marked and "accent" or "text"))
+    row.dot:SetColorTexture(Theme.Color(marked and "accent" or "borderHover"))
     row.codj:SetShown(listener.hosting == true and not listener.me)
     if listener.crew then
         row.codj:SetLabel(L.STATIONS_CODJ_REMOVE)
@@ -147,37 +182,37 @@ local function updateListenerRow(row, listener)
 end
 
 local function buildStations(page)
-    page.stationsHeader = UI.Section(page, "", 600)
-    page.stationsHeader:SetPoint("TOPLEFT", page, "TOPLEFT", 12, -8)
+    page.stationsHeader = UI.Section(page, "", 596)
+    page.stationsHeader:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -14)
 
     page.stations = UI.List(page, STATION_ROW, createStationRow, updateStationRow)
     page.stations.fallbackHeight = STATION_ROW * STATION_ROWS
-    page.stations:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", -8, -8)
-    page.stations:SetPoint("RIGHT", page, "RIGHT", -2, 0)
+    page.stations:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", 0, -10)
+    page.stations:SetPoint("RIGHT", page, "RIGHT", -PAD + 8, 0)
     page.stations:SetHeight(STATION_ROW * STATION_ROWS)
 
     page.stationsEmpty = UI.Label(page, "small", L.STATIONS_EMPTY, "textDim")
-    page.stationsEmpty:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", 0, -10)
-    page.stationsEmpty:SetPoint("RIGHT", page, "RIGHT", -12, 0)
+    page.stationsEmpty:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", 0, -12)
+    page.stationsEmpty:SetPoint("RIGHT", page, "RIGHT", -PAD, 0)
 
-    page.listHeader = UI.Section(page, "", 600)
-    page.listHeader:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", 0, -(STATION_ROW * STATION_ROWS + 24))
+    page.listHeader = UI.Section(page, "", 596)
+    page.listHeader:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", 0, -(STATION_ROW * STATION_ROWS + 30))
 
     page.empty = UI.Label(page, "small", "", "textDim")
-    page.empty:SetPoint("TOPLEFT", page.listHeader, "BOTTOMLEFT", 0, -10)
-    page.empty:SetPoint("RIGHT", page, "RIGHT", -12, 0)
+    page.empty:SetPoint("TOPLEFT", page.listHeader, "BOTTOMLEFT", 0, -12)
+    page.empty:SetPoint("RIGHT", page, "RIGHT", -PAD, 0)
     page.empty:SetWordWrap(true)
 
-    page.hint = UI.Label(page, "small", "", "textDim")
-    page.hint:SetSize(600, 30)
-    page.hint:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 12, 4)
+    page.hint = UI.Label(page, "small", "", "textFaint")
+    page.hint:SetSize(596, 30)
+    page.hint:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", PAD, 8)
     page.hint:SetWordWrap(true)
     page.hint:SetJustifyV("TOP")
 
-    page.list = UI.List(page, 20, createListenerRow, updateListenerRow)
+    page.list = UI.List(page, LISTENER_ROW, createListenerRow, updateListenerRow)
     page.list.fallbackHeight = 100
-    page.list:SetPoint("TOPLEFT", page.listHeader, "BOTTOMLEFT", -2, -8)
-    page.list:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -2, 40)
+    page.list:SetPoint("TOPLEFT", page.listHeader, "BOTTOMLEFT", 0, -8)
+    page.list:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -PAD + 8, 42)
     return page
 end
 

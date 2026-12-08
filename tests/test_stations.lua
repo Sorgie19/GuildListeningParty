@@ -554,7 +554,7 @@ T.describe("Stations: names", function()
         )
         ctx.wow:Advance(5)
         T.equal(page.now.status:GetText(), "On air: Deep Cuts (Dee Jay)")
-        T.contains(ctx.ns.UI.Mini.frame.song:GetText(), "Deep Cuts")
+        T.contains(ctx.ns.UI.Mini.frame.sub:GetText(), "Deep Cuts")
         -- The minimap tooltip says it the same way.
         local button = ctx.ns.UI.minimapButton
         button:GetScript("OnEnter")(button)

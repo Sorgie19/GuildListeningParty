@@ -22,6 +22,14 @@ for players: what changed for them, in plain words.
   completely and start it again after updating, so the game finds the new
   font; until then the window uses the game's own fonts.
 
+### Added
+
+- **Back and forward in the mini player, for the DJ.** The back arrow
+  starts the song again for everyone; click it twice quickly to go back to
+  the song before, and the one you left plays next. The forward arrow skips
+  to the next song. Listeners see their vote to skip there, as an arrow
+  with the count.
+
 ## [0.4.4] - 2026-12-08
 
 ### Changed

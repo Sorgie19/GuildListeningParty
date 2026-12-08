@@ -45,8 +45,21 @@ function SlashCommands.BoothResult(ok, reason)
         say(L.BOOTH_MSG_NO_SEEK)
     elseif reason == "nosong" then
         say(L.BOOTH_MSG_NO_SONG)
+    elseif reason == "noprevious" then
+        say(L.BOOTH_MSG_NO_PREVIOUS)
     end
     return false
+end
+
+--- The DJ's back button: starts the song that is on again from its
+--- beginning, for everyone.
+function SlashCommands.Restart()
+    return SlashCommands.BoothResult(module("Booth"):Seek(0))
+end
+
+--- The DJ's back button, pressed twice: the song played before this one.
+function SlashCommands.Previous()
+    return SlashCommands.BoothResult(module("Booth"):Previous())
 end
 
 --- Plays a song now (the DJ), or asks the host to play it next (a co-DJ of

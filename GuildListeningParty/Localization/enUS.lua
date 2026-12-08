@@ -355,6 +355,7 @@ L.BOOTH_MSG_NOT_ON_AIR = "Go on air first (/glp dj)."
 L.BOOTH_MSG_UNKNOWN_SONG = "That song is not in the library."
 L.BOOTH_MSG_NO_SEEK = "This song can only be played from its start: it has no join pieces."
 L.BOOTH_MSG_NO_SONG = "No song is on."
+L.BOOTH_MSG_NO_PREVIOUS = "There is no song before this one yet."
 L.CMD_MSG_SEEK = "Jumping to %s for everyone."
 L.CMD_MSG_SEEK_USAGE = "Say where, as minutes:seconds or as seconds: /glp seek 30:00"
 L.BOOTH_MSG_QUEUE_FULL = "The queue is full."
@@ -451,7 +452,7 @@ L.STATIONS_TUNE_TIP = "Hear this station. It stays your pick until it ends; then
 L.STATIONS_END = "End"
 L.STATIONS_END_TIP = "Officers: end this station for everyone. Its DJ goes off air."
 L.STATIONS_CONFIRM_END = "End the station %s for everyone?"
-L.STATIONS_HEARD = ">"
+L.STATIONS_HEARD = "Listening"
 L.STATIONS_LISTENING = "%d listening"
 L.STATIONS_PARTY = "Party: %s"
 L.STATIONS_YOURS = "%s (yours)"
@@ -587,6 +588,8 @@ L.SET_MINI_PLAYER_TIP =
 
 -- Mini player -----------------------------------------------------------------
 L.MINI_OPEN = "Open"
+L.MINI_BACK = "Back"
+L.MINI_BACK_TIP = "Click once to start this song again for everyone. Click twice quickly to go back to the song before it."
 L.MINI_OPEN_TIP = "Open the Guild Listening Party window"
 L.MINI_CLOSE_TIP = "Hide this until the next set (Settings can turn it off for good)"
 
