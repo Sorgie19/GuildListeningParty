@@ -48,7 +48,7 @@ L.CMD_MSG_ELSEWHERE_PARTY = "Your party's station is on air too (%s). Type /glp 
 L.CMD_MSG_PREFER_GUILD = "When your party and your guild are both on air, you hear your guild."
 L.CMD_MSG_PREFER_PARTY = "When your party and your guild are both on air, you hear your party."
 L.CMD_MSG_PREFER_USAGE = "Say which: /glp prefer party, or /glp prefer guild."
-L.CMD_MSG_DJ_USAGE = "Say who to play for: /glp dj party, or /glp dj guild. Plain /glp dj picks for you."
+L.CMD_MSG_DJ_USAGE = "Say who to play for: /glp dj party, /glp dj guild or /glp dj global. Plain /glp dj picks for you."
 L.CMD_MSG_SONGS = "%d song(s) in the library:"
 L.CMD_MSG_SONG_NOT_FOUND = "No song matches that. Type /glp songs for the list."
 L.CMD_MSG_SONG_AMBIGUOUS = "More than one song matches that. Use its number from /glp songs."
@@ -202,7 +202,7 @@ L.BOOTH_VOTES = "Votes to skip this song: %d of %d listening."
 L.BOOTH_MSG_VOTED_SKIP = "Your listeners voted to skip the song (%d of %d)."
 L.HELP_SONGS = "list the songs in the library"
 L.HELP_DJ =
-    "start your station, or end it when you are on air (/glp dj party plays for your party, /glp dj guild for your guild)"
+    "start your station, or end it when you are on air (/glp dj party plays for your party, /glp dj guild for your guild, /glp dj global for everybody)"
 L.HELP_PREFER =
     "which station you hear when your party and your guild are both on air (/glp prefer party, /glp prefer guild)"
 L.HELP_PLAY = "DJ: play a song now, by number or title; add a time to begin partway (/glp play 3, /glp play 3 30:00)"
@@ -630,3 +630,60 @@ L.MSG_APP_OLD =
     "Your companion app (%s) is an old one that cannot update itself. Get the new one, which keeps itself and this addon up to date: type /glp app."
 L.MSG_ADDON_WAITING =
     "Guild Listening Party %s is installed, but the game is still running %s. Exit WoW completely and start it again to load it."
+
+-- Global stations (docs/GLOBAL.md) ---------------------------------------------
+L.TAB_GLOBAL = "Global"
+L.ROOM_GLOBAL = "Global"
+L.GLOBAL_HEADER = "Global stations (%d)"
+L.GLOBAL_INTRO =
+    "Stations for everybody with Guild Listening Party and the companion app, whatever their guild or realm. Their DJs are known by their SoundCloud name."
+L.GLOBAL_REFRESH = "Refresh"
+L.GLOBAL_REFRESH_TIP =
+    "Asks the website for the list again. It also refreshes by itself every minute while this page is open."
+L.GLOBAL_TUNE_TIP = "Hear this station. Its songs come through your companion app."
+L.GLOBAL_REPORT = "Report"
+L.GLOBAL_REPORT_TIP = "Tell the website's keepers that this station is offensive or spam."
+L.GLOBAL_YOURS = "Yours"
+L.GLOBAL_TUNING = "Tuning in"
+L.GLOBAL_EMPTY = "No global station is on air right now. Start one on Now Playing: Play for, Global."
+L.GLOBAL_EMPTY_LOADING = "Asking the website for the global stations."
+L.GLOBAL_EMPTY_FAILED = "The website did not answer. Try Refresh in a moment."
+L.GLOBAL_EMPTY_NO_APP =
+    "Global stations come through the companion app. Start it (version 0.6.0 or newer) to see them: type /glp app if you do not have it."
+L.GLOBAL_EMPTY_OLD_APP =
+    "Your companion app is too old for global stations. It updates itself: restart it to get version 0.6.0 or newer."
+L.GLOBAL_HINT =
+    "To play your own global station: Now Playing, Play for: Global. Report a station that is offensive or spam."
+L.GLOBAL_HINT_SIGNIN = "To play your own global station, sign in to SoundCloud first (Settings, SoundCloud)."
+L.GLOBAL_CONFIRM_REPORT = 'Report the global station "%s" to the website\'s keepers as offensive or spam?'
+L.GLOBAL_MSG_REPORTED = "Thanks: the station was reported."
+L.GLOBAL_MSG_TUNING = "Tuning in: the station's songs come through the companion app in a few seconds."
+L.GLOBAL_MSG_NO_ANSWER = "That global station did not answer. It may have just ended."
+L.LISTENERS_GLOBAL = "The listeners of a global station are counted, not named."
+L.NOW_ON_AIR_GLOBAL = "On air, global: %s (%s)"
+L.NOW_ON_AIR_YOU_GLOBAL = "On air, global: %s (you)"
+L.BOOTH_START_GLOBAL = "Start global station"
+L.BOOTH_END_GLOBAL = "End global station"
+L.BOOTH_NEXT_OFF_AIR_GLOBAL =
+    "Start your global station, then click a song: anybody with the addon and the companion app can tune in."
+L.BOOTH_ON_AIR_GLOBAL_HINT =
+    "Your station is on the global list: %d listening. Click a song on the Music tab to play it."
+L.BOOTH_HINT_GLOBAL_SIGNIN =
+    "To DJ a global station, sign in to SoundCloud (Settings, SoundCloud): a global DJ is known by their SoundCloud name."
+L.BOOTH_HINT_GLOBAL_NOAPP = "Global stations need the companion app (version 0.6.0 or newer) running."
+L.BOOTH_MSG_ON_AIR_GLOBAL =
+    "Your global station is on air: %s. Everybody with Guild Listening Party and the companion app can tune in."
+L.BOOTH_MSG_GLOBAL_SIGNIN = "Your global station went off air: you are no longer signed in to SoundCloud."
+L.BOOTH_MSG_GLOBAL_NOAPP = "Your global station went off air: the companion app stopped."
+L.BOOTH_MSG_GLOBAL_BANNED = "Your global station went off air: this SoundCloud account may not DJ global stations."
+L.BOOTH_MSG_GLOBAL_REMOVED = "The website's keepers took your global station off the list."
+L.BOOTH_MSG_GLOBAL_NAME = "The website would not list that station name. Your station is called %s instead."
+L.BOOTH_MSG_GLOBAL_NAME_OFF = "The website would not list your global station under its name, so it went off air."
+L.BOOTH_MSG_GLOBAL_OFFLINE = "Your global station cannot reach the website right now. The companion app keeps trying."
+L.BOOTH_MSG_GLOBAL_BACK = "Your global station is back on the list."
+L.HELP_GLOBAL =
+    "the global stations: /glp global lists them, /glp global 2 tunes in to the second, /glp global report 2 reports it"
+L.CMD_MSG_GLOBAL = "Global stations on air: %d"
+L.CMD_MSG_GLOBAL_HINT = "Type /glp global and a number or a name to tune in."
+L.CMD_MSG_GLOBAL_UNKNOWN = "No global station by that number or name. Type /glp global to list them."
+L.CMD_MSG_GLOBAL_SEVERAL = "More than one global station matches that. Use its number."

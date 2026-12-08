@@ -46,6 +46,7 @@ Modules\Requests.lua
 Modules\Crew.lua
 Modules\Fight.lua
 Modules\Companion.lua
+Modules\Global.lua
 
 # Commands and diagnostics
 Core\Diagnostics.lua
@@ -57,6 +58,7 @@ UI\Components.lua
 UI\NowPlaying.lua
 UI\Music.lua
 UI\Settings.lua
+UI\Global.lua
 UI\MainFrame.lua
 UI\MiniPlayer.lua
 UI\Welcome.lua

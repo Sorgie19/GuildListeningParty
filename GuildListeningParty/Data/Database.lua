@@ -71,7 +71,7 @@ local SCHEMA = {
     -- Which station plays here when the party and the guild are both on air.
     preferRoom = { default = "party", valid = oneOf(Constants.ROOMS) },
     -- DJ: who a set is for when the player could play for either.
-    djRoom = { default = "guild", valid = oneOf(Constants.ROOMS) },
+    djRoom = { default = "guild", valid = oneOf(Constants.DJ_ROOMS) },
     -- DJ: the playlist the booth plays from; 0 is every song.
     playlist = { default = 0, valid = wholeNumber(0, Constants.MAX_TRACK_ID) },
     -- DJ: seconds between picking a song and its start for everyone.

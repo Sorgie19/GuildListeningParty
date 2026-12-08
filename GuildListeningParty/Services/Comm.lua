@@ -712,6 +712,15 @@ function Comm:Queue(messageType, text, room, keepAll)
         return false
     end
     room = room or "guild"
+    if room == Constants.GLOBAL_ROOM then
+        -- The global room has no chat channel: the companion app carries it
+        -- (docs/GLOBAL.md), at once and outside the game's limit.
+        local sent = ns:GetModule("Global"):Send(text)
+        if sent then
+            bump(self.counters.sent, messageType)
+        end
+        return sent
+    end
     local replaced = false
     for _, entry in ipairs(keepAll and {} or self.queue) do
         if entry.type == messageType and entry.room == room and not entry.keepAll then
@@ -857,6 +866,9 @@ end
 
 --- Logout: one last message, straight out, because no timer will run again.
 local function sendNow(self, text, room)
+    if room == Constants.GLOBAL_ROOM then
+        return text ~= nil and ns:GetModule("Global"):Send(text)
+    end
     local channel = ns:GetModule("Roster"):GetChannel(room or "guild")
     if not text or not channel or not self.prefixRegistered or Compat.InChatLockdown() then
         return false
@@ -995,7 +1007,48 @@ function Comm:OnAddonMessage(prefix, text, channel, sender)
         return
     end
     bump(self.counters.received, message.type)
+    self:Dispatch(senderKey, message, room)
+end
 
+-- What the global room carries to this copy: the messages of the station
+-- it follows. Requests, votes, co-DJs and the guild's own messages do not
+-- exist there (docs/GLOBAL.md).
+local GLOBAL_TYPES = {
+    [MSG.STATE] = true,
+    [MSG.END] = true,
+    [MSG.TRACK] = true,
+    [MSG.UPNEXT] = true,
+    [MSG.FIGHT] = true,
+}
+
+--- A message of the global station this copy follows, which the companion
+--- app passed on (Modules/Global.lua). `senderKey` is its DJ's global key
+--- ("@sc123456"): the website vouched for who that is.
+function Comm:OnGlobalMessage(senderKey, text)
+    local rejected = self.counters.rejected
+    if type(text) ~= "string" or text:find("%c") then
+        bump(rejected, "malformed")
+        return
+    end
+    if flooding(self, senderKey) then
+        bump(rejected, "flood")
+        return
+    end
+    local message, reason = Comm.Decode(text)
+    if not message then
+        bump(rejected, reason)
+        return
+    end
+    if not GLOBAL_TYPES[message.type] then
+        bump(rejected, "wrong_channel")
+        return
+    end
+    bump(self.counters.received, message.type)
+    self:Dispatch(senderKey, message, Constants.GLOBAL_ROOM)
+end
+
+--- Hands a message that passed every check to the module it is for.
+function Comm:Dispatch(senderKey, message, room)
     if message.type == MSG.STATE then
         ns:GetModule("Updates"):Note(message.version)
         ns:GetModule("Station"):OnState(senderKey, message, room)

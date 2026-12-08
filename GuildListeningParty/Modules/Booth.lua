@@ -80,6 +80,11 @@ end
 --- leader, 1 everybody else in it, 0 when in no party.
 local function tierIn(room)
     local Roster = module("Roster")
+    if room == Constants.GLOBAL_ROOM then
+        -- Anybody whose app carries the global room and who is signed in to
+        -- SoundCloud; nobody has more say there than anybody else.
+        return module("Global"):CanDJ() and 1 or 0
+    end
     if room == "party" then
         if not Roster:InGroup() then
             return 0
@@ -108,6 +113,9 @@ function Booth:GetRoom()
     if tierIn(wanted) > 0 then
         return wanted
     end
+    if wanted == Constants.GLOBAL_ROOM and module("Global"):IsAvailable() then
+        return wanted -- picked, but not signed in yet: the booth says so
+    end
     for _, room in ipairs(Constants.ROOMS) do
         if tierIn(room) > 0 then
             return room
@@ -125,6 +133,9 @@ end
 --- "nogroup".
 function Booth:CanDJ(room)
     room = room or self:GetRoom()
+    if room == Constants.GLOBAL_ROOM then
+        return module("Global"):CanDJ() -- or "noapp", "signin"
+    end
     if tierIn(room) > 0 then
         return true
     end
@@ -156,6 +167,16 @@ function Booth:GetStationName()
         ns.Util.CleanName(ns.Settings:Get("stationName"), Constants.STATION_NAME_LENGTH, Constants.STATION_NAME_BYTES)
     if name ~= "" then
         return name
+    end
+    return self:DefaultName()
+end
+
+--- What the player's station is called until they name it: "<Name>'s
+--- Station", or for the global room "<SoundCloud name>'s Station" (no
+--- character name leaves the game).
+function Booth:DefaultName(room)
+    if (room or self:GetRoom()) == Constants.GLOBAL_ROOM then
+        return module("Global"):DefaultName()
     end
     return module("Station"):DefaultName(module("Roster"):GetPlayerKey() or "?")
 end
@@ -245,6 +266,7 @@ end
 --- The programme as a STATE message's fields.
 function Booth:Snapshot()
     local votes = tally(self)
+    local global = self.room == Constants.GLOBAL_ROOM
     return {
         station = self.station,
         name = self:GetStationName(),
@@ -257,15 +279,16 @@ function Booth:Snapshot()
         nextDuration = self.nextDuration,
         offset = self.offset,
         flags = (tierIn(self.room) == 2 and Constants.FLAG_LEADER or 0)
-            + (ns.Settings:Get("takeRequests") and Constants.FLAG_REQUESTS or 0)
+            + (ns.Settings:Get("takeRequests") and not global and Constants.FLAG_REQUESTS or 0)
             + (self:IsSilent() and Constants.FLAG_SILENT or 0),
         version = Compat.GetAddOnVersion(),
         -- Counted afresh for every message (heartbeats and answers to a
         -- QUERY included), so that a newcomer knows the busiest station
         -- from the answers alone.
         listeners = math.min(module("Audience"):CountFor(self.room, self.station, false), Constants.MAX_LISTENERS),
-        skip = skipMode(),
-        votes = math.min(votes, Constants.MAX_VOTES),
+        -- A global station takes no requests and no votes (docs/GLOBAL.md).
+        skip = global and 0 or skipMode(),
+        votes = global and 0 or math.min(votes, Constants.MAX_VOTES),
         -- The setting, or the overlap already announced when that is more
         -- (the setting was lowered meanwhile): listeners check the one
         -- against the other.
@@ -507,6 +530,9 @@ local function start(self, room)
     end)
     if room == "party" then
         say(ns.L.BOOTH_MSG_ON_AIR_PARTY)
+    elseif room == Constants.GLOBAL_ROOM then
+        self.globalNoted = nil
+        say(ns.L.BOOTH_MSG_ON_AIR_GLOBAL, self:GetStationName())
     else
         say(ns.L.BOOTH_MSG_ON_AIR, self:GetStationName())
     end
@@ -543,6 +569,12 @@ function Booth:Request(room)
     end
     if module("Library"):Count() == 0 then
         return "empty"
+    end
+    if room == Constants.GLOBAL_ROOM then
+        -- Nobody holds the global air and nothing has to be asked first:
+        -- the website keeps the numbers apart (GSTATUS "taken" renumbers).
+        start(self, room)
+        return "started"
     end
     if module("Comm"):IsBlocked() then
         return "lockdown"
@@ -640,6 +672,16 @@ function Booth:GoOffAir(reason, byKey)
         say(ns.L.BOOTH_MSG_LEFT_PARTY)
     elseif reason == "closed" then
         say(ns.L.BOOTH_MSG_CLOSED, module("Roster"):Display(byKey or "?"))
+    elseif reason == "signin" then
+        say(ns.L.BOOTH_MSG_GLOBAL_SIGNIN)
+    elseif reason == "noapp" then
+        say(ns.L.BOOTH_MSG_GLOBAL_NOAPP)
+    elseif reason == "banned" then
+        say(ns.L.BOOTH_MSG_GLOBAL_BANNED)
+    elseif reason == "removed" then
+        say(ns.L.BOOTH_MSG_GLOBAL_REMOVED)
+    elseif reason == "name" then
+        say(ns.L.BOOTH_MSG_GLOBAL_NAME_OFF)
     elseif handover then
         say(ns.L.BOOTH_MSG_HANDED_OVER)
     else
@@ -775,7 +817,52 @@ end
 
 --- The DJ may no longer play for the room the set is for: off air.
 local function stepOut(self)
+    if self.room == Constants.GLOBAL_ROOM then
+        local _, why = self:CanDJ(self.room)
+        self:GoOffAir(why == "signin" and "signin" or "noapp")
+        return
+    end
     self:GoOffAir(self.room == "party" and "left" or "revoked")
+end
+
+--- What the website said about the player's global station (GSTATUS, see
+--- docs/GLOBAL.md): on the list, or why not.
+function Booth:OnGlobalStatus(station, result)
+    if not self.onAir or self.room ~= Constants.GLOBAL_ROOM or station ~= self.station then
+        return
+    end
+    local RESULT = Constants.GLOBAL_RESULT
+    if result == RESULT.TAKEN then
+        -- Somebody else's station has that number: ours takes a new one.
+        self:Renumber()
+    elseif result == RESULT.SIGNIN then
+        self:GoOffAir("signin")
+    elseif result == RESULT.BANNED then
+        self:GoOffAir("banned")
+    elseif result == RESULT.ENDED then
+        self:GoOffAir("removed")
+    elseif result == RESULT.NAME then
+        if ns.Settings:Get("stationName") == "" then
+            -- Not even the default name: nothing to fall back on.
+            self:GoOffAir("name")
+            return
+        end
+        -- The website would not list that name: the station goes on under
+        -- the default one.
+        ns.Settings:Set("stationName", "")
+        say(ns.L.BOOTH_MSG_GLOBAL_NAME, self:GetStationName())
+    elseif result == RESULT.OFFLINE then
+        if not self.globalNoted then
+            self.globalNoted = true
+            say(ns.L.BOOTH_MSG_GLOBAL_OFFLINE)
+        end
+    elseif result == RESULT.LISTED then
+        if self.globalNoted then
+            self.globalNoted = nil
+            say(ns.L.BOOTH_MSG_GLOBAL_BACK)
+        end
+        Events:Publish("BOOTH_CHANGED")
+    end
 end
 
 --- Every HEARTBEAT seconds while on air.
@@ -1236,9 +1323,17 @@ function Booth:GetView()
         -- Who a set is, or would be, played for, and which rooms the player
         -- could play for at all.
         room = room,
-        rooms = { guild = tierIn("guild") > 0, party = tierIn("party") > 0 },
+        -- The global room is offered whenever the app carries it, also to a
+        -- player not signed in yet (who is then told to sign in).
+        rooms = {
+            guild = tierIn("guild") > 0,
+            party = tierIn("party") > 0,
+            global = module("Global"):IsAvailable(),
+        },
         stationName = self:GetStationName(),
-        defaultName = module("Station"):DefaultName(module("Roster"):GetPlayerKey() or "?"),
+        defaultName = self:DefaultName(room),
+        global = room == Constants.GLOBAL_ROOM,
+        listeners = self.onAir and module("Audience"):CountFor(self.room, self.station, false) or 0,
         -- The guild has as many stations as it may (and none is ours).
         full = not self.onAir and room == "guild" and guildFull(),
         autoplay = ns.Settings:Get("autoplay"),

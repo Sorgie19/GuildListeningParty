@@ -193,6 +193,14 @@ end
 --- lately (never its host), and with `withSelf` this player too, when they
 --- listen to it and are listed.
 function Audience:CountFor(room, id, withSelf)
+    if room == Constants.GLOBAL_ROOM then
+        -- The player's own global station: the website counts its
+        -- listeners, who are nobody this copy hears.
+        local own = module("Global"):OwnListeners(id)
+        if own then
+            return own
+        end
+    end
     local now, count = Compat.Uptime(), 0
     local host = module("Station"):HostOf(room, id)
     for key, entry in pairs(self.heard) do

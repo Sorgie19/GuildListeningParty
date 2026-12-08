@@ -17,6 +17,11 @@ Constants.COMM_CHANNEL = "GUILD"
 -- set is heard by the people of that room and nobody else.
 Constants.ROOMS = { "guild", "party" }
 Constants.ROOM_CHANNELS = { GUILD = "guild", PARTY = "party", RAID = "party" }
+-- The third room has no chat channel: the companion app and the website
+-- carry it, for everybody who has the addon and the app (docs/GLOBAL.md).
+Constants.GLOBAL_ROOM = "global"
+-- The rooms a DJ can play for.
+Constants.DJ_ROOMS = { "guild", "party", "global" }
 Constants.COMM_SEPARATOR = ";"
 Constants.PROTOCOL_VERSION = 2
 -- Copies of 0.3 and older speak protocol 1. Their messages are ignored, but
@@ -351,7 +356,38 @@ Constants.LINK_MSG = {
     APP_BULK = 132,
     APP_ACCOUNT = 133,
     APP_ITEMS = 134,
+    -- The global room (docs/GLOBAL.md, section 2).
+    GSEND = 20,
+    GFOLLOW = 21,
+    GLIST = 22,
+    GREPORT = 23,
+    APP_GRECV = 135,
+    APP_GSTATUS = 136,
 }
+
+-- How the app says publishing the player's own global station goes
+-- (GSTATUS).
+Constants.GLOBAL_RESULT = {
+    LISTED = 0,
+    SIGNIN = 1,
+    NAME = 2,
+    TAKEN = 3,
+    BANNED = 4,
+    OFFLINE = 5,
+    ENDED = 6,
+    RATE = 7,
+}
+-- Why a player reports a global station (GREPORT).
+Constants.REPORT_REASONS = { name = 1, music = 2, spam = 3, other = 4 }
+-- The list of global stations is asked for again this often (seconds)
+-- while the player looks at it, and holds at most this many.
+Constants.GLOBAL_LIST_REFRESH = 60
+Constants.GLOBAL_LIST_LIMIT = 50
+-- A global station the player picked has this long to send its programme.
+Constants.GLOBAL_TUNE_WAIT = 20
+-- A global DJ's key: this, then the sender the app names ("@sc123456").
+Constants.GLOBAL_KEY_PREFIX = "@"
+Constants.GLOBAL_DJ_MAX_LENGTH = 40
 
 -- The addon tells the app the realm time this often (seconds): while a
 -- SoundCloud track is on the programme, and otherwise.

@@ -14,6 +14,10 @@
 -- Services/Link.lua carries the messages; docs/BRIDGE.md, section 7, lists
 -- them. Nothing about the character, the guild or the game is sent: only
 -- song numbers, times, the volume, and the text of a link the player pasted.
+--
+-- It also carries the global room (docs/GLOBAL.md): station messages of the
+-- player's own global station go to the app, and those of the global
+-- station they follow come from it (Modules/Global.lua).
 
 local _, ns = ...
 
@@ -47,6 +51,7 @@ function Companion:Initialize()
     self.mismatch = false -- the app speaks another version of the contract
     self.signedIn = false
     self.signInAvailable = false -- the app has a client ID and a sign-in server
+    self.carriesGlobal = false -- the app can carry the global room
     self.username = nil
     -- What the app last said about its player.
     self.player = { state = 0, track = 0, reason = 0, clock = false }
@@ -317,6 +322,58 @@ function Companion:SignOut()
     return self:IsReady() and link():Send(char(MSG.SIGNOUT), "account")
 end
 
+-------------------------------------------------------------------------------
+-- The global room (docs/GLOBAL.md)
+-------------------------------------------------------------------------------
+
+--- Whether the app is there and carries the global room.
+function Companion:CarriesGlobal()
+    return self:IsReady() and self.carriesGlobal
+end
+
+-- A waiting message of these types is replaced by a newer one: only the
+-- newest programme, queue, fight music and "listening" matter.
+local GLOBAL_KEYS = { S = "gS", U = "gU", F = "gF", L = "gL", Q = "gQ" }
+
+--- Hands the app one station-protocol message for the global room.
+function Companion:SendGlobal(text)
+    if not self:CarriesGlobal() or type(text) ~= "string" or #text < 1 or #text > Constants.MAX_MESSAGE_BYTES then
+        return false
+    end
+    return link():Send(char(MSG.GSEND) .. text, GLOBAL_KEYS[text:sub(3, 3)])
+end
+
+--- Tells the app which global station to follow (0: none).
+function Companion:Follow(id)
+    if not self:CarriesGlobal() then
+        return false
+    end
+    return link():Send(char(MSG.GFOLLOW) .. link().Pack(id or 0, 4), "gfollow")
+end
+
+--- Asks for the list of global stations: `callback(true, { items })`, each
+--- item { station, listeners, track, startAt, duration, sender, dj, name,
+--- title, artist }; or `callback(false, why)`, why "nocompanion",
+--- "timeout" or "failed".
+function Companion:RequestGlobalList(callback)
+    if not self:CarriesGlobal() then
+        callback(false, "nocompanion")
+        return false
+    end
+    local number = newRequest(self, "glist", callback)
+    link():Send(char(MSG.GLIST, number))
+    return true
+end
+
+--- Reports a global station; `reason` is a key of Constants.REPORT_REASONS.
+function Companion:Report(id, reason)
+    local code = Constants.REPORT_REASONS[reason]
+    if not self:CarriesGlobal() or not code then
+        return false
+    end
+    return link():Send(char(MSG.GREPORT) .. link().Pack(id, 4) .. char(code))
+end
+
 --- Has the app show a track's SoundCloud page in the player's browser.
 function Companion:Open(id)
     local Library = ns:GetModule("Library")
@@ -343,11 +400,44 @@ end
 local RESOLVE_FAILURES = { [2] = "notfound", [3] = "notlink", [4] = "failed", [5] = "unsupported" }
 local ITEM_FAILURES = { [1] = "signedout", [2] = "failed" }
 
+local function wholeNumber(text, digits, max)
+    local value = Util.IsDigits(text, digits) and tonumber(text) or nil
+    if not value or value > max then
+        return nil
+    end
+    return value
+end
+
+--- A G line: one global station of the list (docs/GLOBAL.md, section 2).
+local function readStation(fields)
+    local station = wholeNumber(fields[2], 10, 4294967295)
+    local sender = fields[7]
+    if not station or station < 1 or not sender:find("^sc%d+$") or #sender > 24 then
+        return nil
+    end
+    return {
+        kind = "station",
+        station = station,
+        listeners = wholeNumber(fields[3], 4, Constants.MAX_LISTENERS) or 0,
+        track = wholeNumber(fields[4], 13, 9999999999999) or 0,
+        startAt = wholeNumber(fields[5], 10, 4294967295) or 0,
+        duration = wholeNumber(fields[6], 6, Constants.MAX_DURATION) or 0,
+        sender = sender,
+        dj = Util.SanitizeText(fields[8], Constants.GLOBAL_DJ_MAX_LENGTH),
+        name = Util.CleanName(fields[9], Constants.STATION_NAME_LENGTH, Constants.STATION_NAME_BYTES),
+        title = Util.SanitizeText(fields[10], Constants.TITLE_MAX_LENGTH),
+        artist = Util.SanitizeText(fields[11], Constants.ARTIST_MAX_LENGTH),
+    }
+end
+
 --- One line of an ITEMS list, as a table, or nil for a line that is not one.
 local function readItem(line)
     local fields = {}
     for field in (line .. "\t"):gmatch("(.-)\t") do
         fields[#fields + 1] = field
+    end
+    if fields[1] == "G" then
+        return #fields >= 11 and readStation(fields) or nil
     end
     local id = Util.IsDigits(fields[2], 12) and tonumber(fields[2]) or nil
     if not id or id < 1 or id > Constants.MAX_REMOTE_ID then
@@ -410,6 +500,7 @@ handlers[MSG.APP_HELLO] = function(self, message)
     self.appVersion = string.format("%d.%d.%d", byte(message, 3, 5))
     self.signedIn = byte(message, 6) % 2 == 1
     self.signInAvailable = byte(message, 6) % 4 >= 2
+    self.carriesGlobal = byte(message, 6) % 8 >= 4
     self.helloAt = Compat.Uptime()
     noteReadiness(self)
     noteAppVersion(self)
@@ -492,7 +583,9 @@ handlers[MSG.APP_ITEMS] = function(self, message)
     end
     for line in message:sub(4):gmatch("[^\n]+") do
         local item = readItem(line)
-        if item and #request.items < Constants.CRATE_LIMIT then
+        -- A list of stations holds stations, and a list of songs songs.
+        local fits = item and (item.kind == "station") == (request.kind == "glist")
+        if fits and #request.items < Constants.CRATE_LIMIT then
             request.items[#request.items + 1] = item
         end
     end
@@ -520,6 +613,30 @@ handlers[MSG.APP_ACCOUNT] = function(self, message)
     self.signedIn = signedIn == 1
     self.username = Util.SanitizeText((readText(message, 3)), Constants.NAME_MAX_LENGTH)
     Events:Publish("COMPANION_CHANGED", false)
+end
+
+-- One message of the global station followed, from its DJ: `sender` is
+-- their SoundCloud key ("sc123456"), `dj` their SoundCloud name.
+handlers[MSG.APP_GRECV] = function(_, message)
+    local sender, position = readText(message, 2)
+    local dj, rest
+    if position then
+        dj, rest = readText(message, position)
+    end
+    if not sender or not dj or not sender:find("^sc%d+$") or #sender > 24 then
+        return
+    end
+    ns:GetModule("Global"):OnReceive(sender, dj, message:sub(rest))
+end
+
+-- How publishing the player's own global station goes.
+handlers[MSG.APP_GSTATUS] = function(_, message)
+    local Link = link()
+    local station, result, listeners = Link.Unpack(message, 2, 4), byte(message, 6), Link.Unpack(message, 7, 2)
+    if not station or not result or not listeners then
+        return
+    end
+    ns:GetModule("Global"):OnStatus(station, result, listeners)
 end
 
 --- A message from the app arrived (Services/Link.lua). Unknown types are
@@ -565,6 +682,7 @@ function Companion:GetView()
         appVersion = self.appVersion,
         signedIn = self.signedIn,
         signInAvailable = self.signInAvailable,
+        carriesGlobal = self.carriesGlobal,
         username = self.username,
         player = self.player,
     }

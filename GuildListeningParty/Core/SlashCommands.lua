@@ -305,7 +305,46 @@ function SlashCommands.ToggleAir(room)
         say(L.BOOTH_MSG_EMPTY)
     elseif code == "lockdown" then
         say(L.BOOTH_MSG_LOCKDOWN)
+    elseif code == "signin" then
+        say(L.BOOTH_HINT_GLOBAL_SIGNIN)
+    elseif code == "noapp" then
+        say(L.BOOTH_HINT_GLOBAL_NOAPP)
     end
+end
+
+--- Tunes in to the global station numbered `id`, and says so. Shared by
+--- `/glp global` and the Global page.
+function SlashCommands.TuneGlobal(id)
+    local L = ns.L
+    local Global = module("Global")
+    local ok, why = Global:Tune(id)
+    if not ok then
+        if why == "noapp" then
+            say(L.GLOBAL_EMPTY_NO_APP)
+        else
+            say(why == "onair" and L.CMD_MSG_TUNE_ON_AIR or L.CMD_MSG_TUNE_UNKNOWN)
+        end
+        return false
+    end
+    if Global:Claims(module("Station").KeyOf(ns.Constants.GLOBAL_ROOM, id)) then
+        say(L.GLOBAL_MSG_TUNING)
+    else
+        local view = module("Station"):GetView()
+        say(L.CMD_MSG_TUNED_TO, view.stationName, view.djName)
+    end
+    return true
+end
+
+--- Reports a global station to the website's keepers, after asking.
+function SlashCommands.ReportGlobal(id, name)
+    local L = ns.L
+    ns.UI.Confirm(string.format(L.GLOBAL_CONFIRM_REPORT, name or "?"), function()
+        if module("Global"):Report(id, "other") then
+            say(L.GLOBAL_MSG_REPORTED)
+        else
+            say(L.GLOBAL_EMPTY_NO_APP)
+        end
+    end)
 end
 
 --- Opens or closes the decks for the guild.
@@ -706,7 +745,7 @@ define("dj", "HELP_DJ", function(argument)
     local room = argument:lower()
     if room == "" then
         SlashCommands.ToggleAir()
-    elseif room == "party" or room == "guild" then
+    elseif room == "party" or room == "guild" or room == "global" then
         -- The window's "Play for" follows what was asked for here.
         if not module("Booth"):IsOnAir() then
             ns.Settings:Set("djRoom", room)
@@ -715,6 +754,66 @@ define("dj", "HELP_DJ", function(argument)
     else
         say(ns.L.CMD_MSG_DJ_USAGE)
     end
+end)
+
+--- Prints the list of global stations.
+local function sayGlobal()
+    local L = ns.L
+    local Global = module("Global")
+    local state = Global:GetListState()
+    if state == "none" then
+        say(L.GLOBAL_EMPTY_NO_APP)
+        return
+    end
+    local list = Global:GetList()
+    if #list == 0 then
+        say(state == "failed" and L.GLOBAL_EMPTY_FAILED or L.GLOBAL_EMPTY)
+        return
+    end
+    say(L.CMD_MSG_GLOBAL, #list)
+    for index, item in ipairs(list) do
+        local text = string.format(L.CMD_MSG_STATION_ROW, index, item.name, item.dj or "?", item.listeners or 0)
+        if item.title and item.title ~= "" then
+            text = text .. ": " .. item.title
+        end
+        if item.tuned then
+            text = text .. L.CMD_MSG_STATION_HEARD
+        end
+        Compat.Print("  " .. text)
+    end
+    say(L.CMD_MSG_GLOBAL_HINT)
+end
+
+define("global", "HELP_GLOBAL", function(argument)
+    local L = ns.L
+    local Global = module("Global")
+    local first, rest = argument:match("^(%S*)%s*(.-)$")
+    first = (first or ""):lower()
+    if first == "" then
+        if not Global:IsAvailable() then
+            say(L.GLOBAL_EMPTY_NO_APP)
+            return
+        end
+        if Global:Refresh(nil, sayGlobal) then
+            say(L.GLOBAL_EMPTY_LOADING)
+        else
+            sayGlobal() -- a list is on its way already: what is known now
+        end
+        return
+    end
+    local reporting = first == "report"
+    local id, why = Global:Find(reporting and rest or argument)
+    if not id then
+        say(why == "several" and L.CMD_MSG_GLOBAL_SEVERAL or L.CMD_MSG_GLOBAL_UNKNOWN)
+        return
+    end
+    if reporting then
+        if Global:Report(id, "other") then
+            say(L.GLOBAL_MSG_REPORTED)
+        end
+        return
+    end
+    SlashCommands.TuneGlobal(id)
 end)
 
 define("prefer", "HELP_PREFER", function(argument)

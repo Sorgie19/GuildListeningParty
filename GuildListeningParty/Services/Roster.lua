@@ -94,6 +94,10 @@ function Roster:KeyFor(name)
 end
 
 function Roster:Display(key)
+    if type(key) == "string" and key:sub(1, 1) == Constants.GLOBAL_KEY_PREFIX then
+        -- A global DJ: known by their SoundCloud name (Modules/Global.lua).
+        return ns:GetModule("Global"):NameOf(key)
+    end
     return Util.DisplayName(key, self:GetHomeRealm(), self.surnames)
 end
 
@@ -394,10 +398,14 @@ end
 -- Rooms: who a set can be played for
 -------------------------------------------------------------------------------
 
---- Whether the player is in `room` ("guild" or "party") right now.
+--- Whether the player is in `room` ("guild", "party" or "global") right
+--- now. The global room is there while the companion app carries it.
 function Roster:HasRoom(room)
     if room == "party" then
         return self.group ~= nil
+    end
+    if room == Constants.GLOBAL_ROOM then
+        return ns:GetModule("Global"):IsAvailable()
     end
     return room == "guild" and self.guildKey ~= nil
 end

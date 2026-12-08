@@ -25,6 +25,8 @@ Events.Names = {
     LIBRARY_CHANGED = "LIBRARY_CHANGED", -- a SoundCloud track was saved, removed or named
     -- (readyChanged) the companion app came, went, or reported something
     COMPANION_CHANGED = "COMPANION_CHANGED",
+    -- the global room: its list, the station on its way, how ours is listed
+    GLOBAL_CHANGED = "GLOBAL_CHANGED",
 }
 
 local subscribers = {}

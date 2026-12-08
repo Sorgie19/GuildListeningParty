@@ -175,6 +175,11 @@ end
 --- In a party or raid group there are no ranks to keep to: everybody in it
 --- may DJ (1), and its leader may take the air from anyone (2).
 function Station:TierOf(key, flags, room)
+    if room == Constants.GLOBAL_ROOM then
+        -- The website checked who a global DJ is: anybody signed in to
+        -- SoundCloud may DJ there, and nobody may take the air from anyone.
+        return module("Global").IsKey(key) and 1 or 0
+    end
     local Roster, Policy = module("Roster"), module("Policy")
     if room == "party" then
         if not Roster:InGroup() then
@@ -249,6 +254,9 @@ Station.KeyOf = keyOf
 --- "<Name>'s Station": what a station is called until its DJ names it.
 function Station:DefaultName(key)
     local first = Util.SplitName(key) or "?"
+    if module("Global").IsKey(key) then
+        first = module("Roster"):Display(key) -- a global DJ's SoundCloud name
+    end
     return Util.CleanName(
         string.format(ns.L.STATION_DEFAULT_NAME, first),
         Constants.STATION_NAME_LENGTH,
@@ -338,7 +346,9 @@ local function busiest(self)
     local prefer = ns.Settings:Get("preferRoom")
     local best, bestRank, bestCount
     for _, station in pairs(self.stations) do
-        if not station.mine and not station.lost and Roster:HasRoom(station.room) then
+        -- A global station is only ever heard when the player picks it.
+        local global = station.room == Constants.GLOBAL_ROOM
+        if not station.mine and not station.lost and not global and Roster:HasRoom(station.room) then
             local rank = station.room == prefer and 1 or 2
             local count = audienceOf(station, false)
             local better = not best
@@ -362,6 +372,9 @@ end
 --- a DJ whose station was already heard (a new one of theirs).
 local function tune(self, station, sameDJ)
     self.session = station
+    if station then
+        module("Global"):OnTuned(station.key)
+    end
     self.lastEnded = nil
     self.notes = {}
     if station and not station.mine and not sameDJ then
@@ -480,6 +493,12 @@ end
 
 --- A new station was heard: is it the one to hear?
 local function offer(self, station)
+    if module("Global"):Claims(station.key) then
+        -- The global station the player picked: heard the moment it comes.
+        self.choice, self.remembered = station.key, nil
+        tune(self, station)
+        return
+    end
     local current = self.session
     if not current then
         if not settling(self) then
@@ -645,6 +664,10 @@ function Station:Accept(senderKey, state, tier, room)
                 Booth:Reassert(room)
             end
             return
+        elseif room == Constants.GLOBAL_ROOM then
+            -- The website gives a number to one DJ at a time: whoever it
+            -- names now has it.
+            forget(self, known)
         elseif room == "party" then
             rival = known
         elseif age(known) > Constants.COLLISION_WINDOW then
@@ -686,6 +709,12 @@ function Station:Accept(senderKey, state, tier, room)
         elseif changed or wasLost or counted then
             Events:Publish("STATION_CHANGED")
         end
+        return
+    end
+
+    if room == Constants.GLOBAL_ROOM and not module("Global"):Wants(key) then
+        -- A global station the player did not pick: none of this copy's
+        -- business (the app hands on only the one it follows).
         return
     end
 
@@ -870,6 +899,18 @@ function Station:DropRoom(room, reason)
         finish(self, tuned, reason)
     else
         Events:Publish("STATION_CHANGED")
+    end
+end
+
+--- Forgets, without a word, the global stations other than the one
+--- numbered `keep` (the one the app follows for the player): nothing keeps
+--- them current. The one heard here and the player's own stay.
+function Station:ForgetGlobal(keep)
+    for _, station in pairs(self.stations) do
+        local global = station.room == Constants.GLOBAL_ROOM
+        if global and not station.mine and station.id ~= keep and station ~= self.session then
+            forget(self, station)
+        end
     end
 end
 
@@ -1254,6 +1295,9 @@ end
 local function verdict(self, station)
     local Roster = module("Roster")
     if not Roster:HasRoom(station.room) then
+        if station.room == Constants.GLOBAL_ROOM then
+            return "lost" -- the app that carried it is gone
+        end
         return station.room == "party" and "left" or "ended"
     end
     if station.room == "party" then
@@ -1468,29 +1512,32 @@ end
 --- order (the party's first, then the guild's, oldest first). Each:
 ---   key, room, id, name, djName, mine, lost, tuned (heard here), chosen
 ---   (the player's pick), listeners (how many), trackId, track, remote
-function Station:GetStations()
+--- Global stations only with `withGlobal` (they have a page of their own).
+function Station:GetStations(withGlobal)
     local Library = module("Library")
     local now = module("Clock"):Now()
     local list = {}
     for key, station in pairs(self.stations) do
-        local active, upcoming = locate(station.slots, now)
-        local shown = active or upcoming
-        list[#list + 1] = {
-            key = key,
-            room = station.room,
-            id = station.id,
-            name = station.name,
-            djName = station.djName,
-            mine = station.mine,
-            lost = station.lost,
-            tuned = station == self.session,
-            chosen = self.choice == key,
-            crewMine = module("Crew"):IsCoDJ(station),
-            listeners = audienceOf(station, true),
-            trackId = shown and shown.track or nil,
-            track = shown and Library:Describe(shown.track) or nil,
-            remote = shown and Library.IsRemoteId(shown.track) or false,
-        }
+        if withGlobal or station.room ~= Constants.GLOBAL_ROOM then
+            local active, upcoming = locate(station.slots, now)
+            local shown = active or upcoming
+            list[#list + 1] = {
+                key = key,
+                room = station.room,
+                id = station.id,
+                name = station.name,
+                djName = station.djName,
+                mine = station.mine,
+                lost = station.lost,
+                tuned = station == self.session,
+                chosen = self.choice == key,
+                crewMine = module("Crew"):IsCoDJ(station),
+                listeners = audienceOf(station, true),
+                trackId = shown and shown.track or nil,
+                track = shown and Library:Describe(shown.track) or nil,
+                remote = shown and Library.IsRemoteId(shown.track) or false,
+            }
+        end
     end
     table.sort(list, function(a, b)
         if a.room ~= b.room then
@@ -1572,7 +1619,7 @@ function Station:GetView()
     local Roster = module("Roster")
     for _, station in pairs(self.stations) do
         local other = station.room ~= session.room and not station.mine and not station.lost
-        if other and Roster:HasRoom(station.room) then
+        if other and station.room ~= Constants.GLOBAL_ROOM and Roster:HasRoom(station.room) then
             if not view.elsewhere or station.id < view.elsewhere.id then
                 view.elsewhere = { room = station.room, djName = station.djName, id = station.id }
             end

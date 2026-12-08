@@ -557,7 +557,8 @@ T.describe("Text", function()
     end)
 
     T.it("has no unused strings", function()
-        local dynamic = { TAB_NOW = true, TAB_MUSIC = true, TAB_STATIONS = true, TAB_SETTINGS = true }
+        local dynamic =
+            { TAB_NOW = true, TAB_MUSIC = true, TAB_STATIONS = true, TAB_GLOBAL = true, TAB_SETTINGS = true }
         for _, entry in ipairs(ctx.ns.Constants.CHANNELS) do
             dynamic["CHANNEL_" .. entry.value:upper()] = true
         end

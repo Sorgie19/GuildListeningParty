@@ -320,6 +320,19 @@ function Diagnostics:BuildReport()
     )
     add("  SoundCloud tracks saved: %d", #(ns.Database:Get().crate or {}))
 
+    add("[Global room]")
+    local global = ns:GetModule("Global"):Describe()
+    add(
+        "  carried by the app: %s, following: %s, waiting for: %s, list: %s (%d stations, asked %d times)",
+        yesNo(global.available),
+        tostring(global.following or "-"),
+        tostring(global.pending or "-"),
+        global.listState,
+        global.listed,
+        global.lists
+    )
+    add("  messages received: %d, own station: %s", global.received, global.status or "-")
+
     add("[Clock]")
     add(
         "  realm second: %.0f, precise: %s, second changes seen: %d",

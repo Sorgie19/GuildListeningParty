@@ -177,6 +177,12 @@ function UI.OnAirText(view)
         end
         return string.format(L.NOW_ON_AIR_PARTY, view.stationName, view.djName)
     end
+    if view.room == "global" then
+        if view.mine then
+            return string.format(L.NOW_ON_AIR_YOU_GLOBAL, view.stationName)
+        end
+        return string.format(L.NOW_ON_AIR_GLOBAL, view.stationName, view.djName)
+    end
     if view.mine then
         return string.format(L.NOW_ON_AIR_YOU, view.stationName)
     end
@@ -313,11 +319,23 @@ end
 -- The DJ booth
 -------------------------------------------------------------------------------
 
+--- The rooms the player could play for: their guild, the party they are
+--- in, and the global room while the companion app carries it (and the one
+--- picked, whatever it is).
 local function roomOptions()
-    return {
-        { value = "guild", text = L.ROOM_GUILD },
-        { value = "party", text = L.ROOM_PARTY },
-    }
+    local Booth = module("Booth")
+    local picked = Booth:GetRoom()
+    local options = {}
+    if Booth:GetTier("guild") > 0 or picked == "guild" then
+        options[#options + 1] = { value = "guild", text = L.ROOM_GUILD }
+    end
+    if Booth:GetTier("party") > 0 or picked == "party" then
+        options[#options + 1] = { value = "party", text = L.ROOM_PARTY }
+    end
+    if module("Global"):IsAvailable() or picked == "global" then
+        options[#options + 1] = { value = "global", text = L.ROOM_GLOBAL }
+    end
+    return options
 end
 
 local function skipOptions()
@@ -385,7 +403,7 @@ local function buildBooth(page, anchor)
     local rowWidth = BOOTH_WIDTH - 20
     -- Shown only to somebody who could play for either: their guild or the
     -- party they are in.
-    box.room = UI.LabeledDropdown(box, L.BOOTH_ROOM, roomOptions(), function()
+    box.room = UI.LabeledDropdown(box, L.BOOTH_ROOM, roomOptions, function()
         return module("Booth"):GetRoom()
     end, function(value)
         ns.Settings:Set("djRoom", value)
@@ -484,10 +502,16 @@ end
 local function refreshBooth(box, booth)
     local shown = booth.canDJ or booth.onAir
     local guild = booth.room == "guild"
-    -- The "Play for" row comes and goes with the choice it offers, and the
-    -- name with the guild.
-    local pickRoom = shown and booth.rooms.guild and booth.rooms.party or false
-    local naming = shown and guild
+    local global = booth.room == "global"
+    -- The "Play for" row comes and goes with the choice it offers (also for
+    -- a player who picked the global room but cannot go on air there yet:
+    -- they may pick another), and the name with the guild and global rooms.
+    local offered = 0
+    for _, open in pairs(booth.rooms) do
+        offered = offered + (open and 1 or 0)
+    end
+    local pickRoom = (shown or global) and offered >= 2
+    local naming = shown and (guild or global)
     local layout = tostring(pickRoom) .. tostring(naming)
     if box.layout ~= layout then
         box.layout = layout
@@ -503,12 +527,26 @@ local function refreshBooth(box, booth)
             end
         end
     end
-    for _, control in ipairs({ box.air, box.stop, box.skip, box.playlist, box.autoplay, box.skipVotes, box.next }) do
+    for _, control in ipairs({ box.air, box.stop, box.skip, box.playlist, box.autoplay, box.next }) do
         control:SetShown(shown)
     end
+    -- A global station takes no votes.
+    box.skipVotes:SetShown(shown and not global)
     box.hint:SetShown(not shown)
     if not shown then
-        box.hint:SetText(booth.reason == "noguild" and L.BOOTH_HINT_NOWHERE or L.BOOTH_HINT_NO_RANK)
+        local hint = L.BOOTH_HINT_NO_RANK
+        if booth.reason == "signin" then
+            hint = L.BOOTH_HINT_GLOBAL_SIGNIN
+        elseif booth.reason == "noapp" then
+            hint = L.BOOTH_HINT_GLOBAL_NOAPP
+        elseif booth.reason == "noguild" then
+            hint = L.BOOTH_HINT_NOWHERE
+        end
+        box.hint:SetText(hint)
+        if pickRoom then
+            box.room:Refresh()
+            box.room.button:SetUsable(true)
+        end
         return
     end
     if pickRoom then
@@ -524,11 +562,11 @@ local function refreshBooth(box, booth)
         end
     end
     if booth.onAir then
-        box.air:SetLabel(guild and L.BOOTH_END_STATION or L.BOOTH_GO_OFF_AIR)
+        box.air:SetLabel(global and L.BOOTH_END_GLOBAL or guild and L.BOOTH_END_STATION or L.BOOTH_GO_OFF_AIR)
     elseif booth.checking then
         box.air:SetLabel(L.BOOTH_CHECKING)
     else
-        box.air:SetLabel(guild and L.BOOTH_START_STATION or L.BOOTH_GO_ON_AIR)
+        box.air:SetLabel(global and L.BOOTH_START_GLOBAL or guild and L.BOOTH_START_STATION or L.BOOTH_GO_ON_AIR)
     end
     -- Going on air is the main action; ending the station is a red one.
     box.air:SetStyle(booth.onAir and "danger" or "primary")
@@ -540,11 +578,15 @@ local function refreshBooth(box, booth)
     box.skipVotes:Refresh()
 
     local text
-    if booth.onAir then
+    if booth.onAir and global then
+        text = string.format(L.BOOTH_ON_AIR_GLOBAL_HINT, booth.listeners or 0)
+    elseif booth.onAir then
         text = L.BOOTH_ON_AIR_HINT
         if booth.votes and booth.votes > 0 then
             text = string.format(L.BOOTH_VOTES, booth.votes, booth.voteOf)
         end
+    elseif global then
+        text = L.BOOTH_NEXT_OFF_AIR_GLOBAL
     elseif not guild then
         text = L.BOOTH_NEXT_OFF_AIR_PARTY
     elseif booth.full then

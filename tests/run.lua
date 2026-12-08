@@ -50,6 +50,7 @@ local files = {
     "test_link",
     "test_companion",
     "test_soundcloud",
+    "test_global",
     "test_commands",
     "test_ui",
     "test_api_usage",

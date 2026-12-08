@@ -1,12 +1,14 @@
 -- Guild Listening Party: the main window.
 --
--- Four pages:
+-- Five pages:
 --   Now Playing  what is on air, the listener's controls, the DJ booth and
 --                what comes next (UI/NowPlaying.lua)
 --   Music        every song: the library, playlists, the player's own
 --                SoundCloud, and a box to paste a link (UI/Music.lua)
 --   Stations     the stations on air, and who listens to the one heard here
 --                (this file)
+--   Global       the global stations, for everybody with the addon and the
+--                companion app (UI/Global.lua)
 --   Settings     the player's choices (UI/Settings.lua)
 -- A second small window shows the status report as copyable text, and the
 -- mini player (UI/MiniPlayer.lua) shows what is on while the window is shut.
@@ -19,7 +21,7 @@ local Events = ns.Events
 local L = ns.L
 
 local PROGRESS_KEY = "ui.progress"
-local PAGES = { "now", "music", "stations", "settings" }
+local PAGES = { "now", "music", "stations", "global", "settings" }
 -- Older page names, still accepted.
 local ALIASES = { station = "now", soundcloud = "music", listeners = "stations" }
 local STATION_ROW = 44
@@ -228,7 +230,20 @@ local function refreshStations(page, stations, view)
     page.stations:SetItems(stations)
     page.stationsEmpty:SetShown(#stations == 0)
 
-    if view.onAir then
+    -- A global station's listeners are counted by the website, not named.
+    local session = module("Station"):GetSession()
+    local global = view.onAir and session ~= nil and session.room == ns.Constants.GLOBAL_ROOM
+    if global then
+        local count = view.mine and module("Audience"):CountFor(session.room, session.id, false) or nil
+        if not count then
+            for _, station in ipairs(module("Station"):GetStations(true)) do
+                if station.key == session.key then
+                    count = station.listeners
+                end
+            end
+        end
+        page.listHeader:SetText(string.format(L.LISTENERS_HEADER, view.stationName, count or 0))
+    elseif view.onAir then
         page.listHeader:SetText(string.format(L.LISTENERS_HEADER, view.stationName, #view.listeners))
     else
         page.listHeader:SetText(L.LISTENERS_HEADER_NONE)
@@ -246,6 +261,8 @@ local function refreshStations(page, stations, view)
     page.list:SetItems(view.listeners)
     if not view.onAir then
         page.empty:SetText(L.LISTENERS_EMPTY_OFF_AIR)
+    elseif global then
+        page.empty:SetText(L.LISTENERS_GLOBAL)
     elseif #view.listeners == 0 then
         page.empty:SetText(L.LISTENERS_EMPTY)
     else
@@ -259,7 +276,7 @@ end
 -------------------------------------------------------------------------------
 
 local SIDEBAR_WIDTH = 140
-local NAV_GLYPHS = { now = "play", music = "list", stations = "station", settings = "sliders" }
+local NAV_GLYPHS = { now = "play", music = "list", stations = "station", global = "globe", settings = "sliders" }
 
 local function build()
     local window = UI.Window("GuildListeningPartyWindow", {
@@ -318,6 +335,7 @@ local function build()
     UI.BuildNowPlaying(window.pages.now)
     UI.BuildMusic(window.pages.music)
     buildStations(window.pages.stations)
+    UI.BuildGlobal(window.pages.global)
     UI.BuildSettings(window.pages.settings)
 
     function window:Refresh()
@@ -331,6 +349,7 @@ local function build()
     end)
     window:SetScript("OnHide", function()
         module("Scheduler"):StopTicker(PROGRESS_KEY)
+        module("Global"):Watch(false)
         if UI.menu then
             UI.menu:Hide()
         end
@@ -366,10 +385,15 @@ function UI:Refresh()
     local stations = module("Station"):GetStations()
     window.tabs.stations:SetBadge(#stations > 0 and tostring(#stations) or "")
 
+    -- The list of global stations is kept fresh while its page is open.
+    module("Global"):Watch(self.page == "global")
+
     local view = module("Station"):GetView()
     self.lastView = view
     if self.page == "settings" then
         UI.RefreshSettings(window.pages.settings)
+    elseif self.page == "global" then
+        UI.RefreshGlobal(window.pages.global)
     elseif self.page == "stations" then
         refreshStations(window.pages.stations, stations, module("Audience"):GetView())
     elseif self.page == "music" then
@@ -473,6 +497,7 @@ for _, event in ipairs({
     "UPDATE_AVAILABLE",
     "LIBRARY_CHANGED",
     "COMPANION_CHANGED",
+    "GLOBAL_CHANGED",
 }) do
     Events:Subscribe(event, refreshSoon, UI)
 end

@@ -206,6 +206,8 @@ local function wire()
     end, Bootstrap)
 
     Events:Subscribe("STATION_CHANGED", function()
+        -- The global station the companion app follows for the player.
+        module("Global"):SyncFollow()
         -- Following a set, or no longer: the guild's list of listeners.
         module("Audience"):Sync()
         -- And what the companion app should be playing, if anything.
@@ -230,6 +232,13 @@ local function wire()
     Events:Subscribe("COMPANION_CHANGED", function(readyChanged)
         if readyChanged then
             module("Station"):OnCompanionChanged()
+        end
+        -- The global room comes and goes with the app; a DJ on air there
+        -- needs it (and the SoundCloud sign-in).
+        module("Global"):OnCompanionChanged()
+        local Booth = module("Booth")
+        if Booth:IsOnAir() and Booth:GetRoom() == Constants.GLOBAL_ROOM then
+            Booth:Reevaluate()
         end
     end, Bootstrap)
 
