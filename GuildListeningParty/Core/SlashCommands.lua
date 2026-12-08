@@ -231,6 +231,8 @@ function SlashCommands.ToggleAir(room)
         end)
     elseif code == "taken" then
         say(L.BOOTH_MSG_TAKEN, name)
+    elseif code == "full" then
+        say(L.BOOTH_MSG_FULL, ns.Constants.STATION_LIMIT)
     elseif code == "noguild" then
         say(L.BOOTH_MSG_NOWHERE)
     elseif code == "nogroup" then
@@ -303,6 +305,33 @@ function SlashCommands.SoundTest()
     return true
 end
 
+--- Tunes in to the station a player means (see Station:Find), and says so.
+--- Shared by `/glp tune <number or name>` and the Stations page.
+function SlashCommands.TuneTo(key)
+    local L = ns.L
+    local Station = module("Station")
+    local ok, why = Station:TuneTo(key)
+    if not ok then
+        say(why == "onair" and L.CMD_MSG_TUNE_ON_AIR or L.CMD_MSG_TUNE_UNKNOWN)
+        return false
+    end
+    local view = Station:GetView()
+    say(L.CMD_MSG_TUNED_TO, view.stationName, view.djName)
+    return true
+end
+
+--- Closes somebody's guild station (officers), and says why when it could
+--- not. Shared by the Stations page's End button.
+function SlashCommands.CloseStation(key)
+    local L = ns.L
+    local ok, why = module("Station"):Close(key)
+    if ok then
+        return true
+    end
+    say(why == "rank" and L.CMD_MSG_CLOSE_RANK or L.CMD_MSG_TUNE_UNKNOWN)
+    return false
+end
+
 local function describeStation()
     local L = ns.L
     local view = module("Station"):GetView()
@@ -316,6 +345,7 @@ local function describeStation()
     else
         say(L.CMD_MSG_ON_AIR_SONG, view.djName, title)
     end
+    say(L.CMD_MSG_STATION_NAME, view.stationName)
     if view.room == "party" then
         say(L.CMD_MSG_ON_AIR_PARTY)
     end
@@ -343,6 +373,15 @@ define("tune", "HELP_TUNE", function(argument)
         wanted = true
     elseif argument == "out" or argument == "off" then
         wanted = false
+    elseif argument ~= "" then
+        -- A station: its number on the /glp stations list, or its name.
+        local key, why = Station:Find(argument)
+        if key then
+            SlashCommands.TuneTo(key)
+        else
+            say(why == "several" and ns.L.CMD_MSG_TUNE_SEVERAL or ns.L.CMD_MSG_TUNE_UNKNOWN)
+        end
+        return
     else
         wanted = not Station:IsTunedIn()
     end
@@ -376,6 +415,53 @@ define("who", "HELP_WHO", function()
         names[index] = listener.me and string.format(L.WHO_YOU, listener.name) or listener.name
     end
     say(L.WHO_LISTENING, #names, table.concat(names, ", "))
+end)
+
+define("stations", "HELP_STATIONS", function()
+    local L = ns.L
+    local list = module("Station"):GetStations()
+    if #list == 0 then
+        say(L.CMD_MSG_NO_STATIONS)
+    else
+        say(L.CMD_MSG_STATIONS, #list)
+        for index, station in ipairs(list) do
+            local song = station.track and station.track.title or (station.trackId and L.NOW_UNKNOWN_SONG)
+            local text = string.format(L.CMD_MSG_STATION_ROW, index, station.name, station.djName, station.listeners)
+            if station.room == "party" then
+                text = text .. L.CMD_MSG_STATION_PARTY
+            end
+            if song then
+                text = text .. ": " .. song
+            end
+            if station.tuned then
+                text = text .. L.CMD_MSG_STATION_HEARD
+            end
+            Compat.Print("  " .. text)
+        end
+        say(L.CMD_MSG_STATIONS_HINT)
+    end
+    -- Copies of 0.3 and older hear none of it: name them, so that a DJ knows
+    -- who to tell about the update.
+    local old = module("Comm"):GetOldCopies()
+    if #old > 0 then
+        local names = {}
+        for index, copy in ipairs(old) do
+            names[index] = string.format("%s (%s)", copy.name, copy.version)
+        end
+        say(L.CMD_MSG_OLD_COPIES, table.concat(names, ", "))
+    end
+end)
+
+define("station", "HELP_STATION", function(argument)
+    local L = ns.L
+    local Booth = module("Booth")
+    local first, rest = argument:match("^(%S*)%s*(.-)$")
+    if (first or ""):lower() ~= "name" then
+        say(L.CMD_MSG_STATION_USAGE)
+        say(L.CMD_MSG_STATION_NAMED, Booth:GetStationName())
+        return
+    end
+    say(L.CMD_MSG_STATION_NAMED, Booth:SetStationName(rest))
 end)
 
 define("songs", "HELP_SONGS", function()

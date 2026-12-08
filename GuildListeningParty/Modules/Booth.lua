@@ -20,11 +20,13 @@
 -- begins ("offset"), and "startAt" is when its first second would have
 -- been, so every other time in the programme is worked out as always.
 --
--- A set is played for one room: the DJ's guild, or the party (or raid group)
--- the DJ is in. One DJ is on air in a room at a time. In the guild, the
--- guild master, officers and station owners may take the air from anyone;
--- other members may only DJ while the decks are open and the air is free.
--- In a party everybody may DJ, and its leader may take the air from anyone.
+-- A station is played for one room: the DJ's guild, or the party (or raid
+-- group) the DJ is in. A guild can have several stations at once (up to
+-- Constants.STATION_LIMIT), each with a name, and nobody takes another's
+-- air: the guild master, officers and station owners may DJ, other members
+-- while the decks are open, and an officer may close a station. A party has
+-- one station at a time: everybody in it may DJ while the air is free, and
+-- its leader may take the air from anyone.
 
 local _, ns = ...
 
@@ -52,14 +54,14 @@ end
 
 function Booth:Initialize()
     self.onAir = false
-    self.checking = false -- asking the room whether the air is free
-    self.room = "guild" -- who the set is (or was last) played for
-    self.session = 0 -- this set's number: the realm time it began
-    self.rev = 0 -- counts the changes within the set
+    self.checking = false -- asking the room what is on before going on air
+    self.room = "guild" -- who the station is (or was last) played for
+    self.station = 0 -- this station's number: the realm time it began
+    self.rev = 0 -- counts the changes within the station
     clearProgramme(self)
     self.queue = {} -- song numbers waiting to play, first one next
     self.lastTrack = nil
-    self.lastSession = 0
+    self.lastStation = 0
     self.lastAssertAt = nil
     self.generation = 0 -- cancels the "song is over" timer
 end
@@ -138,10 +140,22 @@ end
 -- Broadcasting
 -------------------------------------------------------------------------------
 
+--- What the player's station is called: the name they gave it, or
+--- "<Name>'s Station".
+function Booth:GetStationName()
+    local name =
+        ns.Util.CleanName(ns.Settings:Get("stationName"), Constants.STATION_NAME_LENGTH, Constants.STATION_NAME_BYTES)
+    if name ~= "" then
+        return name
+    end
+    return module("Station"):DefaultName(module("Roster"):GetPlayerKey() or "?")
+end
+
 --- The programme as a STATE message's fields.
 function Booth:Snapshot()
     return {
-        session = self.session,
+        station = self.station,
+        name = self:GetStationName(),
         rev = self.rev,
         track = self.track,
         startAt = self.startAt,
@@ -180,7 +194,7 @@ local function sayTitle(self)
     end
     local track = Library:Get(self.track)
     if track then
-        module("Comm"):SendTrack(self.session, self.track, track.title, track.artist, self.room)
+        module("Comm"):SendTrack(self.station, self.track, track.title, track.artist, self.room)
     end
 end
 
@@ -199,15 +213,22 @@ local function broadcast(self)
     Events:Publish("BOOTH_CHANGED")
 end
 
---- Repeats the programme for somebody who asked what is on, or who tried to
---- go on air without knowing we are. At most once per REASSERT_INTERVAL, and
---- never later than that after being asked: the asker's air check
---- (AIR_CHECK) waits only so long, so further questions must not push the
---- answer back. With `room`, only when the set is played for that room: a
---- question asked in the guild is not about a party's set.
-function Booth:Reassert(room)
+--- Repeats the programme for somebody who asked what is on (`spread`), or
+--- who tried to take the air without knowing we are on it. At most once per
+--- REASSERT_INTERVAL, and never later than that, or than QUERY_SPREAD, after
+--- being asked: the asker's air check (AIR_CHECK) waits only so long, so
+--- further questions must not push the answer back. An answer to a
+--- question goes out at a random moment within QUERY_SPREAD, so that the
+--- stations of a guild do not all answer in the same instant. With `room`,
+--- only when the station is played for that room: a question asked in the
+--- guild is not about a party's station.
+function Booth:Reassert(room, spread)
     if not self.onAir or (room ~= nil and room ~= self.room) then
         return
+    end
+    local Scheduler = module("Scheduler")
+    if Scheduler:IsPending(REASSERT_KEY) then
+        return -- an answer is on its way already
     end
     local send = function()
         if self.onAir then
@@ -216,14 +237,15 @@ function Booth:Reassert(room)
     end
     local now = Compat.Uptime()
     local due = (self.lastAssertAt or -Constants.REASSERT_INTERVAL) + Constants.REASSERT_INTERVAL
-    if now >= due then
+    local wait = due - now
+    if spread then
+        wait = math.max(wait, Compat.Random() * Constants.QUERY_SPREAD)
+    end
+    if wait <= 0 then
         send()
         return
     end
-    local Scheduler = module("Scheduler")
-    if not Scheduler:IsPending(REASSERT_KEY) then
-        Scheduler:Debounce(REASSERT_KEY, due - now, send)
-    end
+    Scheduler:Debounce(REASSERT_KEY, wait, send)
 end
 
 -------------------------------------------------------------------------------
@@ -336,35 +358,48 @@ local function reset(self)
     module("Scheduler"):CancelDebounce(REASSERT_KEY)
 end
 
+--- A number for a new station in `room`: the realm time it begins, but later
+--- than our own previous station and than every station known there (in a
+--- party, the one being taken over).
+local function newNumber(self, room)
+    local highest = module("Station"):HighestNumber(room)
+    local id = math.max(Compat.ServerTime(), self.lastStation + 1, highest + 1)
+    self.lastStation = id
+    return id
+end
+
 local function start(self, room)
-    local Station = module("Station")
-    -- A set's number is the realm time it began. It must be later than our
-    -- own previous set and than the set being taken over.
-    local id = math.max(Compat.ServerTime(), self.lastSession + 1)
-    local other = Station:GetAirHolder(room)
-    if other then
-        id = math.max(id, other.id + 1)
-    end
-    self.lastSession = id
     self.onAir = true
     self.checking = false
     self.room = room
-    self.session = id
+    self.station = newNumber(self, room)
     self.rev = 1
     clearProgramme(self)
     self.queue = {}
     module("Scheduler"):StartTicker(HEARTBEAT_KEY, Constants.HEARTBEAT, function()
         self:Heartbeat()
     end)
-    say(room == "party" and ns.L.BOOTH_MSG_ON_AIR_PARTY or ns.L.BOOTH_MSG_ON_AIR)
+    if room == "party" then
+        say(ns.L.BOOTH_MSG_ON_AIR_PARTY)
+    else
+        say(ns.L.BOOTH_MSG_ON_AIR, self:GetStationName())
+    end
     broadcast(self)
 end
 
---- The player asked to go on air, for `room` or for the room GetRoom() says.
---- Returns a code and, for some, a name:
----   "checking"  asking the room whether the air is free; starts by itself
----   "confirm"   <name> is on air and may be taken over: ask, then Takeover()
----   "taken"     <name> is on air and may not be taken over
+--- Whether the guild has as many stations on air as it may.
+local function guildFull()
+    return module("Station"):CountLive("guild") >= Constants.STATION_LIMIT
+end
+
+--- The player asked to go on air, for `room` or for the room GetRoom() says:
+--- in the guild that starts a station of their own, in a party it takes the
+--- party's air. Returns a code and, for some, a name:
+---   "checking"  asking the room what is on; starts by itself
+---   "confirm"   <name> is on the party's air and may be taken over: ask,
+---               then Takeover()
+---   "taken"     <name> is on the party's air and may not be taken over
+---   "full"      the guild has as many stations on air as it may
 ---   "onair"     already on air
 ---   "noguild", "rank", "nogroup", "empty", "lockdown"   not possible, and why
 function Booth:Request(room)
@@ -385,17 +420,23 @@ function Booth:Request(room)
     if module("Comm"):IsBlocked() then
         return "lockdown"
     end
-    -- A set in the other room is no obstacle: it goes on there.
-    local other = module("Station"):GetAirHolder(room)
-    if other then
-        if tierIn(room) == 2 then
-            self.askedRoom = room
-            return "confirm", other.djName
+    -- A station in the other room is no obstacle: it goes on there.
+    if room == "party" then
+        local other = module("Station"):GetAirHolder(room)
+        if other then
+            if tierIn(room) == 2 then
+                self.askedRoom = room
+                return "confirm", other.djName
+            end
+            return "taken", other.djName
         end
-        return "taken", other.djName
+    elseif guildFull() then
+        return "full"
     end
 
-    -- Nobody is known to be on air, but we may simply not have heard yet.
+    -- Ask what is on: in a party somebody may be on air whom we simply have
+    -- not heard yet, and in the guild the stations we have not heard count
+    -- too (and the new number must be higher than theirs).
     self.checking = true
     self.room = room
     module("Station"):Query(true, room)
@@ -411,6 +452,11 @@ function Booth:Request(room)
             Events:Publish("BOOTH_CHANGED")
             return
         end
+        if room == "guild" and guildFull() then
+            say(ns.L.BOOTH_MSG_FULL, Constants.STATION_LIMIT)
+            Events:Publish("BOOTH_CHANGED")
+            return
+        end
         if not self:CanDJ(room) or module("Comm"):IsBlocked() then
             Events:Publish("BOOTH_CHANGED")
             return
@@ -420,9 +466,9 @@ function Booth:Request(room)
     return "checking"
 end
 
---- Takes the air of a room from whoever has it. Only for those who lead it
---- (guild leadership and owners; a party's leader), and only after the
---- player confirmed. The room is the one Request() asked about.
+--- Takes a party's air from whoever has it. Only for its leader, and only
+--- after the player confirmed. The room is the one Request() asked about.
+--- (In the guild nobody takes another's air: each DJ has a station.)
 function Booth:Takeover(room)
     if self.onAir then
         return false, "onair"
@@ -432,6 +478,9 @@ function Booth:Takeover(room)
     local allowed, why = self:CanDJ(room)
     if not allowed then
         return false, why
+    end
+    if room ~= "party" then
+        return false, "guild"
     end
     if tierIn(room) ~= 2 and module("Station"):GetAirHolder(room) then
         return false, "taken"
@@ -445,19 +494,22 @@ function Booth:Takeover(room)
 end
 
 --- Goes off air. `reason` is "ended" (the player chose to), "revoked" (the
---- player may no longer DJ) or "left" (the player left the party).
-function Booth:GoOffAir(reason)
+--- player may no longer DJ), "left" (the player left the party) or
+--- "closed" (an officer, `byKey`, closed the station).
+function Booth:GoOffAir(reason, byKey)
     if not self.onAir then
         return false
     end
-    local session, rev, room = self.session, self.rev + 1, self.room
+    local station, rev, room = self.station, self.rev + 1, self.room
     reset(self)
-    module("Comm"):SendEnd(session, rev, room)
+    module("Comm"):SendEnd(station, rev, room, reason == "closed" and "closed" or "off")
     module("Station"):ClearLocal(reason or "ended")
     if reason == "revoked" then
         say(ns.L.BOOTH_MSG_REVOKED)
     elseif reason == "left" then
         say(ns.L.BOOTH_MSG_LEFT_PARTY)
+    elseif reason == "closed" then
+        say(ns.L.BOOTH_MSG_CLOSED, module("Roster"):Display(byKey or "?"))
     else
         say(ns.L.BOOTH_MSG_OFF_AIR)
     end
@@ -465,8 +517,16 @@ function Booth:GoOffAir(reason)
     return true
 end
 
---- Somebody with the right to took the air. The station is already
---- following them; nothing is sent.
+--- An officer closed this station (the station module checked who): off
+--- air, and everyone is told why.
+function Booth:OnClosed(byKey)
+    if self.onAir and self.room == "guild" then
+        self:GoOffAir("closed", byKey)
+    end
+end
+
+--- A party's leader took its air. The station is already following them;
+--- nothing is sent.
 function Booth:StepDown(byKey)
     if not self.onAir then
         return
@@ -476,10 +536,22 @@ function Booth:StepDown(byKey)
     Events:Publish("BOOTH_CHANGED")
 end
 
+--- Another guild station began in the same second under the same number,
+--- and keeps it (its host's name sorts first): ours goes on under a new
+--- number, which listeners see as a new station. The programme stays.
+function Booth:Renumber()
+    if not self.onAir then
+        return
+    end
+    self.station = newNumber(self, self.room)
+    self.rev = 1
+    broadcast(self)
+end
+
 --- Logout while on air: say goodbye directly, no timer will run again.
 function Booth:OnLogout()
     if self.onAir then
-        module("Comm"):SendEndNow(self.session, self.rev + 1, self.room)
+        module("Comm"):SendEndNow(self.station, self.rev + 1, self.room)
         self.onAir = false
     end
 end
@@ -692,9 +764,26 @@ end
 function Booth:OnSettingChanged(key)
     if key == "autoplay" or key == "playlist" or key == "songGap" then
         self:Replan()
+    elseif key == "stationName" then
+        -- Renamed on air: everyone sees the new name with a new programme.
+        if self.onAir then
+            self.rev = self.rev + 1
+            broadcast(self)
+        else
+            Events:Publish("BOOTH_CHANGED")
+        end
     elseif key == "djRoom" then
         Events:Publish("BOOTH_CHANGED")
     end
+end
+
+--- Names the player's station (empty: "<Name>'s Station"). The text is
+--- cleaned first: no control characters or ";", at most
+--- STATION_NAME_LENGTH characters. Returns the name the station now has.
+function Booth:SetStationName(text)
+    local name = ns.Util.CleanName(text, Constants.STATION_NAME_LENGTH, Constants.STATION_NAME_BYTES)
+    ns.Settings:Set("stationName", name)
+    return self:GetStationName()
 end
 
 -------------------------------------------------------------------------------
@@ -716,6 +805,10 @@ function Booth:GetView()
         -- could play for at all.
         room = room,
         rooms = { guild = tierIn("guild") > 0, party = tierIn("party") > 0 },
+        stationName = self:GetStationName(),
+        defaultName = module("Station"):DefaultName(module("Roster"):GetPlayerKey() or "?"),
+        -- The guild has as many stations as it may (and none is ours).
+        full = not self.onAir and room == "guild" and guildFull(),
         autoplay = ns.Settings:Get("autoplay"),
         playlist = Library:GetPlaylist(ns.Settings:Get("playlist")),
         trackId = self.track,

@@ -1,11 +1,15 @@
 -- Randomised whole-guild runs. Six copies of the addon do random things for
--- a while (go on air, take over, play, queue, skip, stop, tune in and out,
--- open and close the decks, enter and leave restricted areas, sit through
--- loading screens, freeze, log out and back in, get promoted and demoted).
--- Then everything is left to settle and the things that must always hold
--- are checked:
+-- a while (start stations, play, queue, skip, stop, tune in and out, pick a
+-- station, open and close the decks, enter and leave restricted areas, sit
+-- through loading screens, freeze, log out and back in, get promoted and
+-- demoted). Then everything is left to settle and the things that must
+-- always hold are checked:
 --
---   * everybody agrees who is on air, and at most one copy is
+--   * everybody knows the same stations, which are exactly those of the
+--     copies on air, at most STATION_LIMIT of them (protocol 2: this used to
+--     be "at most one copy is on air")
+--   * each DJ hears their own station; everybody else hears one of those on
+--     air, and every copy lists the same listeners for a station
 --   * whoever is tuned in is playing the song whose turn it is, in step
 --   * nothing plays without a station, or while tuned out
 --   * once everyone is off air: silence, and the game's music is back on
@@ -21,6 +25,7 @@ local H = require("helpers")
 
 local SEEDS = tonumber(os.getenv("GLP_FUZZ_SEEDS") or "") or 2
 local EPOCH = 1796000000
+local STATION_LIMIT = 8
 
 local specs = {
     { name = "Gina", realm = "Master", rankIndex = 0 },
@@ -37,6 +42,20 @@ local function describe(ctx)
         return "nobody"
     end
     return session.djKey .. "#" .. session.id .. (session.lost and "(lost)" or "")
+end
+
+--- The live stations a copy knows, as "host#number", sorted.
+local function known(ctx)
+    local list = {}
+    for _, station in ipairs(ctx:Module("Station"):GetStations()) do
+        if not station.lost then
+            local host = station.mine and ctx:Module("Roster"):GetPlayerKey()
+                or ctx:Module("Station"):HostOf(station.room, station.id)
+            list[#list + 1] = host .. "#" .. station.id
+        end
+    end
+    table.sort(list)
+    return table.concat(list, " ")
 end
 
 --- Runs one seed. Returns the list of problems found and the action log.
@@ -158,8 +177,15 @@ local function run(seed)
                 act(ctx, "stop")
                 ctx:Slash("stop")
             elseif roll <= 56 then
-                act(ctx, "tune")
-                ctx:Slash("tune")
+                if math.random(3) == 1 then
+                    -- Pick one of the stations (there may be none).
+                    local pick = tostring(math.random(3))
+                    act(ctx, "tune " .. pick)
+                    ctx:Slash("tune " .. pick)
+                else
+                    act(ctx, "tune")
+                    ctx:Slash("tune")
+                end
             elseif roll <= 61 then
                 local on = math.random(2) == 1 and "on" or "off"
                 act(ctx, "open " .. on)
@@ -259,55 +285,75 @@ local function run(seed)
             end
         end
 
-        -- Everybody agrees who is on air.
-        local onAir, views, agree = {}, {}, true
+        -- Everybody knows the same stations: exactly those of the copies on
+        -- air, at most as many as a guild may have. Each DJ hears their own;
+        -- everybody else hears one of them, or nothing when none is on.
+        local hosts = {}
         for _, ctx in ipairs(live) do
-            if ctx:Module("Booth"):IsOnAir() then
-                onAir[#onAir + 1] = ctx.wow.player.name
+            local Booth = ctx:Module("Booth")
+            if Booth:IsOnAir() then
+                hosts[#hosts + 1] = ctx:Module("Roster"):GetPlayerKey() .. "#" .. Booth.station
             end
-            views[#views + 1] = describe(ctx)
-            if ctx:Module("Booth").checking then
+            if Booth.checking then
                 problem(round, ctx.wow.player.name .. " is stuck checking the air")
             end
         end
-        for index = 2, #views do
-            agree = agree and views[index] == views[1]
+        table.sort(hosts)
+        local want = table.concat(hosts, " ")
+        if #hosts > STATION_LIMIT then
+            problem(round, #hosts .. " stations on air: " .. want)
         end
-        if not agree or #onAir > 1 then
-            problem(
-                round,
-                "disagreement: on air [" .. table.concat(onAir, ",") .. "], views " .. table.concat(views, " | ")
-            )
-        end
-        if agree and #onAir == 0 and views[1] ~= "nobody" then
-            problem(round, "everyone follows " .. views[1] .. " but nobody is on air")
+        for _, ctx in ipairs(live) do
+            local name = ctx.wow.player.name
+            local got = known(ctx)
+            if got ~= want then
+                problem(round, name .. " knows [" .. got .. "]; on air: [" .. want .. "]")
+            end
+            local session = ctx:Module("Station"):GetSession()
+            if ctx:Module("Booth"):IsOnAir() then
+                if not (session and session.mine) then
+                    problem(round, name .. " is on air but hears " .. describe(ctx))
+                end
+            elseif #hosts > 0 and not session then
+                problem(round, name .. " hears nothing while [" .. want .. "] is on air")
+            elseif session and not want:find(describe(ctx), 1, true) then
+                problem(round, name .. " follows " .. describe(ctx) .. ", which is not on air")
+            end
         end
 
-        -- Everybody agrees who is listening: the players who are tuned in to
-        -- the set and have not chosen to stay off the list, and nobody else.
-        local host = djClient()
-        if agree and #onAir == 1 and host then
-            local id = host:Module("Station"):GetSession().id
-            local expected = {}
-            for _, ctx in ipairs(live) do
-                local session = ctx:Module("Station"):GetSession()
-                local settings = ctx.ns.Settings
-                local listens = ctx ~= host and session and session.id == id
-                if listens and settings:Get("tunedIn") and settings:Get("showListening") then
-                    expected[#expected + 1] = ctx:Module("Roster"):GetPlayerKey()
+        -- Everybody agrees who listens to each station: the players who hear
+        -- it, are tuned in and have not chosen to stay off the list.
+        for _, ctx in ipairs(live) do
+            local session = ctx:Module("Station"):GetSession()
+            if session then
+                local expected = {}
+                for _, other in ipairs(live) do
+                    local theirs = other:Module("Station"):GetSession()
+                    local settings = other.ns.Settings
+                    local listens = theirs and not theirs.mine and theirs.key == session.key
+                    if listens and settings:Get("tunedIn") and settings:Get("showListening") then
+                        expected[#expected + 1] = other:Module("Roster"):GetPlayerKey()
+                    end
                 end
-            end
-            table.sort(expected)
-            local want = table.concat(expected, ", ")
-            for _, ctx in ipairs(live) do
+                table.sort(expected)
                 local keys = {}
                 for index, entry in ipairs(ctx:Module("Audience"):GetView().listeners) do
                     keys[index] = entry.key
                 end
                 table.sort(keys)
-                local got = table.concat(keys, ", ")
-                if got ~= want then
-                    problem(round, ctx.wow.player.name .. " lists [" .. got .. "] as listening; it is [" .. want .. "]")
+                local got, wanted = table.concat(keys, ", "), table.concat(expected, ", ")
+                if got ~= wanted then
+                    problem(
+                        round,
+                        ctx.wow.player.name
+                            .. " lists ["
+                            .. got
+                            .. "] as listening to "
+                            .. describe(ctx)
+                            .. "; it is ["
+                            .. wanted
+                            .. "]"
+                    )
                 end
             end
         end

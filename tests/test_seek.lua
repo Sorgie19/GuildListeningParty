@@ -87,12 +87,12 @@ end)
 
 T.describe("Seek: the message", function()
     local function state(ctx, overrides)
-        local values = { session = 1796000000, track = 1, startAt = 1795999990, duration = 101 }
+        local values = { station = 1796000000, track = 1, startAt = 1795999990, duration = 101 }
         for key, value in pairs(overrides or {}) do
             values[key] = value
         end
         return ctx:Module("Comm").Encode("S", {
-            session = values.session,
+            station = values.station,
             rev = 1,
             track = values.track,
             startAt = values.startAt,
@@ -106,18 +106,18 @@ T.describe("Seek: the message", function()
         })
     end
 
-    T.it("carries where the song begins, as its last field", function()
+    T.it("carries where the song begins, after the version", function()
         local ctx = H.Boot({ login = false })
         local Comm = ctx:Module("Comm")
         local text = state(ctx, { offset = 40 })
-        T.equal(text, "1;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;40")
+        T.equal(text, "2;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;40;;0;0;0")
         T.equal(Comm.Decode(text).offset, 40)
         T.equal(Comm.Decode(state(ctx)).offset, 0, "left out by the caller: from the start")
     end)
 
     T.it("reads a programme from a copy that does not send the field", function()
         local Comm = H.Boot({ login = false }):Module("Comm")
-        local message = assert(Comm.Decode("1;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0"))
+        local message = assert(Comm.Decode("2;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0"))
         T.equal(message.offset, 0)
         T.equal(message.track, 1)
     end)
@@ -125,15 +125,15 @@ T.describe("Seek: the message", function()
     T.it("refuses a beginning that is not inside the song", function()
         local ctx = H.Boot({ login = false })
         local Comm = ctx:Module("Comm")
-        T.truthy(Comm.Decode("1;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;100"))
+        T.truthy(Comm.Decode("2;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;100"))
         for _, text in ipairs({
-            "1;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;101", -- at its very end
-            "1;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;5000",
-            "1;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;-10",
-            "1;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;4.5",
-            "1;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;soon",
-            "1;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;",
-            "1;S;1796000000;1;0;0;0;0;0;0;0;0.1.0;10", -- no song at all
+            "2;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;101", -- at its very end
+            "2;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;5000",
+            "2;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;-10",
+            "2;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;4.5",
+            "2;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;soon",
+            "2;S;1796000000;1;1;1795999990;101;0;0;0;0;0.1.0;",
+            "2;S;1796000000;1;0;0;0;0;0;0;0;0.1.0;10", -- no song at all
         }) do
             local message, reason = Comm.Decode(text)
             T.isNil(message, text)
@@ -363,7 +363,7 @@ T.describe("Seek: listeners", function()
     --- Announces song 1 as beginning `offset` seconds in, `wait` seconds from now.
     local function announce(ctx, offset, wait, extra)
         local t = now(ctx)
-        local values = { session = t - 50, track = 1, startAt = t + wait - offset, duration = 101, offset = offset }
+        local values = { station = t - 50, track = 1, startAt = t + wait - offset, duration = 101, offset = offset }
         for key, value in pairs(extra or {}) do
             values[key] = value
         end
@@ -449,13 +449,13 @@ T.describe("Seek: listeners", function()
     T.it("keep the old spot sounding until the jump", function()
         local ctx = listener()
         local t = now(ctx)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t - 50, track = 1, startAt = t + 1, duration = 101 }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t - 50, track = 1, startAt = t + 1, duration = 101 }))
         ctx.wow:Advance(12)
         T.same(played(ctx), { "001-one.ogg" })
         t = now(ctx)
         ctx:AddonMessage(
             DJ,
-            ctx:StateText({ session = t - 62, rev = 2, track = 1, startAt = t + 3 - 80, duration = 101, offset = 80 })
+            ctx:StateText({ station = t - 62, rev = 2, track = 1, startAt = t + 3 - 80, duration = 101, offset = 80 })
         )
         ctx.wow:Advance(1.5)
         T.equal(#ctx.wow:Sounding(), 1, "no hole before the jump")
@@ -469,12 +469,12 @@ T.describe("Seek: listeners", function()
     T.it("are not disturbed by a jump to the spot the song is at anyway", function()
         local ctx = listener()
         local t = now(ctx)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t - 50, track = 1, startAt = t + 1, duration = 101 }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t - 50, track = 1, startAt = t + 1, duration = 101 }))
         ctx.wow:Advance(17)
         -- "Begin at 0:20, three seconds from now": exactly where the song will be.
         ctx:AddonMessage(
             DJ,
-            ctx:StateText({ session = t - 50, rev = 2, track = 1, startAt = t + 1, duration = 101, offset = 20 })
+            ctx:StateText({ station = t - 50, rev = 2, track = 1, startAt = t + 1, duration = 101, offset = 20 })
         )
         ctx.wow:Advance(10)
         T.same(played(ctx), { "001-one.ogg" }, "the whole file plays on")
@@ -515,7 +515,7 @@ T.describe("Seek: listeners", function()
     T.it("still follow a DJ whose copy knows nothing of beginning partway", function()
         local ctx = listener()
         local t = now(ctx)
-        ctx:AddonMessage(DJ, string.format("1;S;%d;1;1;%d;101;0;0;0;0;0.1.0", t - 50, t + 3))
+        ctx:AddonMessage(DJ, string.format("2;S;%d;1;1;%d;101;0;0;0;0;0.1.0", t - 50, t + 3))
         ctx.wow:Advance(4.1)
         T.same(played(ctx), { "001-one.ogg" })
         ctx:AssertNoErrors()
@@ -549,9 +549,10 @@ T.describe("Seek: a guild", function()
         T.near(member[#member].time, dj[#dj].time, 0.001, "at the same moment")
         T.near(position(net.Mo), position(net.Olive), 0.01)
 
-        -- Somebody logs in after the jump: they land at the same spot too.
+        -- Somebody logs in after the jump: they land at the same spot too
+        -- (once their copy has heard the stations, 18 s after login).
         local late = net:Join({ name = "Lena", realm = "Late", rankIndex = 3 })
-        net:Advance(25)
+        net:Advance(30)
         T.truthy(late:Module("Player"):GetCurrent(), "Lena is listening")
         T.near(position(late), position(net.Olive), 0.01)
         T.near(position(net.Mo), position(net.Olive), 0.01)
@@ -745,7 +746,7 @@ T.describe("Seek: the window", function()
         local ctx = listener()
         local page = open(ctx)
         local t = now(ctx)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t - 50, track = 1, startAt = t + 1, duration = 101 }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t - 50, track = 1, startAt = t + 1, duration = 101 }))
         ctx.wow:Advance(6)
         T.falsy(page.now.seek:IsShown())
         T.equal(page.now.hint:GetText(), "")
@@ -761,7 +762,7 @@ T.describe("Seek: the window", function()
         local t = now(ctx)
         ctx:AddonMessage(
             DJ,
-            ctx:StateText({ session = t - 50, track = 1, startAt = t + 3 - 40, duration = 101, offset = 40 })
+            ctx:StateText({ station = t - 50, track = 1, startAt = t + 3 - 40, duration = 101, offset = 40 })
         )
         ctx.wow:Advance(0.6)
         T.truthy(page.now.hint:GetText():find("^Starts at 0:40 in %d s$"), page.now.hint:GetText())

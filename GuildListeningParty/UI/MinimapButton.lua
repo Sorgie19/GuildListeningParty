@@ -15,7 +15,7 @@ local function tooltipLines()
     local lines = {}
     local view = ns:GetModule("Station"):GetView()
     if view.onAir then
-        lines[#lines + 1] = view.mine and L.NOW_ON_AIR_YOU or string.format(L.NOW_ON_AIR, view.djName)
+        lines[#lines + 1] = UI.OnAirText(view)
         if view.track then
             lines[#lines + 1] = view.track.title
         end

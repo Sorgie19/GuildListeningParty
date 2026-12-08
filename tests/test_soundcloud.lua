@@ -161,16 +161,16 @@ T.describe("SoundCloud tracks: titles between players", function()
 
     T.it("says a title and an artist in one message", function()
         local text =
-            Comm.Encode("T", { session = 1796000000, track = BASE + 293, title = "Flickermood", artist = "Forss" })
-        T.equal(text, "1;T;1796000000;1000000000293;Flickermood;Forss")
+            Comm.Encode("T", { station = 1796000000, track = BASE + 293, title = "Flickermood", artist = "Forss" })
+        T.equal(text, "2;T;1796000000;1000000000293;Flickermood;Forss")
         local message = assert(Comm.Decode(text))
         T.same(
-            { message.type, message.session, message.track, message.title, message.artist },
+            { message.type, message.station, message.track, message.title, message.artist },
             { "T", 1796000000, BASE + 293, "Flickermood", "Forss" }
         )
-        T.truthy(Comm.Decode("1;T;1796000000;1000000000293;Untitled;"), "an artist may be missing")
+        T.truthy(Comm.Decode("2;T;1796000000;1000000000293;Untitled;"), "an artist may be missing")
         local longest = Comm.Encode("T", {
-            session = 4102444800,
+            station = 4102444800,
             track = BASE + 999999999999,
             title = string.rep("t", 80),
             artist = string.rep("a", 40),
@@ -184,15 +184,15 @@ T.describe("SoundCloud tracks: titles between players", function()
             T.isNil(message, text)
             return why
         end
-        T.equal(reason("1;T;1796000000;1000000000293;|cffff0000Red|r;x"), "bad_value")
-        T.equal(reason("1;T;1796000000;1000000000293;;x"), "bad_value", "no title")
-        T.equal(reason("1;T;1796000000;1000000000293;" .. string.rep("t", 81) .. ";x"), "bad_value")
-        T.equal(reason("1;T;1796000000;1000000000293;ok;" .. string.rep("a", 41)), "bad_value")
-        T.equal(reason("1;T;1796000000;12;A shipped song;x"), "bad_value")
-        T.equal(reason("1;T;0;1000000000293;No set;x"), "bad_value")
-        T.equal(reason("1;T;1796000000;1000000000293"), "bad_schema")
-        T.isNil(Comm.Encode("T", { session = 1, track = BASE + 1, title = "a|b", artist = "" }))
-        T.isNil(Comm.Encode("T", { session = 1, track = BASE + 1, title = "a;b", artist = "" }))
+        T.equal(reason("2;T;1796000000;1000000000293;|cffff0000Red|r;x"), "bad_value")
+        T.equal(reason("2;T;1796000000;1000000000293;;x"), "bad_value", "no title")
+        T.equal(reason("2;T;1796000000;1000000000293;" .. string.rep("t", 81) .. ";x"), "bad_value")
+        T.equal(reason("2;T;1796000000;1000000000293;ok;" .. string.rep("a", 41)), "bad_value")
+        T.equal(reason("2;T;1796000000;12;A shipped song;x"), "bad_value")
+        T.equal(reason("2;T;0;1000000000293;No set;x"), "bad_value")
+        T.equal(reason("2;T;1796000000;1000000000293"), "bad_schema")
+        T.isNil(Comm.Encode("T", { station = 1, track = BASE + 1, title = "a|b", artist = "" }))
+        T.isNil(Comm.Encode("T", { station = 1, track = BASE + 1, title = "a;b", artist = "" }))
     end)
 
     T.it("lets a listener see what the DJ is playing, without having saved it", function()
@@ -244,9 +244,9 @@ T.describe("SoundCloud tracks: titles between players", function()
         net:Advance(5)
         net.Dj:Module("Booth"):Play(track.id)
         net:Advance(6)
-        local session = net.Dj:Module("Booth").session
-        net.Fan:AddonMessage(net.Joker.wow.player, "1;T;" .. session .. ";1000000000293;Never Gonna;Joker")
-        net.Fan:AddonMessage(net.Dj.wow.player, "1;T;" .. (session - 5) .. ";1000000000293;Old set;Dj")
+        local session = net.Dj:Module("Booth").station
+        net.Fan:AddonMessage(net.Joker.wow.player, "2;T;" .. session .. ";1000000000293;Never Gonna;Joker")
+        net.Fan:AddonMessage(net.Dj.wow.player, "2;T;" .. (session - 5) .. ";1000000000293;Old set;Dj")
         T.equal(net.Fan:Module("Station"):GetView().track.title, "Flickermood")
         net:AssertNoErrors()
     end)

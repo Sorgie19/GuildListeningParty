@@ -1,13 +1,16 @@
--- Guild Listening Party: the station, as every listener's copy sees it.
+-- Guild Listening Party: the stations, as every listener's copy sees them.
 --
--- A DJ's copy of the addon broadcasts its whole programme: which song plays
--- now, the realm time it started, and (when known) which song follows and
--- when. This module decides whose programme to follow, and makes the sound
--- output match it: start a song at its time, stop it when the DJ stops.
+-- A DJ's copy of the addon broadcasts its station's whole programme: which
+-- song plays now, the realm time it started, and (when known) which song
+-- follows and when. A guild can have several stations on air at once (up to
+-- Constants.STATION_LIMIT), a party one. This module keeps every station it
+-- hears, picks the one the player listens to (the "tuned" station), and
+-- makes the sound output match its programme: start a song at its time,
+-- stop it when the DJ stops.
 --
 -- Because the programme carries absolute times and the song after the
 -- current one, a listener who misses a message still changes songs on time,
--- and one who arrives late knows exactly where the set is.
+-- and one who arrives late knows exactly where the station is.
 --
 -- The client can only play a file from its beginning. A listener who
 -- arrives partway through a song therefore jumps in at the next join point
@@ -25,11 +28,13 @@ local _, ns = ...
 local Compat = ns.Compat
 local Constants = ns.Constants
 local Events = ns.Events
+local Util = ns.Util
 
 local Station = ns:NewModule("Station")
 
 local PENDING_KEY = "station.pending"
 local TICK_KEY = "station.tick"
+local SETTLE_KEY = "station.settle"
 local TICK_INTERVAL = 5
 local QUERY_INTERVAL = 10
 -- A song that is no longer on the programme is faded just before a new one
@@ -37,24 +42,28 @@ local QUERY_INTERVAL = 10
 local HANDOVER_WINDOW = 5
 
 function Station:Initialize()
-    self.session = nil -- the programme being followed (see newSession)
+    self.stations = {} -- key ("room:number") -> station (see newStation)
+    self.closed = {} -- key -> true: stations an officer closed, never taken back
+    self.session = nil -- the tuned station: one of self.stations, played here
+    self.choice = nil -- key of the station the player picked; nil: automatic
+    self.settleUntil = nil -- an automatic choice waits until then (uptime)
     self.generation = 0 -- bumped by every Refresh; cancels older timers
     self.pending = {} -- sender key -> { message, firstAt }: rank not known yet
-    -- room -> { djKey, djName, id, at }: a set heard in a room other than
-    -- the one being followed (see "Two rooms" below)
-    self.elsewhere = {}
-    self.lastEnded = nil -- { name, reason }: why the air went quiet
+    self.lastEnded = nil -- { name, reason, mine }: why the air went quiet
     self.notes = {} -- slot key -> "missing" / "refused"
     self.lastQueryAt = nil
     self.joining = nil -- { key, at }: waiting for a join point of that song
     self.cutLooks = 0 -- looks in a row at which the song seemed cut off
-    self.counters = { adopted = 0, refused = 0, lost = 0 }
+    self.counters = { adopted = 0, refused = 0, lost = 0, closed = 0 }
 end
 
 function Station:Enable()
     ns:GetModule("Scheduler"):StartTicker(TICK_KEY, TICK_INTERVAL, function()
         self:Tick()
     end)
+    -- Just logged in: the stations answer the login greeting, and their
+    -- listeners say so, before one is picked (see Greet).
+    self:Settle(Constants.GREETING_DELAY + Constants.STATION_SETTLE)
 end
 
 local function module(name)
@@ -129,7 +138,7 @@ local function hasSlot(slots, key)
     return false
 end
 
---- Replaces a session's programme with a newer one.
+--- Replaces a station's programme with a newer one.
 local function updateProgramme(session, state)
     local playing = module("Player"):GetCurrent()
     local previous = session.slots
@@ -193,8 +202,8 @@ function Station:TierOf(key, flags, room)
     return nil
 end
 
---- True when a newer claim to the air wins over the one being followed:
---- leadership before members, then the later start, then the name.
+--- True when a newer claim to a party's air wins over the one on it:
+--- its leader before members, then the later start, then the name.
 local function beats(newTier, newId, newKey, curTier, curId, curKey)
     if newTier ~= curTier then
         return newTier > curTier
@@ -217,81 +226,47 @@ local function currentTier(self, session)
 end
 
 -------------------------------------------------------------------------------
--- Two rooms
+-- The stations heard
 --
--- A player can be in a guild and in a party at once, and each can have a set
--- on air. One plays here at a time: the player's own set when they DJ,
--- otherwise the set of the room they prefer (setting "preferRoom"). The
--- other set is only remembered, so that the window can say it is there and
--- so that it is picked up when the first one ends.
+-- Every station heard in the player's rooms is kept, whether it is the one
+-- heard here or not, under the key "room:number". A host has one station
+-- per room: a newer one of theirs replaces the older. In the guild there can
+-- be several; a party has one, and a new one there replaces the old one only
+-- when it wins the air (its leader may take it from anyone).
 -------------------------------------------------------------------------------
 
-local function noteElsewhere(self, room, djKey, djName, id)
-    local known = self.elsewhere[room]
-    local isNew = not known or known.djKey ~= djKey
-    self.elsewhere[room] = { djKey = djKey, djName = djName, id = id, at = Compat.Uptime() }
-    if isNew then
-        Events:Publish("STATION_CHANGED")
-    end
+--- The key a station is kept under.
+local function keyOf(room, id)
+    return room .. ":" .. string.format("%.0f", id)
 end
 
---- The set heard lately in `room` while another one is followed: { djKey,
---- djName, id }, or nil.
-function Station:GetElsewhere(room)
-    local known = self.elsewhere[room]
-    if not known then
-        return nil
-    end
-    if Compat.Uptime() - known.at > Constants.SESSION_TIMEOUT or not module("Roster"):HasRoom(room) then
-        self.elsewhere[room] = nil
-        return nil
-    end
-    return known
+--- "<Name>'s Station": what a station is called until its DJ names it.
+function Station:DefaultName(key)
+    local first = Util.SplitName(key) or "?"
+    return Util.CleanName(
+        string.format(ns.L.STATION_DEFAULT_NAME, first),
+        Constants.STATION_NAME_LENGTH,
+        Constants.STATION_NAME_BYTES
+    )
 end
 
---- Somebody else's live set in `room`, whether it is the one followed here
---- or not: { djName, id }, or nil. The booth asks before going on air.
-function Station:GetAirHolder(room)
-    local session = self:GetOtherSession()
-    if session and session.room == room then
-        return session
+local function nameFor(self, name, djKey)
+    if name and name ~= "" then
+        return name
     end
-    return self:GetElsewhere(room)
+    return self:DefaultName(djKey)
 end
 
---- The set that was followed is over: when another room has one, ask for it.
-local function followElsewhere(self)
-    for _, room in ipairs(Constants.ROOMS) do
-        if self:GetElsewhere(room) then
-            self:Query(true, room)
-        end
-    end
-end
-
---- The live programme of somebody else, or nil.
-function Station:GetOtherSession()
-    local session = self.session
-    if session and not session.mine and self:IsLive(session) then
-        return session
-    end
-    return nil
-end
-
-function Station:GetSession()
-    return self.session
-end
-
--------------------------------------------------------------------------------
--- Messages
--------------------------------------------------------------------------------
-
-local function newSession(djKey, state, tier, mine, room)
+local function newStation(self, djKey, state, tier, mine, room)
+    room = room or "guild" -- who the station is for: "guild" or "party"
     return {
+        key = keyOf(room, state.station),
         djKey = djKey,
         djName = module("Roster"):Display(djKey),
+        name = nameFor(self, state.name, djKey),
         mine = mine or false,
-        room = room or "guild", -- who the set is for: "guild" or "party"
-        id = state.session,
+        room = room,
+        id = state.station,
         rev = state.rev,
         flags = state.flags,
         tier = tier,
@@ -301,15 +276,254 @@ local function newSession(djKey, state, tier, mine, room)
     }
 end
 
+--- The station `djKey` hosts in `room` (not the player's own), or nil.
+local function hostedBy(self, room, djKey)
+    for _, station in pairs(self.stations) do
+        if station.room == room and station.djKey == djKey and not station.mine then
+            return station
+        end
+    end
+    return nil
+end
+
+--- The player's own station, or nil.
+local function own(self)
+    for _, station in pairs(self.stations) do
+        if station.mine then
+            return station
+        end
+    end
+    return nil
+end
+
+--- The live station on a party's air other than `except`, or nil.
+local function partyAir(self, except)
+    for _, station in pairs(self.stations) do
+        if station.room == "party" and station ~= except and self:IsLive(station) then
+            return station
+        end
+    end
+    return nil
+end
+
+--- How many listeners a station has, by what the room has said lately.
+local function audienceOf(station, withSelf)
+    return module("Audience"):CountFor(station.room, station.id, withSelf)
+end
+
+--- The station an automatic choice lands on: of the live stations of the
+--- room the player prefers (the other room when it has none), the busiest;
+--- with as many listeners, the oldest. Nil when none is on air.
+local function busiest(self)
+    local Roster = module("Roster")
+    local prefer = ns.Settings:Get("preferRoom")
+    local best, bestRank, bestCount
+    for _, station in pairs(self.stations) do
+        if not station.mine and not station.lost and Roster:HasRoom(station.room) then
+            local rank = station.room == prefer and 1 or 2
+            local count = audienceOf(station, false)
+            local better = not best
+                or rank < bestRank
+                or (rank == bestRank and count > bestCount)
+                or (rank == bestRank and count == bestCount and station.id < best.id)
+                or (rank == bestRank and count == bestCount and station.id == best.id and station.key < best.key)
+            if better then
+                best, bestRank, bestCount = station, rank, count
+            end
+        end
+    end
+    return best
+end
+
+local function settling(self)
+    return self.settleUntil ~= nil and Compat.Uptime() < self.settleUntil
+end
+
+--- Makes `station` the one heard here. `sameDJ` keeps quiet in chat about
+--- a DJ whose station was already heard (a new one of theirs).
+local function tune(self, station, sameDJ)
+    self.session = station
+    self.lastEnded = nil
+    self.notes = {}
+    if station and not station.mine and not sameDJ then
+        notice(ns.L.MSG_ON_AIR, station.djName, station.name)
+    end
+    self:Refresh()
+end
+
+--- Forgets a station without a word: it was replaced. Returns whether it
+--- was the one heard here.
+local function forget(self, station)
+    self.stations[station.key] = nil
+    if self.session == station then
+        self.session = nil
+        return true
+    end
+    return false
+end
+
+--- A station is over: forgets it, and when it was the one heard here, says
+--- so and picks another. `reason` is "ended" (its DJ said so), "closed" (an
+--- officer closed it), "revoked" (its DJ may no longer DJ), "lost" (its DJ
+--- went silent) or "left" (the player left the room it is played for).
+local function finish(self, station, reason)
+    local wasTuned = forget(self, station)
+    if self.choice == station.key then
+        self.choice = nil -- the player's pick holds until that station ends
+    end
+    if not wasTuned then
+        Events:Publish("STATION_CHANGED")
+        return
+    end
+    self.lastEnded = { name = station.djName, station = station.name, reason = reason }
+    self.notes = {}
+    if reason == "lost" then
+        notice(ns.L.MSG_SIGNAL_LOST, station.djName)
+    elseif reason == "left" then
+        notice(ns.L.MSG_LEFT_PARTY, station.djName)
+    elseif reason == "closed" then
+        notice(ns.L.MSG_STATION_CLOSED, station.name)
+    else
+        notice(ns.L.MSG_OFF_AIR, station.djName)
+    end
+    self:Refresh()
+    self:Choose()
+end
+
+--- Picks the station heard here automatically: the busiest (see busiest),
+--- unless the player is on air or picked one. Only ever called at the
+--- moments a choice is due, never while a station plays for the player:
+--- the end of the settle time, the end of the station heard here (or its
+--- DJ gone silent and its songs over), the end of the player's own station,
+--- and when a station appears while none is heard (or one in the room the
+--- player prefers, while another room's is).
+function Station:Choose()
+    local current = self.session
+    if current and current.mine then
+        return
+    end
+    if self.choice and self.stations[self.choice] then
+        return
+    end
+    self.choice = nil
+    local best = busiest(self)
+    if best and best ~= current then
+        tune(self, best)
+    end
+end
+
+--- Holds back an automatic choice for `seconds` (time to hear the stations
+--- and their listeners), then makes it.
+function Station:Settle(seconds)
+    self.settleUntil = Compat.Uptime() + seconds
+    module("Scheduler"):Debounce(SETTLE_KEY, seconds, function()
+        self.settleUntil = nil
+        if not self.session then
+            self:Choose()
+        end
+    end)
+end
+
+--- A new station was heard: is it the one to hear?
+local function offer(self, station)
+    local current = self.session
+    if not current then
+        if not settling(self) then
+            self:Choose()
+        end
+        return
+    end
+    local automatic = not current.mine and not (self.choice and self.stations[self.choice])
+    local prefer = ns.Settings:Get("preferRoom")
+    if automatic and (current.lost or (current.room ~= prefer and station.room == prefer)) then
+        -- The station heard here lost its DJ, or the room the player would
+        -- rather hear has a station, which takes over from the other room's.
+        self:Choose()
+        return
+    end
+    if not settling(self) then
+        notice(ns.L.MSG_STATION_STARTED, station.djName, station.name)
+    end
+    Events:Publish("STATION_CHANGED")
+end
+
+--- Somebody else's live station in a party, whether it is heard here or
+--- not: { djName, id }, or nil. The booth asks before going on air there
+--- (in the guild there is no holding the air: see CountLive).
+function Station:GetAirHolder(room)
+    if room ~= "party" then
+        return nil
+    end
+    local station = partyAir(self)
+    if station and not station.mine then
+        return station
+    end
+    return nil
+end
+
+--- How many live stations `room` has, the player's own included.
+function Station:CountLive(room)
+    local count = 0
+    for _, station in pairs(self.stations) do
+        if station.room == room and self:IsLive(station) then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+--- The highest station number known in `room` (0 for none): a new station
+--- there takes a higher one.
+function Station:HighestNumber(room)
+    local highest = 0
+    for _, station in pairs(self.stations) do
+        if station.room == room then
+            highest = math.max(highest, station.id)
+        end
+    end
+    return highest
+end
+
+--- Whether the station numbered `id` in `room` is still known here.
+function Station:Knows(room, id)
+    return self.stations[keyOf(room, id)] ~= nil
+end
+
+--- The key of the player who hosts the station numbered `id` in `room`, or
+--- nil when it is not known.
+function Station:HostOf(room, id)
+    local station = self.stations[keyOf(room, id)]
+    return station and station.djKey or nil
+end
+
+--- The live station heard here, when somebody else's, or nil.
+function Station:GetOtherSession()
+    local session = self.session
+    if session and not session.mine and self:IsLive(session) then
+        return session
+    end
+    return nil
+end
+
+--- The station heard here (the player's own while on air), or nil.
+function Station:GetSession()
+    return self.session
+end
+
+-------------------------------------------------------------------------------
+-- Messages
+-------------------------------------------------------------------------------
+
 --- Acts on a programme from `senderKey`, sent to `room`, whose say over that
 --- room's air is `tier`.
 function Station:Accept(senderKey, state, tier, room)
     room = room or "guild"
-    local current = self.session
+    local Booth = module("Booth")
     if tier == 0 then
         self.counters.refused = self.counters.refused + 1
-        if current and not current.mine and current.djKey == senderKey then
-            self:EndSession("revoked")
+        local held = hostedBy(self, room, senderKey)
+        if held then
+            finish(self, held, "revoked")
         end
         -- Their copy believes they may DJ. Say what we know (the open decks
         -- setting, and our own programme if we are on air) so that the copy
@@ -317,64 +531,106 @@ function Station:Accept(senderKey, state, tier, room)
         if room == "guild" then
             module("Policy"):OnQuery()
         end
-        current = self.session
-        if current and current.mine then
-            module("Booth"):Reassert(room)
+        local mine = own(self)
+        if mine and mine.room == room then
+            Booth:Reassert(room)
         end
         return
     end
 
-    if current and not current.mine and current.djKey == senderKey then
-        if state.session < current.id then
-            return -- left over from an earlier set
-        end
-        if state.session == current.id then
-            local wasLost = current.lost
-            current.lastHeard, current.tier, current.flags, current.lost = Compat.Uptime(), tier, state.flags, false
-            if state.rev > current.rev then
-                updateProgramme(current, state)
-                self:Refresh()
-            elseif wasLost then
-                self:Refresh()
+    local key = keyOf(room, state.station)
+    if self.closed[key] then
+        -- An officer closed it. A host whose copy did not go off air is not
+        -- followed again; a new station of theirs has a new number.
+        return
+    end
+    local known = self.stations[key]
+    local previous = hostedBy(self, room, senderKey)
+    if previous and previous ~= known and state.station < previous.id then
+        return -- left over from an earlier station of theirs
+    end
+    local rival -- a party station under the same number, settled below
+    if known and known.djKey ~= senderKey then
+        if room == "party" then
+            rival = known
+        elseif senderKey > known.djKey then
+            -- Two guild stations with one number: they began in the same
+            -- second without having heard each other. The one whose host's
+            -- name sorts first keeps it; the other host starts again under a
+            -- new number.
+            if known.mine then
+                Booth:Reassert(room)
             end
             return
+        elseif known.mine then
+            Booth:Renumber()
+        else
+            forget(self, known)
         end
-        -- A new set by the same DJ replaces the old one below.
-    elseif current and self:IsLive(current) and current.room ~= room then
-        -- A set in the other room. Our own set stays, and so does the set of
-        -- the room this player would rather hear; the other one goes on for
-        -- its own room without us.
-        if current.mine or ns.Settings:Get("preferRoom") ~= room then
-            noteElsewhere(self, room, senderKey, module("Roster"):Display(senderKey), state.session)
-            return
-        end
-        noteElsewhere(self, current.room, current.djKey, current.djName, current.id)
-    elseif current and self:IsLive(current) then
-        local won = beats(tier, state.session, senderKey, currentTier(self, current), current.id, current.djKey)
-        if not won then
-            if current.mine then
-                -- They did not know we are on air: tell them.
-                module("Booth"):Reassert(room)
-            end
-            return
-        end
-        if current.mine then
-            module("Booth"):StepDown(senderKey)
-        end
+        known = nil
     end
 
-    local sameDJ = current ~= nil and current.djKey == senderKey
-    self.session = newSession(senderKey, state, tier, false, room)
-    -- Whether the party's roster shows this DJ (see Reevaluate).
-    self.session.seenInGroup = room == "party" and module("Roster"):IsGroupMember(senderKey) == true
-    self.elsewhere[room] = nil
-    self.lastEnded = nil
-    self.notes = {}
-    self.counters.adopted = self.counters.adopted + 1
-    if not sameDJ then
-        notice(ns.L.MSG_ON_AIR, self.session.djName)
+    if known then
+        local wasLost = known.lost
+        known.lastHeard, known.tier, known.flags, known.lost = Compat.Uptime(), tier, state.flags, false
+        known.name = nameFor(self, state.name, senderKey)
+        local changed = state.rev > known.rev
+        if changed then
+            updateProgramme(known, state)
+        end
+        if known == self.session and (changed or wasLost) then
+            self:Refresh()
+        elseif changed or wasLost then
+            Events:Publish("STATION_CHANGED")
+        end
+        return
     end
-    self:Refresh()
+
+    -- A new station. What it replaces: an earlier one of this host's, and
+    -- in a party whatever is on air there, if this one wins the air.
+    local replaced = {}
+    if previous then
+        replaced[#replaced + 1] = previous
+    end
+    if room == "party" then
+        local current = partyAir(self, previous)
+        if current then
+            if not beats(tier, state.station, senderKey, currentTier(self, current), current.id, current.djKey) then
+                if current.mine then
+                    -- They did not know we are on air: tell them.
+                    Booth:Reassert(room)
+                end
+                return
+            end
+            replaced[#replaced + 1] = current
+        end
+        if rival and rival ~= current then
+            replaced[#replaced + 1] = rival -- lost, and under this very number
+        end
+    end
+    local station = newStation(self, senderKey, state, tier, false, room)
+    -- Whether the party's roster shows this DJ (see Reevaluate).
+    station.seenInGroup = room == "party" and module("Roster"):IsGroupMember(senderKey) == true
+    local followed, sameDJ = false, false
+    for _, old in ipairs(replaced) do
+        if old.mine then
+            Booth:StepDown(senderKey)
+        end
+        if self.choice == old.key then
+            self.choice = station.key -- the pick goes with the station's air
+        end
+        if forget(self, old) then
+            followed, sameDJ = true, old.djKey == senderKey
+        end
+    end
+    self.stations[station.key] = station
+    self.counters.adopted = self.counters.adopted + 1
+    if followed then
+        -- Who heard the station it replaces hears this one.
+        tune(self, station, sameDJ)
+    else
+        offer(self, station)
+    end
 end
 
 --- Looks again at senders whose rank was not known when they were heard.
@@ -409,16 +665,16 @@ end
 --- given).
 function Station:OnState(senderKey, state, room)
     room = room or "guild"
-    if state.session > Compat.ServerTime() + Constants.SESSION_FUTURE_LIMIT then
-        -- A set's number is the realm time it began. One from the far future
-        -- is not a set anybody started, and could never be taken over.
+    if state.station > Compat.ServerTime() + Constants.SESSION_FUTURE_LIMIT then
+        -- A station's number is the realm time it began. One from the far
+        -- future is not a station anybody started.
         self.counters.refused = self.counters.refused + 1
         return
     end
     local tier = self:TierOf(senderKey, state.flags, room)
-    local current = self.session
-    if tier == nil and current and not current.mine and current.djKey == senderKey then
-        tier = current.tier -- already vetted when the set began
+    local held = hostedBy(self, room, senderKey)
+    if tier == nil and held then
+        tier = held.tier -- already vetted when the station began
     end
     if tier == nil then
         local entry = self.pending[senderKey]
@@ -433,95 +689,121 @@ function Station:OnState(senderKey, state, room)
     self:Accept(senderKey, state, tier, room)
 end
 
---- An END message arrived: that DJ went off air.
+--- An END message arrived: that DJ's station is over.
 function Station:OnEnd(senderKey, message, room)
     room = room or "guild"
     self.pending[senderKey] = nil
-    local known = self.elsewhere[room]
-    if known and known.djKey == senderKey then
-        self.elsewhere[room] = nil
-        Events:Publish("STATION_CHANGED")
-    end
-    local current = self.session
-    if current and not current.mine and current.djKey == senderKey and message.session == current.id then
-        self:EndSession("ended")
+    local station = self.stations[keyOf(room, message.station)]
+    if station and not station.mine and station.djKey == senderKey then
+        finish(self, station, message.reason == "closed" and "closed" or "ended")
     end
 end
 
---- A TRACK message arrived: what a SoundCloud track of the set is called.
---- Only the DJ being followed is believed, and only about their own set.
-function Station:OnTrackInfo(senderKey, message, room)
-    local current = self.session
-    if not current or current.mine or current.djKey ~= senderKey then
+--- A CLOSE message arrived: an officer ends a guild station. The host is
+--- expected to go off air; every listener drops the station as well, so a
+--- host that ignores it is not followed. Only a sender who is an officer by
+--- this copy's own roster is believed.
+function Station:OnClose(senderKey, message)
+    if self:TierOf(senderKey, nil, "guild") ~= 2 then
+        self.counters.refused = self.counters.refused + 1
         return
     end
-    if current.id ~= message.session or current.room ~= (room or "guild") then
+    local key = keyOf("guild", message.station)
+    local station = self.stations[key]
+    if not station or station.djKey ~= module("Roster"):KeyFor(message.host) then
+        return
+    end
+    self.counters.closed = self.counters.closed + 1
+    if station.mine then
+        module("Booth"):OnClosed(senderKey)
+        return
+    end
+    self.closed[key] = true
+    finish(self, station, "closed")
+end
+
+--- A TRACK message arrived: what a SoundCloud track of a station is called.
+--- Only a station's own host is believed, and only about that station.
+function Station:OnTrackInfo(senderKey, message, room)
+    local station = self.stations[keyOf(room or "guild", message.station)]
+    if not station or station.mine or station.djKey ~= senderKey then
         return
     end
     module("Library"):NoteHeard(message.track, message.title, message.artist)
     Events:Publish("STATION_CHANGED")
 end
 
---- Stops following the current programme. `reason` is "ended" (the DJ said
---- so), "revoked" (they may no longer DJ), "lost" (they went silent) or
---- "left" (the local player left the party the set was played for).
-function Station:EndSession(reason)
-    local current = self.session
-    if not current then
-        return
+--- The player is no longer in `room` (or it is another guild now): its
+--- stations are none of theirs any more.
+function Station:DropRoom(room, reason)
+    for key in pairs(self.closed) do
+        if key:sub(1, #room + 1) == room .. ":" then
+            self.closed[key] = nil
+        end
     end
-    self.session = nil
-    self.lastEnded = { name = current.djName, reason = reason }
-    self.notes = {}
-    if reason == "lost" then
-        notice(ns.L.MSG_SIGNAL_LOST, current.djName)
-    elseif reason == "left" then
-        notice(ns.L.MSG_LEFT_PARTY, current.djName)
+    local tuned
+    for _, station in pairs(self.stations) do
+        if station.room == room and not station.mine then
+            if station == self.session then
+                tuned = station
+            else
+                self.stations[station.key] = nil
+            end
+        end
+    end
+    if tuned then
+        finish(self, tuned, reason)
     else
-        notice(ns.L.MSG_OFF_AIR, current.djName)
+        Events:Publish("STATION_CHANGED")
     end
-    self:Refresh()
-    followElsewhere(self)
 end
 
 -------------------------------------------------------------------------------
 -- The local DJ booth
 -------------------------------------------------------------------------------
 
---- The local player is on air for `room`: follow their own programme.
---- `snapshot` holds the same fields as a STATE message.
+--- The local player is on air for `room`: their own station, which they
+--- hear. `snapshot` holds the same fields as a STATE message.
 function Station:SetLocal(snapshot, room)
     room = room or "guild"
-    local Roster = module("Roster")
-    local current = self.session
-    if not (current and current.mine and current.id == snapshot.session) then
-        if current and not current.mine and current.room ~= room and self:IsLive(current) then
-            -- The set that was followed goes on in its own room.
-            noteElsewhere(self, current.room, current.djKey, current.djName, current.id)
+    local key = keyOf(room, snapshot.station)
+    local current = self.stations[key]
+    if not (current and current.mine) then
+        -- A new station, or the old one under a new number.
+        for oldKey, station in pairs(self.stations) do
+            if station.mine then
+                self.stations[oldKey] = nil
+            end
         end
-        current = newSession(Roster:GetPlayerKey(), snapshot, module("Booth"):GetTier(room), true, room)
+        current = newStation(self, module("Roster"):GetPlayerKey(), snapshot, module("Booth"):GetTier(room), true, room)
         current.rev = -1
         current.slots = {}
+        self.stations[key] = current
         self.session = current
-        self.elsewhere[room] = nil
+        self.choice = nil
         self.lastEnded = nil
         self.notes = {}
     end
+    current.name = nameFor(self, snapshot.name, current.djKey)
     if snapshot.rev > current.rev then
         updateProgramme(current, snapshot)
     end
     self:Refresh()
 end
 
---- The local player went off air.
+--- The local player went off air: back to the other stations.
 function Station:ClearLocal(reason)
-    local current = self.session
-    if current and current.mine then
+    local mine = own(self)
+    if not mine then
+        return
+    end
+    self.stations[mine.key] = nil
+    if self.session == mine then
         self.session = nil
-        self.lastEnded = { name = current.djName, reason = reason or "ended", mine = true }
+        self.lastEnded = { name = mine.djName, station = mine.name, reason = reason or "ended", mine = true }
         self.notes = {}
         self:Refresh()
-        followElsewhere(self)
+        self:Choose()
     end
 end
 
@@ -713,7 +995,8 @@ end
 
 --- The SoundCloud tracks of the programme that the companion app should be
 --- playing for this player: the one whose turn it is and the one still to
---- come (each a slot, or nil). Nothing when tuned out or off air.
+--- come (each a slot, or nil), of the station heard here. Nothing when
+--- tuned out or off air.
 function Station:GetRemoteProgramme()
     local session = self.session
     if not session or not ns.Settings:Get("tunedIn") then
@@ -736,8 +1019,8 @@ function Station:OnCompanionChanged()
     Events:Publish("STATION_CHANGED")
 end
 
---- Every few seconds: notice a song the client has cut off, and a DJ who has
---- gone silent.
+--- Every few seconds: notice a song the client has cut off, and DJs who
+--- have gone silent.
 function Station:Tick()
     -- The client kills an addon's sound when the game window loses focus
     -- (unless sound in the background is on) and after some loading screens,
@@ -754,28 +1037,42 @@ function Station:Tick()
         self.cutLooks = 0
     end
 
-    local session = self.session
-    if not session or session.mine then
-        return
-    end
     local uptime = Compat.Uptime()
-    if not session.lost then
-        if uptime - session.lastHeard > Constants.SESSION_TIMEOUT then
-            session.lost = true
-            session.lostAt = uptime
-            self.counters.lost = self.counters.lost + 1
-            Events:Publish("STATION_CHANGED")
-        end
-        return
-    end
-    -- Lost: what was announced still plays out; after that, let go.
     local now = module("Clock"):Now()
-    local lastEnd = 0
-    for _, slot in ipairs(session.slots) do
-        lastEnd = math.max(lastEnd, slot.startAt + slot.duration)
+    local changed, over = false, {}
+    for _, station in pairs(self.stations) do
+        local lastEnd = 0
+        for _, slot in ipairs(station.slots) do
+            lastEnd = math.max(lastEnd, slot.startAt + slot.duration)
+        end
+        station.ranOut = now > lastEnd
+        if station.mine or not station.lost then
+            if not station.mine and uptime - station.lastHeard > Constants.SESSION_TIMEOUT then
+                station.lost = true
+                station.lostAt = uptime
+                self.counters.lost = self.counters.lost + 1
+                changed = true
+            end
+        elseif station.ranOut and uptime - station.lostAt > Constants.SESSION_FORGET then
+            -- Lost: what was announced still plays out; after that, let go.
+            over[#over + 1] = station
+        end
     end
-    if now > lastEnd and uptime - session.lostAt > Constants.SESSION_FORGET then
-        self:EndSession("lost")
+    -- The one heard here last, so that a new choice sees the others gone.
+    table.sort(over, function(a, b)
+        return a ~= self.session and b == self.session
+    end)
+    for _, station in ipairs(over) do
+        finish(self, station, "lost")
+    end
+    local current = self.session
+    if current and current.lost and current.ranOut then
+        -- Its DJ went silent and nothing of it plays any more: another
+        -- station that is on air may be heard meanwhile.
+        self:Choose()
+    end
+    if changed and #over == 0 then
+        Events:Publish("STATION_CHANGED")
     end
 end
 
@@ -786,37 +1083,53 @@ function Station:OnLoadingScreenEnd()
     end
 end
 
+--- Whether the station may still be followed, now that the roster, the
+--- party or the open decks setting changed: nil when it may, otherwise why
+--- it is over.
+local function verdict(self, station)
+    local Roster = module("Roster")
+    if not Roster:HasRoom(station.room) then
+        return station.room == "party" and "left" or "ended"
+    end
+    if station.room == "party" then
+        -- A DJ who leaves the party cannot say goodbye to it. Their going is
+        -- only believed from a roster that has shown them before: a name the
+        -- roster writes differently must never end a station.
+        local present = Roster:IsGroupMember(station.djKey)
+        if present then
+            station.seenInGroup = true
+        elseif present == false and station.seenInGroup then
+            return "ended"
+        end
+    end
+    local tier = self:TierOf(station.djKey, station.flags, station.room)
+    if tier == 0 then
+        return "revoked"
+    elseif tier then
+        station.tier = tier
+    end
+    return nil
+end
+
 --- The roster, the party or the open decks setting changed: senders that
---- were waiting can be judged, and the DJ being followed may have lost the
+--- were waiting can be judged, and the DJs of the stations may have lost the
 --- right, or left.
 function Station:Reevaluate()
     self:Reconsider()
-    local session = self.session
-    if not session or session.mine then
-        return
-    end
-    if session.room == "party" then
-        local Roster = module("Roster")
-        if not Roster:InGroup() then
-            self:EndSession("left")
-            return
-        end
-        -- A DJ who leaves the party cannot say goodbye to it. Their going is
-        -- only believed from a roster that has shown them before: a name the
-        -- roster writes differently must never end a set.
-        local present = Roster:IsGroupMember(session.djKey)
-        if present then
-            session.seenInGroup = true
-        elseif present == false and session.seenInGroup then
-            self:EndSession("ended")
-            return
+    local over = {}
+    for _, station in pairs(self.stations) do
+        if not station.mine then
+            local reason = verdict(self, station)
+            if reason then
+                over[#over + 1] = { station = station, reason = reason }
+            end
         end
     end
-    local tier = self:TierOf(session.djKey, session.flags, session.room)
-    if tier == 0 then
-        self:EndSession("revoked")
-    elseif tier then
-        session.tier = tier
+    table.sort(over, function(a, b)
+        return a.station ~= self.session and b.station == self.session
+    end)
+    for _, item in ipairs(over) do
+        finish(self, item.station, item.reason)
     end
 end
 
@@ -849,6 +1162,24 @@ function Station:Query(force, room)
     return sent
 end
 
+--- Says hello to a room the player has just come into (logged in, joined a
+--- guild or a group): asks it what is on, and asks copies of 0.3 and older
+--- in their own protocol too, so that they tell their players to update.
+--- In the guild, the choice of station waits for the answers (Settle).
+function Station:Greet(room)
+    local Roster, Comm = module("Roster"), module("Comm")
+    if room ~= "party" then
+        self:Settle(Constants.STATION_SETTLE)
+    end
+    local asked = self:Query(true, room)
+    for _, name in ipairs(Constants.ROOMS) do
+        if (room == nil or room == name) and Roster:HasRoom(name) then
+            Comm:SendLegacyQuery(name)
+        end
+    end
+    return asked
+end
+
 function Station:TuneIn()
     ns.Settings:Set("tunedIn", true)
 end
@@ -861,16 +1192,74 @@ function Station:IsTunedIn()
     return ns.Settings:Get("tunedIn")
 end
 
+--- The player picks the station kept under `key`: it is heard here (tuned
+--- in, if they were not) until it ends. Returns true, or false and why:
+--- "unknown" (no such station), "onair" (the player hears their own).
+function Station:TuneTo(key)
+    local station = self.stations[key]
+    if not station then
+        return false, "unknown"
+    end
+    local mine = own(self)
+    if mine then
+        return false, "onair"
+    end
+    self.choice = key
+    if station ~= self.session then
+        tune(self, station)
+    end
+    if not ns.Settings:Get("tunedIn") then
+        ns.Settings:Set("tunedIn", true)
+    end
+    Events:Publish("STATION_CHANGED")
+    return true
+end
+
+--- An officer ends somebody else's guild station: it is closed for everyone
+--- (CLOSE), and its host is expected to go off air. Returns true, or false
+--- and why: "unknown", "rank" (not an officer), "mine" (their own station:
+--- go off air instead), "party" (a party's station is not the guild's).
+function Station:Close(key)
+    local station = self.stations[key]
+    if not station then
+        return false, "unknown"
+    end
+    if station.mine then
+        return false, "mine"
+    end
+    if station.room ~= "guild" then
+        return false, "party"
+    end
+    if module("Booth"):GetTier("guild") ~= 2 then
+        return false, "rank"
+    end
+    module("Comm"):SendClose(station.id, station.djKey)
+    self.closed[key] = true
+    finish(self, station, "closed")
+    return true
+end
+
 function Station:OnSettingChanged(key, value)
     if key == "tunedIn" then
         self:Refresh()
         if value and not self.session then
-            self:Query()
+            -- Tuned in to silence: ask, and listen a moment before picking.
+            if self:Query() then
+                self:Settle(Constants.STATION_SETTLE)
+            else
+                self:Choose()
+            end
         end
     elseif key == "preferRoom" then
-        -- The other room's set, if it has one, answers and takes over here.
-        if self.session and not self.session.mine and self.session.room ~= value then
-            self:Query(true, value)
+        -- The player said which room they would rather hear: when it has a
+        -- station, it is heard (their own pick in the other room included).
+        local current = self.session
+        if current and not current.mine and current.room ~= value then
+            self.choice = nil
+            self:Choose()
+            if self.session == current then
+                self:Query(true, value)
+            end
         end
     end
 end
@@ -879,11 +1268,90 @@ end
 -- What to show
 -------------------------------------------------------------------------------
 
---- A description of the station for the window and the commands:
----   tunedIn, status, onAir, djName, mine, lost, lastEnded,
----   trackId, track (library entry or nil), duration, elapsed,
----   behind (hearing a late-started copy), nextIn, startsIn, note,
----   startsAt (where in the song it will begin, when not at its start)
+--- Every station known, for the Stations page and the commands, in a fixed
+--- order (the party's first, then the guild's, oldest first). Each:
+---   key, room, id, name, djName, mine, lost, tuned (heard here), chosen
+---   (the player's pick), listeners (how many), trackId, track, remote
+function Station:GetStations()
+    local Library = module("Library")
+    local now = module("Clock"):Now()
+    local list = {}
+    for key, station in pairs(self.stations) do
+        local active, upcoming = locate(station.slots, now)
+        local shown = active or upcoming
+        list[#list + 1] = {
+            key = key,
+            room = station.room,
+            id = station.id,
+            name = station.name,
+            djName = station.djName,
+            mine = station.mine,
+            lost = station.lost,
+            tuned = station == self.session,
+            chosen = self.choice == key,
+            listeners = audienceOf(station, true),
+            trackId = shown and shown.track or nil,
+            track = shown and Library:Describe(shown.track) or nil,
+            remote = shown and Library.IsRemoteId(shown.track) or false,
+        }
+    end
+    table.sort(list, function(a, b)
+        if a.room ~= b.room then
+            return a.room == "party"
+        end
+        if a.id ~= b.id then
+            return a.id < b.id
+        end
+        return a.key < b.key
+    end)
+    return list
+end
+
+--- The station a player means by `reference`: its place in GetStations
+--- ("2"), or its name or its DJ's (whole, or the start of one, in any case).
+--- Returns its key, or nil and "none" or "several".
+function Station:Find(reference)
+    local list = self:GetStations()
+    local wanted = Util.Trim(type(reference) == "string" and reference or ""):lower()
+    if wanted == "" then
+        return nil, "none"
+    end
+    local index = tonumber(wanted)
+    if index and list[index] and wanted:find("^%d+$") then
+        return list[index].key
+    end
+    for _, exact in ipairs({ true, false }) do
+        local found
+        for _, station in ipairs(list) do
+            local name, dj = station.name:lower(), station.djName:lower()
+            local match
+            if exact then
+                match = name == wanted or dj == wanted
+            else
+                match = name:sub(1, #wanted) == wanted or dj:sub(1, #wanted) == wanted
+            end
+            if match then
+                if found then
+                    return nil, "several"
+                end
+                found = station.key
+            end
+        end
+        if found then
+            return found
+        end
+    end
+    return nil, "none"
+end
+
+--- A description of the station heard here, for the window and the
+--- commands:
+---   tunedIn, status, onAir, djName, stationName, key, mine, lost, chosen,
+---   room, lastEnded, trackId, track (library entry or nil), duration,
+---   elapsed, behind (hearing a late-started copy), nextIn, startsIn, note,
+---   startsAt (where in the song it will begin, when not at its start),
+---   elsewhere ({ room, djName }: another room has a station too),
+---   choosing (nothing heard yet, while the stations are being heard out)
 --- status is one of: "offair", "idle", "starting", "playing", "refused",
 --- "joining" (about to jump in; joinIn seconds to go), "waiting", "missing",
 --- "tunedout".
@@ -892,19 +1360,29 @@ function Station:GetView()
     local session = self.session
     if not session then
         view.lastEnded = self.lastEnded
+        view.choosing = settling(self) and next(self.stations) ~= nil
         return view
     end
     view.onAir = true
     view.djName = session.djName
+    view.stationName = session.name
+    view.key = session.key
     view.mine = session.mine
     view.lost = session.lost
     view.room = session.room
-    -- A set in the other room, which is not the one playing here.
-    for _, room in ipairs(Constants.ROOMS) do
-        local known = room ~= session.room and self:GetElsewhere(room)
-        if known then
-            view.elsewhere = { room = room, djName = known.djName }
+    view.chosen = self.choice == session.key
+    -- A station in the other room, which is not the one playing here.
+    local Roster = module("Roster")
+    for _, station in pairs(self.stations) do
+        local other = station.room ~= session.room and not station.mine and not station.lost
+        if other and Roster:HasRoom(station.room) then
+            if not view.elsewhere or station.id < view.elsewhere.id then
+                view.elsewhere = { room = station.room, djName = station.djName, id = station.id }
+            end
         end
+    end
+    if view.elsewhere then
+        view.elsewhere.id = nil
     end
 
     local Library, Player = module("Library"), module("Player")

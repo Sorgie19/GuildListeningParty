@@ -5,7 +5,8 @@
 --                what comes next (UI/NowPlaying.lua)
 --   Music        every song: the library, playlists, the player's own
 --                SoundCloud, and a box to paste a link (UI/Music.lua)
---   Listeners    who is on air and who is listening (this file)
+--   Stations     the stations on air, and who listens to the one heard here
+--                (this file)
 --   Settings     the player's choices (UI/Settings.lua)
 -- A second small window shows the status report as copyable text, and the
 -- mini player (UI/MiniPlayer.lua) shows what is on while the window is shut.
@@ -18,17 +19,94 @@ local Events = ns.Events
 local L = ns.L
 
 local PROGRESS_KEY = "ui.progress"
-local PAGES = { "now", "music", "listeners", "settings" }
+local PAGES = { "now", "music", "stations", "settings" }
 -- Older page names, still accepted.
-local ALIASES = { station = "now", soundcloud = "music" }
+local ALIASES = { station = "now", soundcloud = "music", listeners = "stations" }
+local STATION_ROW = 22
+local STATION_ROWS = 6
 
 local function module(name)
     return ns:GetModule(name)
 end
 
 -------------------------------------------------------------------------------
--- Listeners page: who is on air and who is listening
+-- Stations page: the stations on air, and who listens to the one heard here
 -------------------------------------------------------------------------------
+
+local function createStationRow(list)
+    local row = CreateFrame("Frame", nil, list)
+    row.marker = UI.Label(row, "small", L.STATIONS_HEARD, "gold")
+    row.marker:SetPoint("LEFT", row, "LEFT", 4, 0)
+    row.marker:SetWidth(10)
+
+    row.close = UI.Button(row, L.STATIONS_END, 40, 18, function()
+        local item = row.item
+        if item then
+            UI.Confirm(string.format(L.STATIONS_CONFIRM_END, item.name), function()
+                ns.SlashCommands.CloseStation(item.key)
+            end)
+        end
+    end)
+    row.close:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+    row.close:SetTip(L.STATIONS_END, L.STATIONS_END_TIP)
+
+    row.tune = UI.Button(row, L.STATIONS_TUNE, 64, 18, function()
+        if row.item then
+            ns.SlashCommands.TuneTo(row.item.key)
+        end
+    end)
+    row.tune:SetPoint("RIGHT", row.close, "LEFT", -4, 0)
+    row.tune:SetTip(L.STATIONS_TUNE, L.STATIONS_TUNE_TIP)
+
+    row.count = UI.Label(row, "small", "", "textDim")
+    row.count:SetPoint("RIGHT", row.tune, "LEFT", -8, 0)
+    row.count:SetWidth(76)
+    row.count:SetJustifyH("RIGHT")
+
+    row.name = UI.Label(row, "small", "")
+    row.name:SetPoint("LEFT", row.marker, "RIGHT", 4, 0)
+    row.name:SetWidth(170)
+    row.name:SetWordWrap(false)
+
+    row.dj = UI.Label(row, "small", "", "textDim")
+    row.dj:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
+    row.dj:SetWidth(110)
+    row.dj:SetWordWrap(false)
+
+    row.song = UI.Label(row, "small", "", "textDim")
+    row.song:SetPoint("LEFT", row.dj, "RIGHT", 6, 0)
+    row.song:SetPoint("RIGHT", row.count, "LEFT", -6, 0)
+    row.song:SetWordWrap(false)
+    return row
+end
+
+local function updateStationRow(row, station)
+    row.item = station
+    row.marker:SetShown(station.tuned)
+    local name = station.name
+    if station.mine then
+        name = string.format(L.STATIONS_YOURS, name)
+    elseif station.room == "party" then
+        name = string.format(L.STATIONS_PARTY, name)
+    end
+    row.name:SetText(name)
+    row.name:SetTextColor(Theme.Color(station.tuned and "gold" or "text"))
+    row.dj:SetText(station.djName)
+    local song = ""
+    if station.lost then
+        song = L.STATIONS_LOST
+    elseif station.track then
+        song = station.track.title
+    elseif station.trackId then
+        song = L.NOW_UNKNOWN_SONG
+    end
+    row.song:SetText(song)
+    row.count:SetText(string.format(L.STATIONS_LISTENING, station.listeners))
+    -- Tune in: any station but the one heard here (and the player's own).
+    row.tune:SetShown(not station.tuned and not station.mine)
+    row.tune:SetUsable(station.canTune)
+    row.close:SetShown(station.closable == true)
+end
 
 local function createListenerRow(list)
     local row = CreateFrame("Frame", nil, list)
@@ -44,17 +122,22 @@ local function updateListenerRow(row, listener)
     row.name:SetTextColor(Theme.Color(listener.me and "gold" or "text"))
 end
 
-local function buildListeners(page)
-    page.djHeader = UI.Section(page, L.LISTENERS_DJ_HEADER, 600)
-    page.djHeader:SetPoint("TOPLEFT", page, "TOPLEFT", 12, -8)
+local function buildStations(page)
+    page.stationsHeader = UI.Section(page, "", 600)
+    page.stationsHeader:SetPoint("TOPLEFT", page, "TOPLEFT", 12, -8)
 
-    page.dj = UI.Label(page, "title", "")
-    page.dj:SetPoint("TOPLEFT", page.djHeader, "BOTTOMLEFT", 0, -10)
-    page.dj:SetPoint("RIGHT", page, "RIGHT", -12, 0)
-    page.dj:SetWordWrap(false)
+    page.stations = UI.List(page, STATION_ROW, createStationRow, updateStationRow)
+    page.stations.fallbackHeight = STATION_ROW * STATION_ROWS
+    page.stations:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", -8, -8)
+    page.stations:SetPoint("RIGHT", page, "RIGHT", -2, 0)
+    page.stations:SetHeight(STATION_ROW * STATION_ROWS)
+
+    page.stationsEmpty = UI.Label(page, "small", L.STATIONS_EMPTY, "textDim")
+    page.stationsEmpty:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", 0, -10)
+    page.stationsEmpty:SetPoint("RIGHT", page, "RIGHT", -12, 0)
 
     page.listHeader = UI.Section(page, "", 600)
-    page.listHeader:SetPoint("TOPLEFT", page.dj, "BOTTOMLEFT", 0, -18)
+    page.listHeader:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", 0, -(STATION_ROW * STATION_ROWS + 24))
 
     page.empty = UI.Label(page, "small", "", "textDim")
     page.empty:SetPoint("TOPLEFT", page.listHeader, "BOTTOMLEFT", 0, -10)
@@ -68,21 +151,29 @@ local function buildListeners(page)
     page.hint:SetJustifyV("TOP")
 
     page.list = UI.List(page, 20, createListenerRow, updateListenerRow)
-    page.list.fallbackHeight = 260
+    page.list.fallbackHeight = 100
     page.list:SetPoint("TOPLEFT", page.listHeader, "BOTTOMLEFT", -2, -8)
     page.list:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -2, 40)
     return page
 end
 
-local function refreshListeners(page, view)
-    if view.onAir then
-        page.dj:SetText(view.mine and string.format(L.WHO_YOU, view.djName) or view.djName)
-        page.dj:SetTextColor(Theme.Color("text"))
-    else
-        page.dj:SetText(L.NOW_SILENCE)
-        page.dj:SetTextColor(Theme.Color("textDim"))
+local function refreshStations(page, stations, view)
+    local Booth = module("Booth")
+    local officer = Booth:GetTier("guild") == 2
+    local onAir = Booth:IsOnAir()
+    for _, station in ipairs(stations) do
+        station.canTune = not onAir
+        station.closable = officer and station.room == "guild" and not station.mine
     end
-    page.listHeader:SetText(string.format(L.LISTENERS_HEADER, #view.listeners))
+    page.stationsHeader:SetText(string.format(L.STATIONS_HEADER, #stations))
+    page.stations:SetItems(stations)
+    page.stationsEmpty:SetShown(#stations == 0)
+
+    if view.onAir then
+        page.listHeader:SetText(string.format(L.LISTENERS_HEADER, view.stationName, #view.listeners))
+    else
+        page.listHeader:SetText(L.LISTENERS_HEADER_NONE)
+    end
     page.list:SetItems(view.listeners)
     if not view.onAir then
         page.empty:SetText(L.LISTENERS_EMPTY_OFF_AIR)
@@ -138,7 +229,7 @@ local function build()
 
     UI.BuildNowPlaying(window.pages.now)
     UI.BuildMusic(window.pages.music)
-    buildListeners(window.pages.listeners)
+    buildStations(window.pages.stations)
     UI.BuildSettings(window.pages.settings)
 
     function window:Refresh()
@@ -183,18 +274,16 @@ function UI:Refresh()
     end
     window.version:SetText(version)
 
-    -- The tab says how many are listening, whichever page is showing.
-    local audience = module("Audience"):GetView()
-    window.tabs.listeners:SetLabel(
-        audience.onAir and string.format(L.TAB_LISTENERS_COUNT, #audience.listeners) or L.TAB_LISTENERS
-    )
+    -- The tab says how many stations are on air, whichever page is showing.
+    local stations = module("Station"):GetStations()
+    window.tabs.stations:SetLabel(#stations > 0 and string.format(L.TAB_STATIONS_COUNT, #stations) or L.TAB_STATIONS)
 
     local view = module("Station"):GetView()
     self.lastView = view
     if self.page == "settings" then
         UI.RefreshSettings(window.pages.settings)
-    elseif self.page == "listeners" then
-        refreshListeners(window.pages.listeners, audience)
+    elseif self.page == "stations" then
+        refreshStations(window.pages.stations, stations, module("Audience"):GetView())
     elseif self.page == "music" then
         UI.RefreshMusic(window.pages.music)
     else

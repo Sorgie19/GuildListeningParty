@@ -116,10 +116,37 @@ function Diagnostics:BuildReport()
     add("[Station]")
     local view = Station:GetView()
     add("  tuned in: %s, status: %s", yesNo(view.tunedIn), view.status)
+    local stations = Station:GetStations()
+    local guildCount, partyCount = 0, 0
+    for _, station in ipairs(stations) do
+        if station.room == "guild" then
+            guildCount = guildCount + 1
+        else
+            partyCount = partyCount + 1
+        end
+    end
+    add(
+        "  stations known: %d for the guild (at most %d), %d for the party; picked by: %s",
+        guildCount,
+        Constants.STATION_LIMIT,
+        partyCount,
+        Station.choice and "me" or "the addon (busiest)"
+    )
+    for index, station in ipairs(stations) do
+        add(
+            "    %d: %s station %.0f, %d listening, lost: %s%s",
+            index,
+            station.room,
+            station.id,
+            station.listeners,
+            yesNo(station.lost),
+            station.tuned and " (heard here)" or ""
+        )
+    end
     local session = Station:GetSession()
     if session then
         add(
-            "  on air: %s, for the %s, set %.0f rev %d, tier %s, lost: %s, songs on the programme: %d",
+            "  on air: %s, for the %s, station %.0f rev %d, tier %s, lost: %s, songs on the programme: %d",
             session.mine and "me" or "somebody else",
             session.room,
             session.id,
@@ -143,10 +170,11 @@ function Diagnostics:BuildReport()
         add("  last set ended: %s", Station.lastEnded.reason)
     end
     add(
-        "  programmes adopted=%d refused=%d lost=%d",
+        "  programmes adopted=%d refused=%d lost=%d closed=%d",
         Station.counters.adopted,
         Station.counters.refused,
-        Station.counters.lost
+        Station.counters.lost,
+        Station.counters.closed
     )
     local booth = Booth:GetView()
     add(
@@ -262,7 +290,21 @@ function Diagnostics:BuildReport()
     )
 
     add("[Messages]")
+    add("  protocol %d", Constants.PROTOCOL_VERSION)
     add("  state: %s%s", Comm:GetState(), Comm.lastFailure and (", last failure: " .. Comm.lastFailure) or "")
+    -- Copies of 0.3 and older cannot hear this version's stations. Who they
+    -- are is said by /glp stations; this report keeps to their versions.
+    local old, versions = Comm:GetOldCopies(), {}
+    for index, copy in ipairs(old) do
+        versions[index] = copy.version
+    end
+    table.sort(versions)
+    add(
+        "  on an old version (protocol %d, cannot hear the stations): %d%s",
+        Constants.LEGACY_PROTOCOL,
+        #old,
+        #versions > 0 and (" (" .. table.concat(versions, ", ") .. ")") or ""
+    )
     add("  sent: %s", countMap(Comm.counters.sent))
     add("  received: %s", countMap(Comm.counters.received))
     add("  rejected: %s, dropped: %d", countMap(Comm.counters.rejected), Comm.counters.dropped)

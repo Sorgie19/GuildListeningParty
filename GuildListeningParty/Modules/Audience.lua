@@ -1,11 +1,13 @@
 -- Guild Listening Party: who is listening.
 --
--- Every copy that follows a set and is tuned in says so to the room the set
--- is played for (the guild, or the party): once a few seconds after it
--- starts listening, then every LISTEN_BEAT seconds, and again when somebody
--- asks what is on. It says goodbye when the player tunes out or logs out.
--- From those messages every copy in that room keeps the same list of
--- listeners, which the window shows.
+-- Every copy that hears a station and is tuned in says so to the room the
+-- station is played for (the guild, or the party): once a few seconds after
+-- it starts listening, then every LISTEN_BEAT seconds, and again when
+-- somebody asks what is on. It says goodbye when the player tunes out, goes
+-- over to another station, or logs out. From those messages every copy in
+-- that room keeps the same lists of listeners, one per station: the window
+-- shows the one of the station heard here, and how many each station has
+-- (the busiest is the one a newcomer hears).
 --
 -- The list is what the room has said lately, not a guarantee:
 --   * A listener inside a dungeon or raid cannot send (the game blocks
@@ -32,9 +34,9 @@ local function module(name)
 end
 
 function Audience:Initialize()
-    self.heard = {} -- listener key -> { session, at }: what the guild has said
-    self.wanted = nil -- number of the set this copy listens to and may say so about
-    self.wantedRoom = nil -- the room that set is played for
+    self.heard = {} -- listener key -> { station, room, at }: what the rooms have said
+    self.wanted = nil -- number of the station this copy listens to and may say so about
+    self.wantedRoom = nil -- the room that station is played for
     self.said = false -- whether the guild has been told
     self.lastSaidAt = nil
     self.counters = { said = 0, left = 0, heard = 0 }
@@ -103,14 +105,11 @@ function Audience:Sync()
     Scheduler:CancelDebounce(ANNOUNCE_KEY)
     Scheduler:StopTicker(BEAT_KEY)
     if previous and wasSaid then
-        -- Goodbye is only worth saying while that set is still on: when it
-        -- has ended, every copy has dropped its list anyway. It is still on
-        -- when this copy merely stopped listening, and when it went over to
-        -- a set in the other room.
-        local session = module("Station"):GetSession()
-        local stillFollowed = session ~= nil and session.id == previous and session.room == previousRoom
-        local wentElsewhere = session ~= nil and session.room ~= previousRoom
-        if (stillFollowed and not id) or wentElsewhere then
+        -- Goodbye is only worth saying while that station is still on: when
+        -- it has ended, every copy has dropped its list anyway. It is still
+        -- on when this copy merely stopped listening, and when it went over
+        -- to another station.
+        if module("Station"):Knows(previousRoom, previous) then
             module("Comm"):SendListen(previous, false, previousRoom)
             self.counters.left = self.counters.left + 1
         end
@@ -167,17 +166,35 @@ function Audience:OnListen(senderKey, message, room)
     room = room or "guild"
     self.counters.heard = self.counters.heard + 1
     if message.on then
-        -- Kept even when that set is not (yet) the one followed here: the
+        -- Kept even when that station is not (yet) known here: its
         -- programme may simply arrive a moment after this.
-        self.heard[senderKey] = { session = message.session, room = room, at = Compat.Uptime() }
+        self.heard[senderKey] = { station = message.station, room = room, at = Compat.Uptime() }
     else
         local entry = self.heard[senderKey]
-        if not entry or entry.session ~= message.session or entry.room ~= room then
+        if not entry or entry.station ~= message.station or entry.room ~= room then
             return
         end
         self.heard[senderKey] = nil
     end
     Events:Publish("AUDIENCE_CHANGED")
+end
+
+--- How many listeners the station numbered `id` in `room` has: those heard
+--- lately (never its host), and with `withSelf` this player too, when they
+--- listen to it and are listed.
+function Audience:CountFor(room, id, withSelf)
+    local now, count = Compat.Uptime(), 0
+    local host = module("Station"):HostOf(room, id)
+    for key, entry in pairs(self.heard) do
+        local fresh = now - entry.at <= Constants.LISTEN_TIMEOUT
+        if fresh and entry.station == id and entry.room == room and key ~= host then
+            count = count + 1
+        end
+    end
+    if withSelf and self.wanted == id and self.wantedRoom == room then
+        count = count + 1
+    end
+    return count
 end
 
 --- Forgets listeners who have not been heard from for too long.
@@ -198,8 +215,9 @@ end
 -- What to show
 -------------------------------------------------------------------------------
 
---- Who is on air and who is listening, for the window and the commands:
----   onAir, djName, mine (the local player is the DJ),
+--- Who is on air and who is listening to the station heard here, for the
+--- window and the commands:
+---   onAir, djName, stationName, mine (the local player is the DJ),
 ---   listeners  a list of { key, name, me }, by name; the DJ is not in it
 ---   hidden     the local player listens but chose not to be listed
 function Audience:GetView()
@@ -210,6 +228,7 @@ function Audience:GetView()
         return view
     end
     view.djName = session.djName
+    view.stationName = session.name
     view.mine = session.mine
     view.room = session.room
 
@@ -217,7 +236,7 @@ function Audience:GetView()
     local listeners = view.listeners
     for key, entry in pairs(self.heard) do
         local fresh = now - entry.at <= Constants.LISTEN_TIMEOUT
-        local sameSet = entry.session == session.id and entry.room == session.room
+        local sameSet = entry.station == session.id and entry.room == session.room
         if fresh and sameSet and key ~= session.djKey then
             listeners[#listeners + 1] = { key = key, name = Roster:Display(key), me = false }
         end
@@ -238,7 +257,8 @@ function Audience:GetView()
     return view
 end
 
---- How many listeners are known for the set on air (0 when off air).
+--- How many listeners are known for the station heard here (0 when off
+--- air).
 function Audience:GetCount()
     return #self:GetView().listeners
 end

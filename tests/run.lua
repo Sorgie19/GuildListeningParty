@@ -39,6 +39,7 @@ local files = {
     "test_party",
     "test_policy",
     "test_guild_radio",
+    "test_stations",
     "test_regressions",
     "test_fuzz",
     "test_link",

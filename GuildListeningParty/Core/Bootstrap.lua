@@ -35,7 +35,7 @@ end
 --- Asks what is on, a little later (the guild has to be known).
 local function greetSoon(delay)
     module("Scheduler"):Debounce(GREET_KEY, delay, function()
-        module("Station"):Query(true)
+        module("Station"):Greet()
     end)
 end
 
@@ -191,14 +191,13 @@ local function wire()
 
     Events:Subscribe("GUILD_CHANGED", function(guildKey)
         -- Whatever was on air for the guild belonged to the guild we were in
-        -- before. A party's set is none of its business.
+        -- before. A party's station is none of its business.
         local Booth, Station = module("Booth"), module("Station")
+        -- The old guild's stations go first, so that going off air does not
+        -- pick one of them.
+        Station:DropRoom("guild", "ended")
         if Booth:IsOnAir() and Booth:GetRoom() == "guild" then
             Booth:GoOffAir("revoked")
-        end
-        local session = Station:GetSession()
-        if session and not session.mine and session.room == "guild" then
-            Station:EndSession("ended")
         end
         if guildKey then
             greetSoon(3)
@@ -206,8 +205,8 @@ local function wire()
     end, Bootstrap)
 
     Events:Subscribe("GROUP_CHANGED", function(inGroup, wasInGroup)
-        -- Out of the party: its set is no longer ours to play or to follow.
-        -- Otherwise somebody came, went or took the lead.
+        -- Out of the party: its station is no longer ours to play or to
+        -- follow. Otherwise somebody came, went or took the lead.
         local Booth, Station = module("Booth"), module("Station")
         Station:Reevaluate()
         Booth:Reevaluate()
@@ -219,7 +218,7 @@ local function wire()
             Booth:Reassert("party")
         else
             module("Scheduler"):Debounce(GROUP_GREET_KEY, Constants.GROUP_GREETING_DELAY, function()
-                Station:Query(true, "party")
+                Station:Greet("party")
             end)
         end
     end, Bootstrap)

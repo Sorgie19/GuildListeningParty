@@ -34,7 +34,7 @@ end
 --- Dee goes on air (no song yet). Returns the set's number.
 local function setStarts(ctx, by)
     local id = now(ctx) - 10
-    ctx:AddonMessage(by or DJ, ctx:StateText({ session = id }))
+    ctx:AddonMessage(by or DJ, ctx:StateText({ station = id }))
     return id
 end
 
@@ -46,14 +46,14 @@ local function hold(ctx, id, seconds)
         local step = math.min(30, rest)
         ctx.wow:Advance(step)
         rest = rest - step
-        ctx:AddonMessage(DJ, ctx:StateText({ session = id }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = id }))
     end
 end
 
 --- A guild member says they are listening to set `session` (or, with `on`
 --- false, that they have stopped).
 local function says(ctx, who, session, on)
-    local text = ctx:Module("Comm").Encode("L", { session = session, on = on ~= false, version = "0.1.0" })
+    local text = ctx:Module("Comm").Encode("L", { station = session, on = on ~= false, version = "0.1.0" })
     ctx:AddonMessage(who, assert(text))
 end
 
@@ -78,21 +78,21 @@ end
 T.describe("Listeners: the message", function()
     T.it("says which set, and whether listening or leaving", function()
         local Comm = H.Boot({ login = false }):Module("Comm")
-        local text = Comm.Encode("L", { session = 1796000000, on = true, version = "0.1.0" })
-        T.equal(text, "1;L;1796000000;1;0.1.0")
-        T.same(Comm.Decode(text), { type = "L", session = 1796000000, on = true, version = "0.1.0" })
-        T.equal(Comm.Decode("1;L;1796000000;0;0.1.0").on, false)
+        local text = Comm.Encode("L", { station = 1796000000, on = true, version = "0.1.0" })
+        T.equal(text, "2;L;1796000000;1;0.1.0")
+        T.same(Comm.Decode(text), { type = "L", station = 1796000000, on = true, version = "0.1.0" })
+        T.equal(Comm.Decode("2;L;1796000000;0;0.1.0").on, false)
     end)
 
     T.it("is refused when it makes no sense", function()
         local Comm = H.Boot({ login = false }):Module("Comm")
         for text, reason in pairs({
-            ["1;L;0;1;0.1.0"] = "bad_value", -- no set has number 0
-            ["1;L;1796000000;2;0.1.0"] = "bad_value",
-            ["1;L;1796000000;yes;0.1.0"] = "bad_value",
-            ["1;L;soon;1;0.1.0"] = "bad_value",
-            ["1;L;1796000000;1"] = "bad_schema",
-            ["1;L"] = "bad_schema",
+            ["2;L;0;1;0.1.0"] = "bad_value", -- no set has number 0
+            ["2;L;1796000000;2;0.1.0"] = "bad_value",
+            ["2;L;1796000000;yes;0.1.0"] = "bad_value",
+            ["2;L;soon;1;0.1.0"] = "bad_value",
+            ["2;L;1796000000;1"] = "bad_schema",
+            ["2;L"] = "bad_schema",
         }) do
             local message, why = Comm.Decode(text)
             T.isNil(message, text)
@@ -109,7 +109,7 @@ T.describe("Listeners: telling the guild", function()
         ctx.wow:Advance(3.4)
         T.equal(#said(ctx), 0)
         ctx.wow:Advance(0.2)
-        T.same(said(ctx), { { type = "L", session = id, on = true, version = "0.1.0" } })
+        T.same(said(ctx), { { type = "L", station = id, on = true, version = "0.1.0" } })
         ctx:AssertNoErrors()
     end)
 
@@ -147,7 +147,7 @@ T.describe("Listeners: telling the guild", function()
         ctx.wow:Advance(10)
         ctx:ClearSent()
         ctx:Module("Station"):TuneOut()
-        T.same(said(ctx), { { type = "L", session = id, on = false, version = "0.1.0" } })
+        T.same(said(ctx), { { type = "L", station = id, on = false, version = "0.1.0" } })
         hold(ctx, id, 200)
         T.equal(#said(ctx), 1, "and then keeps quiet")
         ctx:Module("Station"):TuneIn()
@@ -178,23 +178,38 @@ T.describe("Listeners: telling the guild", function()
         local id = setStarts(ctx)
         ctx.wow:Advance(10)
         ctx:ClearSent()
-        ctx:AddonMessage(DJ, ctx:Module("Comm").Encode("E", { session = id, rev = 2 }))
+        ctx:AddonMessage(DJ, ctx:Module("Comm").Encode("E", { station = id, rev = 2 }))
         ctx.wow:Advance(200)
         T.equal(#said(ctx), 0, "every copy dropped its list when the set ended")
     end)
 
-    T.it("starts afresh for another DJ's set", function()
+    T.it("starts afresh for the DJ's new station", function()
         local ctx = listener()
         setStarts(ctx)
         ctx.wow:Advance(10)
         ctx:ClearSent()
-        local second = now(ctx) -- a later set by the other officer wins the air
-        ctx:AddonMessage(RIVAL, ctx:StateText({ session = second }))
-        T.equal(#said(ctx), 0, "no goodbye for a set that is over")
+        local second = now(ctx) -- the DJ went off air and on again; the end was lost
+        ctx:AddonMessage(DJ, ctx:StateText({ station = second }))
+        T.equal(#said(ctx), 0, "no goodbye for a station that is over")
         ctx.wow:Advance(4)
-        T.same(said(ctx), { { type = "L", session = second, on = true, version = "0.1.0" } })
+        T.same(said(ctx), { { type = "L", station = second, on = true, version = "0.1.0" } })
         ctx.wow:Advance(60)
         T.equal(#said(ctx), 2, "one a minute, not two")
+    end)
+
+    T.it("says goodbye to the station it leaves for another, and hello to the other", function()
+        local ctx = listener()
+        local first = setStarts(ctx)
+        ctx.wow:Advance(10)
+        local second = now(ctx)
+        ctx:AddonMessage(RIVAL, ctx:StateText({ station = second }))
+        ctx.wow:Advance(1)
+        ctx:ClearSent()
+        T.truthy(ctx:Module("Station"):TuneTo("guild:" .. second))
+        T.same(said(ctx), { { type = "L", station = first, on = false, version = "0.1.0" } })
+        ctx.wow:Advance(4)
+        T.same(said(ctx)[2], { type = "L", station = second, on = true, version = "0.1.0" })
+        ctx:AssertNoErrors()
     end)
 
     T.it("says it again for somebody who asks what is on, but not over and over", function()
@@ -202,14 +217,14 @@ T.describe("Listeners: telling the guild", function()
         setStarts(ctx)
         ctx.wow:Advance(30) -- said hello at 3.5 s
         ctx:ClearSent()
-        ctx:AddonMessage(ANA, "1;Q;0.1.0") -- Ana just logged in
+        ctx:AddonMessage(ANA, "2;Q;0.1.0") -- Ana just logged in
         T.equal(#said(ctx), 0, "not at once")
         ctx.wow:Advance(3.6)
         T.equal(#said(ctx), 1)
         -- Three more people log in right after.
-        ctx:AddonMessage(BO, "1;Q;0.1.0")
-        ctx:AddonMessage(RIVAL, "1;Q;0.1.0")
-        ctx:AddonMessage(ANA, "1;Q;0.1.0")
+        ctx:AddonMessage(BO, "2;Q;0.1.0")
+        ctx:AddonMessage(RIVAL, "2;Q;0.1.0")
+        ctx:AddonMessage(ANA, "2;Q;0.1.0")
         ctx.wow:Advance(14.8)
         T.equal(#said(ctx), 1, "at most once in fifteen seconds")
         ctx.wow:Advance(0.4)
@@ -219,14 +234,14 @@ T.describe("Listeners: telling the guild", function()
 
     T.it("does not answer a question while not listening", function()
         local ctx = listener()
-        ctx:AddonMessage(ANA, "1;Q;0.1.0")
+        ctx:AddonMessage(ANA, "2;Q;0.1.0")
         ctx.wow:Advance(30)
         T.equal(#said(ctx), 0, "off air")
         setStarts(ctx)
         ctx.wow:Advance(10)
         ctx:Module("Station"):TuneOut()
         ctx:ClearSent()
-        ctx:AddonMessage(ANA, "1;Q;0.1.0")
+        ctx:AddonMessage(ANA, "2;Q;0.1.0")
         ctx.wow:Advance(30)
         T.equal(#said(ctx), 0, "tuned out")
     end)
@@ -251,7 +266,7 @@ T.describe("Listeners: telling the guild", function()
         ctx.wow:Advance(10)
         ctx:ClearSent()
         ctx.wow:Fire("PLAYER_LOGOUT")
-        T.same(said(ctx), { { type = "L", session = id, on = false, version = "0.1.0" } })
+        T.same(said(ctx), { { type = "L", station = id, on = false, version = "0.1.0" } })
         ctx:AssertNoErrors()
     end)
 
@@ -273,7 +288,7 @@ T.describe("Listeners: telling the guild", function()
         local id = now(ctx) - 10
         -- They were following the set before they went in.
         ctx:Module("Station"):Accept(ctx:Module("Roster"):KeyFor(ctx.wow:SenderName(DJ)), {
-            session = id,
+            station = id,
             rev = 1,
             track = 0,
             startAt = 0,
@@ -290,7 +305,7 @@ T.describe("Listeners: telling the guild", function()
         ctx.wow:Fire("ADDON_RESTRICTION_STATE_CHANGED", 5, 0)
         ctx.wow:Advance(70)
         T.truthy(#said(ctx) >= 1, "out again, it says so")
-        T.equal(said(ctx)[1].session, id)
+        T.equal(said(ctx)[1].station, id)
         ctx:AssertNoErrors()
     end)
 end)
@@ -304,7 +319,7 @@ T.describe("Listeners: staying off the list", function()
         local view = ctx:Module("Audience"):GetView()
         T.same(view.listeners, {})
         T.truthy(view.hidden, "and tells them why they are not on their own list")
-        ctx:AddonMessage(ANA, "1;Q;0.1.0")
+        ctx:AddonMessage(ANA, "2;Q;0.1.0")
         ctx.wow:Advance(30)
         T.equal(#said(ctx), 0)
     end)
@@ -316,7 +331,7 @@ T.describe("Listeners: staying off the list", function()
         T.same(listed(ctx), { "Pat Plain*" })
         ctx:ClearSent()
         ctx.ns.Settings:Set("showListening", false)
-        T.same(said(ctx), { { type = "L", session = id, on = false, version = "0.1.0" } })
+        T.same(said(ctx), { { type = "L", station = id, on = false, version = "0.1.0" } })
         T.same(listed(ctx), {})
         T.truthy(ctx:Module("Station"):GetView().onAir, "they still hear the station")
         ctx.ns.Settings:Set("showListening", true)
@@ -402,7 +417,7 @@ T.describe("Listeners: the list", function()
         local id = now(ctx) - 10
         says(ctx, ANA, id)
         T.same(listed(ctx), {}, "off air as far as this copy knows")
-        ctx:AddonMessage(DJ, ctx:StateText({ session = id }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = id }))
         T.same(listed(ctx), { "Ana Able", "Pat Plain*" })
     end)
 
@@ -410,25 +425,33 @@ T.describe("Listeners: the list", function()
         local ctx = listener()
         local id = setStarts(ctx)
         says(ctx, ANA, id)
-        ctx:AddonMessage(DJ, ctx:Module("Comm").Encode("E", { session = id, rev = 2 }))
+        ctx:AddonMessage(DJ, ctx:Module("Comm").Encode("E", { station = id, rev = 2 }))
         T.same(listed(ctx), {})
         ctx.wow:Advance(5)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = now(ctx) }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = now(ctx) }))
         T.same(listed(ctx), { "Pat Plain*" }, "Ana has not said she listens to this one")
     end)
 
-    T.it("moves to the new DJ's set on a takeover", function()
+    -- Protocol 2: one list per station (it used to be one for the guild's
+    -- one set, which moved to the new DJ on a takeover).
+    T.it("keeps a list per station, and shows the one of the station heard here", function()
         local ctx = listener()
         local first = setStarts(ctx)
         says(ctx, ANA, first)
         local second = now(ctx)
-        ctx:AddonMessage(RIVAL, ctx:StateText({ session = second }))
-        local view = ctx:Module("Audience"):GetView()
-        T.equal(view.djName, "Rita Rival")
-        T.same(listed(ctx), { "Pat Plain*" })
-        says(ctx, ANA, second)
-        says(ctx, DJ, second) -- the DJ who was taken over listens on
-        T.same(listed(ctx), { "Ana Able", "Dee Jay", "Pat Plain*" })
+        ctx:AddonMessage(RIVAL, ctx:StateText({ station = second }))
+        says(ctx, BO, second)
+        says(ctx, DJ, second) -- Dee listens to Rita's station
+        T.equal(ctx:Module("Audience"):GetView().djName, "Dee Jay", "no hopping")
+        T.same(listed(ctx), { "Ana Able", "Pat Plain*" })
+        local Audience = ctx:Module("Audience")
+        T.equal(Audience:CountFor("guild", first, false), 1)
+        T.equal(Audience:CountFor("guild", second, false), 2)
+        T.truthy(ctx:Module("Station"):TuneTo("guild:" .. second))
+        T.same(listed(ctx), { "Bo Baker", "Dee Jay", "Pat Plain*" })
+        -- The host is never one of their own station's listeners.
+        says(ctx, RIVAL, second)
+        T.equal(Audience:CountFor("guild", second, false), 2)
     end)
 
     T.it("is not grown without end by a noisy copy", function()
@@ -513,7 +536,7 @@ T.describe("Listeners: a guild", function()
         net.Olive:Module("Booth"):Play(1)
         net:Advance(30)
         local late = net:Join({ name = "Lena", realm = "Late", rankIndex = 3 })
-        net:Advance(20)
+        net:Advance(30) -- picks a station 18 s after login, says so a few seconds later
         T.same(listed(late), { "Gil Master", "Lena Late*", "Mo Member", "Pat Plain" })
         everyoneSees(net, { "Gil Master", "Lena Late", "Mo Member", "Pat Plain" })
         net:AssertNoErrors()
@@ -548,15 +571,26 @@ T.describe("Listeners: a guild", function()
         T.truthy(net.Pat:Module("Audience"):GetView().hidden)
     end)
 
-    T.it("follows a takeover: the old DJ becomes a listener, the new one stops being one", function()
+    -- Protocol 2: no takeover in the guild (it used to make the old DJ a
+    -- listener of the new one); a listener who starts a station leaves the
+    -- list of the one they heard.
+    T.it("drops a listener who starts a station of their own, which then has its own list", function()
         local net = guild()
         net:Advance(7)
-        T.truthy(net.Gil:Module("Booth"):Takeover())
+        T.equal(net.Gil:Module("Booth"):Request(), "checking")
         net:Advance(8)
-        for _, ctx in ipairs(net.clients) do
-            T.equal(ctx:Module("Audience"):GetView().djName, "Gil Master")
+        T.truthy(net.Gil:Module("Booth"):IsOnAir())
+        for _, name in ipairs({ "Olive", "Mo", "Pat" }) do
+            local view = net[name]:Module("Audience"):GetView()
+            T.equal(view.djName, "Olive Officer", name .. " stays with Olive's station")
+            local names = {}
+            for index, entry in ipairs(view.listeners) do
+                names[index] = entry.name
+            end
+            T.same(names, { "Mo Member", "Pat Plain" }, name)
         end
-        everyoneSees(net, { "Mo Member", "Olive Officer", "Pat Plain" })
+        T.same(listed(net.Gil), {}, "nobody listens to Gil's yet")
+        T.equal(net.Gil:Module("Audience"):GetView().djName, "Gil Master")
         net:AssertNoErrors()
     end)
 
@@ -611,23 +645,25 @@ T.describe("Listeners: slash command", function()
     end)
 end)
 
+-- Protocol 2: the Listeners tab became the Stations tab. The listeners of
+-- the station heard here are shown under the list of stations.
 T.describe("Listeners: the window", function()
     local function open(ctx, page)
-        ctx.ns.UI:ShowPage(page or "listeners")
+        ctx.ns.UI:ShowPage(page or "stations")
         ctx.wow:Advance(0.2)
-        return ctx.ns.UI.window, ctx.ns.UI.window.pages.listeners
+        return ctx.ns.UI.window, ctx.ns.UI.window.pages.stations
     end
 
-    T.it("has a page between Music and Settings", function()
+    T.it("has a page between Music and Settings, also under its old name", function()
         local ctx = listener()
-        local window, page = open(ctx)
+        local window, page = open(ctx, "listeners")
         T.truthy(page:IsShown())
         T.falsy(window.pages.now:IsShown())
         T.falsy(window.pages.settings:IsShown())
-        T.equal(window.tabs.listeners.label:GetText(), "Listeners")
+        T.equal(window.tabs.stations.label:GetText(), "Stations")
         window.tabs.now:Click()
         T.truthy(window.pages.now:IsShown())
-        window.tabs.listeners:Click()
+        window.tabs.stations:Click()
         T.truthy(page:IsShown())
         ctx:AssertNoErrors()
     end)
@@ -635,56 +671,59 @@ T.describe("Listeners: the window", function()
     T.it("says nobody is on air", function()
         local ctx = listener()
         local _, page = open(ctx)
-        T.equal(page.dj:GetText(), "Nobody is on air")
-        T.equal(page.listHeader:GetText(), "Listening now (0)")
-        T.equal(page.empty:GetText(), "The list fills when a DJ goes on air.")
+        T.equal(page.stationsHeader:GetText(), "On air (0)")
+        T.truthy(page.stationsEmpty:IsShown())
+        T.equal(page.listHeader:GetText(), "Listening (0)")
+        T.equal(page.empty:GetText(), "Tune in to a station to see who listens to it.")
         ctx:AssertNoErrors()
     end)
 
-    T.it("shows the DJ and the listeners, and keeps up as they come and go", function()
+    T.it("shows the station and its listeners, and keeps up as they come and go", function()
         local ctx = listener()
         local window, page = open(ctx)
         local id = setStarts(ctx)
         says(ctx, ANA, id)
         ctx.wow:Advance(0.5)
-        T.equal(page.dj:GetText(), "Dee Jay")
-        T.equal(page.listHeader:GetText(), "Listening now (2)")
+        T.equal(page.stations.rows[1].name:GetText(), "Dee's Station")
+        T.equal(page.stations.rows[1].dj:GetText(), "Dee Jay")
+        T.falsy(page.stationsEmpty:IsShown())
+        T.equal(page.listHeader:GetText(), "Listening to Dee's Station (2)")
         T.equal(page.list.rows[1].name:GetText(), "Ana Able")
         T.equal(page.list.rows[2].name:GetText(), "Pat Plain (you)")
         T.equal(page.empty:GetText(), "")
-        T.equal(window.tabs.listeners.label:GetText(), "Listeners (2)")
+        T.equal(window.tabs.stations.label:GetText(), "Stations (1)")
 
         says(ctx, BO, id)
         ctx.wow:Advance(0.5)
-        T.equal(page.listHeader:GetText(), "Listening now (3)")
+        T.equal(page.listHeader:GetText(), "Listening to Dee's Station (3)")
         T.equal(page.list.rows[2].name:GetText(), "Bo Baker")
+        T.equal(page.stations.rows[1].count:GetText(), "3 listening")
 
         says(ctx, ANA, id, false)
         ctx.wow:Advance(0.5)
         T.equal(page.list.rows[1].name:GetText(), "Bo Baker")
-        T.equal(window.tabs.listeners.label:GetText(), "Listeners (2)")
         ctx:AssertNoErrors()
     end)
 
-    T.it("shows the count on the tab while another page is open", function()
+    T.it("shows the number of stations on the tab while another page is open", function()
         local ctx = listener()
         local window = open(ctx, "now")
         local id = setStarts(ctx)
-        says(ctx, ANA, id)
-        says(ctx, BO, id)
+        ctx:AddonMessage(RIVAL, ctx:StateText({ station = now(ctx) }))
         ctx.wow:Advance(0.5)
-        T.equal(window.tabs.listeners.label:GetText(), "Listeners (3)")
-        ctx:AddonMessage(DJ, ctx:Module("Comm").Encode("E", { session = id, rev = 2 }))
+        T.equal(window.tabs.stations.label:GetText(), "Stations (2)")
+        ctx:AddonMessage(DJ, ctx:Module("Comm").Encode("E", { station = id, rev = 2 }))
         ctx.wow:Advance(0.5)
-        T.equal(window.tabs.listeners.label:GetText(), "Listeners")
+        T.equal(window.tabs.stations.label:GetText(), "Stations (1)")
     end)
 
-    T.it("tells the DJ it is them, and when nobody has tuned in", function()
+    T.it("tells the DJ the station is theirs, and when nobody has tuned in", function()
         local ctx = listener({ player = { name = "Olive", realm = "Officer", rankIndex = 1 } })
         ctx:Module("Booth"):Request()
         ctx.wow:Advance(5)
         local _, page = open(ctx)
-        T.equal(page.dj:GetText(), "Olive Officer (you)")
+        T.equal(page.stations.rows[1].name:GetText(), "Olive's Station (yours)")
+        T.falsy(page.stations.rows[1].tune:IsShown())
         T.equal(page.empty:GetText(), "Nobody else is tuned in yet.")
         ctx:AssertNoErrors()
     end)
@@ -703,7 +742,7 @@ T.describe("Listeners: the window", function()
             says(ctx, member, id)
         end
         ctx.wow:Advance(0.5)
-        T.equal(page.listHeader:GetText(), "Listening now (61)")
+        T.equal(page.listHeader:GetText(), "Listening to Dee's Station (61)")
         T.equal(page.list.rows[1].name:GetText(), "Member01 Crowd")
         page.list:GetScript("OnMouseWheel")(page.list, -5)
         T.equal(page.list.rows[1].name:GetText(), "Member16 Crowd")
@@ -731,7 +770,7 @@ T.describe("Listeners: the window", function()
         ctx.ns.UI:ShowPage("listeners")
         ctx.wow:Advance(0.5)
         T.truthy(page.hint:GetText():find("not on this list", 1, true))
-        T.equal(page.listHeader:GetText(), "Listening now (0)")
+        T.equal(page.listHeader:GetText(), "Listening to Dee's Station (0)")
         ctx:AssertNoErrors()
     end)
 end)

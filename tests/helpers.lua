@@ -228,7 +228,7 @@ end
 --- Encodes a STATE message from overrides of a valid idle programme.
 function Context:StateText(overrides)
     local values = {
-        session = math.floor(self.wow.time),
+        station = math.floor(self.wow.time),
         rev = 1,
         track = 0,
         startAt = 0,

@@ -244,6 +244,36 @@ function Util.SanitizeText(text, maxLength)
     return text
 end
 
+--- How many characters a UTF-8 text has (continuation bytes are not
+--- counted).
+function Util.CountChars(text)
+    local _, continuation = text:gsub("[\128-\191]", "")
+    return #text - continuation
+end
+
+--- A station name as it may be sent and shown: no control characters, no
+--- field separator, no UI escapes, no space at either end, and cut to
+--- `maxChars` characters and `maxBytes` bytes without splitting one. Returns
+--- "" for anything that leaves nothing.
+function Util.CleanName(text, maxChars, maxBytes)
+    if type(text) ~= "string" then
+        return ""
+    end
+    text = Util.Trim((text:gsub("[%c|;]", "")))
+    local out, chars, position = {}, 0, 1
+    while position <= #text and chars < maxChars do
+        local lead = text:byte(position)
+        local size = lead >= 240 and 4 or lead >= 224 and 3 or lead >= 192 and 2 or 1
+        if position - 1 + size > maxBytes then
+            break
+        end
+        out[#out + 1] = text:sub(position, position + size - 1)
+        chars = chars + 1
+        position = position + size
+    end
+    return Util.Trim(table.concat(out))
+end
+
 local BASE64 = {}
 do
     local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"

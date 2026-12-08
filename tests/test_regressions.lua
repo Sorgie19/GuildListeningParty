@@ -36,14 +36,14 @@ T.describe("Regression: the game's own music is always put back", function()
         local ctx = boot()
         ctx.ns.Settings:Set("joinPolicy", "wait")
         local t = now(ctx)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t, track = 1, startAt = t + 3, duration = 101 }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t, track = 1, startAt = t + 3, duration = 101 }))
         ctx.wow:Advance(30)
         T.equal(ctx.wow.cvars[MUSIC], "0")
         ctx.wow:CutSounds()
         ctx.wow:Fire("LOADING_SCREEN_DISABLED")
         ctx.wow:Advance(2)
         T.isNil(playing(ctx), "waiting for the next song, by the player's choice")
-        ctx:AddonMessage(DJ, "1;E;" .. t .. ";2") -- and the DJ leaves before there is one
+        ctx:AddonMessage(DJ, "2;E;" .. t .. ";2") -- and the DJ leaves before there is one
         ctx.wow:Advance(10)
         T.equal(ctx.wow.cvars[MUSIC], "1")
         T.falsy(ctx:DB().restoreMusic)
@@ -64,7 +64,7 @@ T.describe("Regression: the game's own music is always put back", function()
         local ctx = boot()
         ctx.wow.playResult = false
         local t = now(ctx)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t, track = 1, startAt = t + 3, duration = 101 }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t, track = 1, startAt = t + 3, duration = 101 }))
         ctx.wow:Advance(20)
         T.equal(ctx:Module("Station"):GetView().status, "refused")
         T.equal(ctx.wow.cvars[MUSIC], "1")
@@ -79,7 +79,7 @@ T.describe("Regression: the game's own music is always put back", function()
         ctx:AddonMessage(
             DJ,
             ctx:StateText({
-                session = t,
+                station = t,
                 track = 5,
                 startAt = t + 3,
                 duration = 31,
@@ -118,7 +118,7 @@ end)
 T.describe("Regression: a timer that fires late", function()
     local function announce(ctx, startsIn, track, duration)
         local t = now(ctx)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t, track = track, startAt = t + startsIn, duration = duration }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t, track = track, startAt = t + startsIn, duration = duration }))
     end
 
     T.it("does not start a song late for a listener who prefers to wait", function()
@@ -162,17 +162,19 @@ T.describe("Regression: a timer that fires late", function()
 end)
 
 T.describe("Regression: who is on air", function()
-    T.it("a member who could not hear the DJ is still stopped by the air check", function()
+    -- The air check is now about a party's one station; a guild has several
+    -- (this test used to be about the guild).
+    T.it("a party member who could not hear the DJ is still stopped by the air check", function()
         for _, delay in ipairs({ 0.25, 1, 2 }) do
             local net = H.Network({
                 { name = "Gil", realm = "Master", rankIndex = 0 },
                 { name = "Anna", realm = "Member", rankIndex = 3 },
                 { name = "Cara", realm = "Member", rankIndex = 3 },
             })
-            net.Gil:Module("Policy"):Set(true)
-            net:Advance(1)
+            net:Party({ "Gil", "Anna", "Cara" })
+            net:Advance(5)
             net.Cara.wow.chatLockdown = true -- in a dungeon: hears nothing from here on
-            T.equal(net.Anna:Module("Booth"):Request(), "checking")
+            T.equal(net.Anna:Module("Booth"):Request("party"), "checking")
             net:Advance(4.5)
             T.truthy(net.Anna:Module("Booth"):IsOnAir())
             net:Advance(10)
@@ -180,7 +182,7 @@ T.describe("Regression: who is on air", function()
             net:Advance(delay)
             net.Cara.wow.chatLockdown = false -- out of the dungeon, and straight to the button
             T.isNil(net.Cara:Module("Station"):GetSession(), "Cara has not heard of Anna")
-            T.equal(net.Cara:Module("Booth"):Request(), "checking")
+            T.equal(net.Cara:Module("Booth"):Request("party"), "checking")
             net:Advance(8)
             T.falsy(net.Cara:Module("Booth"):IsOnAir(), "after " .. delay .. " s: Cara must be told the air is taken")
             T.truthy(net.Anna:Module("Booth"):IsOnAir(), "after " .. delay .. " s: Anna keeps the air")
@@ -188,6 +190,31 @@ T.describe("Regression: who is on air", function()
             net:AssertNoErrors()
         end
     end)
+
+    T.it(
+        "a guild member who could not hear a station learns of it in the air check, and numbers hers after it",
+        function()
+            local net = H.Network({
+                { name = "Gil", realm = "Master", rankIndex = 0 },
+                { name = "Anna", realm = "Member", rankIndex = 3 },
+                { name = "Cara", realm = "Member", rankIndex = 3 },
+            })
+            net.Gil:Module("Policy"):Set(true)
+            net:Advance(1)
+            net.Cara.wow.chatLockdown = true
+            T.equal(net.Anna:Module("Booth"):Request(), "checking")
+            net:Advance(4.5)
+            net.Cara.wow.chatLockdown = false
+            T.equal(#net.Cara:Module("Station"):GetStations(), 0, "Cara has not heard of Anna's station")
+            T.equal(net.Cara:Module("Booth"):Request(), "checking")
+            net:Advance(8)
+            T.truthy(net.Cara:Module("Booth"):IsOnAir())
+            T.truthy(net.Anna:Module("Booth"):IsOnAir())
+            T.truthy(net.Cara:Module("Booth").station > net.Anna:Module("Booth").station)
+            T.equal(net.Gil:Module("Station"):CountLive("guild"), 2)
+            net:AssertNoErrors()
+        end
+    )
 
     T.it("answers a question within a second and a half, however many are asked", function()
         local ctx = H.Boot({ player = { name = "Olive", realm = "Officer", rankIndex = 1 } })
@@ -198,28 +225,29 @@ T.describe("Regression: who is on air", function()
         ctx:Module("Booth"):Play(1) -- a programme just went out
         ctx:ClearSent()
         for _ = 1, 8 do
-            ctx:AddonMessage(DJ, "1;Q;0.1.0")
+            ctx:AddonMessage(DJ, "2;Q;0.1.0")
             ctx.wow:Advance(0.2) -- more questions keep coming
         end
         T.equal(#ctx:Sent("S"), 1, "answered once, on time, not pushed back by the later questions")
         T.truthy(ctx:Sent("S")[1].at - (ctx.wow.uptime - 1.6) <= 1.5)
     end)
 
-    T.it("refuses a set numbered in the far future, which nobody could take over", function()
+    T.it("refuses a station numbered in the far future, which no new station could be numbered after", function()
         local ctx = H.Boot({ player = { name = "Olive", realm = "Officer", rankIndex = 1 } })
         ctx.wow:AddGuildMember(DJ, 1)
         ctx:Module("Roster"):ScanRoster()
-        ctx:AddonMessage(DJ, ctx:StateText({ session = 4102444800 }))
-        ctx:AddonMessage(DJ, ctx:StateText({ session = now(ctx) + 100000 }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = 4102444800 }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = now(ctx) + 100000 }))
         T.isNil(ctx:Module("Station"):GetSession())
         T.equal(ctx:Module("Station").counters.refused, 2)
-        -- A clock a few minutes ahead is still accepted, and can be taken over.
-        ctx:AddonMessage(DJ, ctx:StateText({ session = now(ctx) + 200 }))
+        -- A clock a few minutes ahead is still accepted, and a new station
+        -- is numbered after it.
+        ctx:AddonMessage(DJ, ctx:StateText({ station = now(ctx) + 200 }))
         T.equal(ctx:Module("Station"):GetSession().djName, "Dee Jay")
-        T.equal(ctx:Module("Booth"):Request(), "confirm")
-        T.truthy(ctx:Module("Booth"):Takeover())
-        T.equal(#ctx:Sent("S"), 1, "the takeover really went out")
-        T.truthy(ctx:LastSent("S").session > now(ctx) + 200)
+        T.equal(ctx:Module("Booth"):Request(), "checking")
+        ctx.wow:Advance(5)
+        T.equal(#ctx:Sent("S"), 1, "the new station really went out")
+        T.truthy(ctx:LastSent("S").station > now(ctx) + 195)
         ctx:AssertNoErrors()
     end)
 end)
@@ -317,7 +345,7 @@ T.describe("Regression: the game window loses focus (reported from the live game
 
     local function onAir(ctx, track, duration)
         local t = now(ctx)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t, track = track, startAt = t + 3, duration = duration }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t, track = track, startAt = t + 3, duration = duration }))
         ctx.wow:Advance(10)
         return t
     end
@@ -325,9 +353,9 @@ T.describe("Regression: the game window loses focus (reported from the live game
     T.it("switches sound in the background on as soon as the station is on air", function()
         local ctx = boot()
         local t = now(ctx)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t })) -- on air, nothing playing yet
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t })) -- on air, nothing playing yet
         T.equal(ctx.wow.cvars.Sound_EnableSoundWhenGameIsInBG, "1")
-        ctx:AddonMessage(DJ, "1;E;" .. t .. ";2")
+        ctx:AddonMessage(DJ, "2;E;" .. t .. ";2")
         ctx.wow:Advance(6)
         T.equal(ctx.wow.cvars.Sound_EnableSoundWhenGameIsInBG, "0", "and back off when the station is")
     end)

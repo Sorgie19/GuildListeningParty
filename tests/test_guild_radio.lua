@@ -125,11 +125,15 @@ T.describe("Guild radio: arriving late", function()
         net.Olive:Module("Booth"):Play(1)
         net:Advance(40)
 
-        -- A fifth member logs in.
+        -- A fifth member logs in. Their copy greets the guild 8 s later and
+        -- picks a station once the answers are in, 10 s after that.
         local late = net:Join({ name = "Lena", realm = "Late", rankIndex = 3 })
         net:Advance(12)
+        T.equal(#late:Module("Station"):GetStations(), 1, "heard the DJ's answer to the login greeting")
+        T.truthy(late:Module("Station"):GetView().choosing)
+        net:Advance(8)
         local view = late:Module("Station"):GetView()
-        T.truthy(view.onAir, "heard the DJ's answer to the login greeting")
+        T.truthy(view.onAir, "picked the station")
         T.equal(view.djName, "Olive Officer")
         net:Advance(10) -- at most ten seconds to the next join point
         T.equal(playing(late), 1)
@@ -204,112 +208,98 @@ T.describe("Guild radio: who is on air", function()
         net:AssertNoErrors()
     end)
 
-    T.it("a second member cannot cut in on the first", function()
+    -- Protocol 2: several guild stations at once, and no takeover in the
+    -- guild. These replace "a second member cannot cut in on the first", the
+    -- two takeover tests and "... end up with one DJ".
+    T.it("a second member starts a second station beside the first", function()
         local net = guild()
         net.Gil:Module("Policy"):Set(true)
         net:Advance(1)
         goOnAir(net, net.Mo)
-        local code, name = net.Pat:Module("Booth"):Request()
-        T.equal(code, "taken")
-        T.equal(name, "Mo Member")
+        goOnAir(net, net.Pat)
+        net:Advance(2)
+        T.truthy(net.Mo:Module("Booth"):IsOnAir(), "nobody's air is taken")
+        for _, ctx in ipairs(net.clients) do
+            T.equal(ctx:Module("Station"):CountLive("guild"), 2, ctx.wow.player.name)
+        end
+        T.equal(net.Gil:Module("Station"):GetView().djName, "Mo Member", "Gil stays with the first")
+        net:AssertNoErrors()
     end)
 
-    T.it("an officer takes over from a member, who steps down", function()
+    T.it("an officer starts a station beside a member's, and the member's listeners stay", function()
         local net = guild()
         net.Gil:Module("Policy"):Set(true)
         net:Advance(1)
         goOnAir(net, net.Mo)
         net.Mo:Module("Booth"):Play(1)
         net:Advance(10)
-        local code = net.Olive:Module("Booth"):Request()
-        T.equal(code, "confirm")
-        T.truthy(net.Olive:Module("Booth"):Takeover())
-        net:Advance(1)
-        T.falsy(net.Mo:Module("Booth"):IsOnAir())
-        T.truthy(net.Mo:Said("Olive Officer took over the station"))
-        for _, ctx in ipairs(net.clients) do
-            T.equal(ctx:Module("Station"):GetView().djName, "Olive Officer", ctx.wow.player.name)
-            T.isNil(playing(ctx), "the member's song stops with the member's set")
+        T.equal(net.Olive:Module("Booth"):Request(), "checking", "no takeover to confirm")
+        net:Advance(4.5)
+        T.truthy(net.Olive:Module("Booth"):IsOnAir())
+        T.truthy(net.Mo:Module("Booth"):IsOnAir())
+        T.falsy(net.Mo:Said("took over"))
+        for _, name in ipairs({ "Gil", "Pat" }) do
+            T.equal(net[name]:Module("Station"):GetView().djName, "Mo Member", name)
+            T.equal(playing(net[name]), 1, name)
         end
         net.Olive:Module("Booth"):Play(2)
         net:Advance(6)
-        for _, ctx in ipairs(net.clients) do
-            T.equal(playing(ctx), 2, ctx.wow.player.name)
-        end
+        T.equal(playing(net.Olive), 2, "the officer hears her own")
+        T.equal(playing(net.Pat), 1)
         net:AssertNoErrors()
     end)
 
-    T.it("an officer takes over from another officer", function()
-        local net = guild()
-        goOnAir(net, net.Olive)
-        net.Olive:Module("Booth"):Play(1)
-        net:Advance(10)
-        T.equal(net.Gil:Module("Booth"):Request(), "confirm")
-        net.Gil:Module("Booth"):Takeover()
-        net:Advance(35) -- past the old DJ's next heartbeat, had there been one
-        T.falsy(net.Olive:Module("Booth"):IsOnAir())
-        T.truthy(net.Gil:Module("Booth"):IsOnAir())
-        for _, ctx in ipairs(net.clients) do
-            T.equal(ctx:Module("Station"):GetView().djName, "Gil Master", ctx.wow.player.name)
-        end
-    end)
-
-    T.it("two officers who go on air in the same moment end up with one DJ", function()
+    T.it("two officers who go on air in the same moment end up with two stations, known to all", function()
         local net = guild()
         T.equal(net.Gil:Module("Booth"):Request(), "checking")
         T.equal(net.Olive:Module("Booth"):Request(), "checking")
         net:Advance(10)
-        local onAir = 0
-        for _, ctx in ipairs({ net.Gil, net.Olive }) do
-            if ctx:Module("Booth"):IsOnAir() then
-                onAir = onAir + 1
-            end
-        end
-        T.equal(onAir, 1)
-        local dj = net.Mo:Module("Station"):GetView().djName
+        T.truthy(net.Gil:Module("Booth"):IsOnAir())
+        T.truthy(net.Olive:Module("Booth"):IsOnAir())
+        local gil, olive = net.Gil:Module("Booth").station, net.Olive:Module("Booth").station
+        T.truthy(gil ~= olive, "two numbers, though they began in the same second")
         for _, ctx in ipairs(net.clients) do
-            T.equal(ctx:Module("Station"):GetView().djName, dj, ctx.wow.player.name .. " agrees who is on air")
+            local keys = {}
+            for index, station in ipairs(ctx:Module("Station"):GetStations()) do
+                keys[index] = station.djName
+            end
+            table.sort(keys)
+            T.same(keys, { "Gil Master", "Olive Officer" }, ctx.wow.player.name .. " knows both")
         end
+        T.equal(net.Mo:Module("Station"):GetView().djName, net.Pat:Module("Station"):GetView().djName)
         net:AssertNoErrors()
     end)
 
-    T.it("two members who go on air in the same moment end up with one DJ", function()
+    T.it("two members who go on air in the same moment end up with two stations", function()
         local net = guild()
         net.Gil:Module("Policy"):Set(true)
         net:Advance(1)
         net.Mo:Module("Booth"):Request()
         net.Pat:Module("Booth"):Request()
         net:Advance(40)
-        local onAir = 0
-        for _, ctx in ipairs({ net.Mo, net.Pat }) do
-            if ctx:Module("Booth"):IsOnAir() then
-                onAir = onAir + 1
-            end
-        end
-        T.equal(onAir, 1)
-        local dj = net.Gil:Module("Station"):GetView().djName
+        T.truthy(net.Mo:Module("Booth"):IsOnAir())
+        T.truthy(net.Pat:Module("Booth"):IsOnAir())
         for _, ctx in ipairs(net.clients) do
-            T.equal(ctx:Module("Station"):GetView().djName, dj, ctx.wow.player.name .. " agrees who is on air")
+            T.equal(ctx:Module("Station"):CountLive("guild"), 2, ctx.wow.player.name)
         end
         net:AssertNoErrors()
     end)
 
-    T.it("the station owner may DJ, and take over, as an ordinary member", function()
+    T.it("the station owner may DJ as an ordinary member, beside the others", function()
         local net = H.Network({
             { name = "Gil", realm = "Master", rankIndex = 0, owners = { "Pat-Plain" } },
             { name = "Mo", realm = "Member", rankIndex = 3, owners = { "Pat-Plain" } },
             { name = "Pat", realm = "Plain", rankIndex = 3, owners = { "Pat-Plain" } },
         })
         goOnAir(net, net.Gil)
-        T.equal(net.Pat:Module("Booth"):Request(), "confirm")
-        net.Pat:Module("Booth"):Takeover()
-        net:Advance(2)
-        T.falsy(net.Gil:Module("Booth"):IsOnAir())
+        goOnAir(net, net.Pat)
         net.Pat:Module("Booth"):Play(5)
         net:Advance(6)
-        for _, ctx in ipairs(net.clients) do
-            T.equal(playing(ctx), 5, ctx.wow.player.name)
-        end
+        T.truthy(net.Gil:Module("Booth"):IsOnAir())
+        T.equal(playing(net.Pat), 5)
+        T.truthy(net.Mo:Module("Station"):TuneTo(net.Pat:Module("Station"):GetSession().key))
+        net:Advance(6)
+        T.equal(net.Mo:Module("Station"):GetView().djName, "Pat Plain")
         T.falsy(net.Pat:Module("Policy"):Set(true), "but the owner's pass does not open the decks")
         net:AssertNoErrors()
     end)

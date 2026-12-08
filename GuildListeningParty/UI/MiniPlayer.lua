@@ -1,9 +1,10 @@
 -- Guild Listening Party: the mini player.
 --
 -- A small bar, wherever the player drags it, that shows what is on air while
--- somebody is: the song, how far it has got, the SoundCloud volume, and a
--- way to tune out or open the window. It appears by itself when a set starts
--- (setting "miniPlayer"); its x hides it until the next set.
+-- somebody is: the station, the song, how far it has got, the SoundCloud
+-- volume, and a way to tune out or open the window. It appears by itself
+-- when a station starts (setting "miniPlayer"); its x hides it until the
+-- next one.
 
 local _, ns = ...
 
@@ -148,6 +149,10 @@ function Mini:Refresh()
     end
     if view.remote then
         text = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "accentDim") .. " " .. text
+    end
+    if view.stationName then
+        -- Which of the stations this is.
+        text = Theme.Colorize(view.stationName, "gold") .. "  " .. text
     end
     frame.song:SetText(text)
     if view.elapsed and view.duration and view.duration > 0 then

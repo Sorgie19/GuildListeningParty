@@ -106,9 +106,42 @@ function kinds.name(text)
     return text
 end
 
+-- What the DJ called the station. Empty means "not named", which the
+-- listener shows as "<Name>'s Station".
+function kinds.stationName(text)
+    if not words(text, Constants.STATION_NAME_BYTES, true) then
+        return nil
+    end
+    if Util.CountChars(text) > Constants.STATION_NAME_LENGTH then
+        return nil
+    end
+    return text
+end
+
+-- Why a station ended. A word this version does not know (a later one may
+-- add some) counts as plain "off".
+function kinds.reason(text)
+    if #text < 1 or #text > 16 or text:find("[^%l]") then
+        return nil
+    end
+    return Constants.END_REASONS[text] and text or "off"
+end
+
+function kinds.crossfade(text)
+    return integer(text, 2, Constants.MAX_CROSSFADE)
+end
+
+function kinds.skip(text)
+    return integer(text, 1, Constants.MAX_SKIP_MODE)
+end
+
+function kinds.votes(text)
+    return integer(text, 3, Constants.MAX_VOTES)
+end
+
 local SCHEMAS = {
     [MSG.STATE] = {
-        { "session", "time" },
+        { "station", "time" },
         { "rev", "count" },
         { "track", "track" },
         { "startAt", "time" },
@@ -121,10 +154,17 @@ local SCHEMAS = {
         -- Where in the song the DJ began it; a third entry is what a field
         -- counts as when a message ends before it.
         { "offset", "duration", 0 },
+        { "name", "stationName", "" },
+        -- Room kept for later phases (crossfade, vote to skip): always sent,
+        -- 0 until then, so that those phases append nothing.
+        { "crossfade", "crossfade", 0 },
+        { "skip", "skip", 0 },
+        { "votes", "votes", 0 },
     },
     [MSG.END] = {
-        { "session", "time" },
+        { "station", "time" },
         { "rev", "count" },
+        { "reason", "reason", "off" },
     },
     [MSG.QUERY] = {
         { "version", "version" },
@@ -135,17 +175,25 @@ local SCHEMAS = {
         { "by", "name" },
     },
     [MSG.LISTEN] = {
-        { "session", "time" },
+        { "station", "time" },
         { "on", "bit" },
         { "version", "version" },
     },
     [MSG.TRACK] = {
-        { "session", "time" },
+        { "station", "time" },
         { "track", "track" },
         { "title", "title" },
         { "artist", "artist" },
     },
+    [MSG.CLOSE] = {
+        { "station", "time" },
+        { "host", "name" },
+    },
 }
+
+-- Where a protocol-1 message carries its sender's version: the field's
+-- place after the protocol number and the type.
+local LEGACY_VERSION_FIELD = { [MSG.STATE] = 10, [MSG.QUERY] = 1, [MSG.LISTEN] = 3 }
 
 local function split(text)
     local fields = {}
@@ -168,7 +216,14 @@ local function write(kind, value)
             return nil
         end
         return value and "1" or "0"
-    elseif kind == "version" or kind == "name" or kind == "title" or kind == "artist" then
+    elseif
+        kind == "version"
+        or kind == "name"
+        or kind == "title"
+        or kind == "artist"
+        or kind == "stationName"
+        or kind == "reason"
+    then
         if type(value) ~= "string" then
             return nil
         end
@@ -184,7 +239,7 @@ end
 
 -- A programme has to make sense as a whole, not only field by field.
 local function programmeIsSane(message)
-    if message.session < 1 then
+    if message.station < 1 then
         return false
     end
     if message.track == 0 then
@@ -282,13 +337,29 @@ function Comm.Decode(text)
     if messageType == MSG.STATE and not programmeIsSane(message) then
         return nil, "bad_value"
     end
-    if (messageType == MSG.END or messageType == MSG.LISTEN or messageType == MSG.TRACK) and message.session < 1 then
-        return nil, "bad_value"
+    if messageType ~= MSG.STATE and message.station and message.station < 1 then
+        return nil, "bad_value" -- no station has number 0
     end
     if messageType == MSG.TRACK and message.track <= Constants.REMOTE_BASE then
         return nil, "bad_value" -- only a SoundCloud track needs naming
     end
     return message
+end
+
+--- The sender's version in a message of protocol 1 (a copy of 0.3 or
+--- older), or nil: STATE, QUERY and LISTEN carry it. Nothing else of such a
+--- message is read.
+function Comm.LegacyVersion(text)
+    if type(text) ~= "string" or #text > Constants.MAX_MESSAGE_BYTES or text:find("%c") then
+        return nil
+    end
+    local fields = split(text)
+    if fields[1] ~= tostring(Constants.LEGACY_PROTOCOL) then
+        return nil
+    end
+    local place = LEGACY_VERSION_FIELD[fields[2]]
+    local raw = place and fields[place + 2]
+    return raw and kinds.version(raw) or nil
 end
 
 -------------------------------------------------------------------------------
@@ -306,6 +377,9 @@ function Comm:Initialize()
     self.lastFailure = nil
     self.counters = { sent = {}, received = {}, rejected = {}, dropped = 0 }
     self.flood = {} -- sender key -> { count, since }
+    -- sender key -> { version, at }: copies heard speaking protocol 1, which
+    -- cannot hear this version's stations
+    self.oldCopies = {}
 end
 
 function Comm:Enable()
@@ -491,16 +565,19 @@ function Comm:SendState(snapshot, room)
     return self:Queue(MSG.STATE, Comm.Encode(MSG.STATE, snapshot), room)
 end
 
-function Comm:SendEnd(session, rev, room)
+--- The station ended: `reason` is "off" (its DJ went off air, the default)
+--- or "closed" (an officer closed it).
+function Comm:SendEnd(station, rev, room, reason)
     room = room or "guild"
-    -- A programme still waiting to go out is void once the set has ended.
+    -- A programme still waiting to go out is void once the station has ended.
     for index = #self.queue, 1, -1 do
         local entry = self.queue[index]
         if entry.type == MSG.STATE and entry.room == room then
             table.remove(self.queue, index)
         end
     end
-    return self:Queue(MSG.END, Comm.Encode(MSG.END, { session = session, rev = rev }), room)
+    local values = { station = station, rev = rev, reason = reason or "off" }
+    return self:Queue(MSG.END, Comm.Encode(MSG.END, values), room)
 end
 
 --- "What is on?", asked of one room.
@@ -508,23 +585,37 @@ function Comm:SendQuery(room)
     return self:Queue(MSG.QUERY, Comm.Encode(MSG.QUERY, { version = Compat.GetAddOnVersion() }), room)
 end
 
+--- "What is on?" in protocol 1, for copies of 0.3 and older: they answer it
+--- by telling their player that a newer version is about. Its own place in
+--- the queue, so that it does not replace this protocol's QUERY.
+function Comm:SendLegacyQuery(room)
+    local text = table.concat({ tostring(Constants.LEGACY_PROTOCOL), MSG.QUERY, Compat.GetAddOnVersion() }, SEP)
+    return self:Queue(MSG.QUERY .. Constants.LEGACY_PROTOCOL, text, room)
+end
+
+--- An officer ends somebody's guild station: `station` is its number,
+--- `host` the key of the player whose station it is.
+function Comm:SendClose(station, host)
+    return self:Queue(MSG.CLOSE, Comm.Encode(MSG.CLOSE, { station = station, host = host }), "guild")
+end
+
 --- The open decks setting. It is the guild's, so it only ever goes there.
 function Comm:SendPolicy(on, at, by)
     return self:Queue(MSG.POLICY, Comm.Encode(MSG.POLICY, { on = on, at = at, by = by }), "guild")
 end
 
---- "I am listening to this set" (`on`), or "I have stopped", said in the
---- room the set is played for.
-function Comm:SendListen(session, on, room)
-    local values = { session = session, on = on, version = Compat.GetAddOnVersion() }
+--- "I am listening to this station" (`on`), or "I have stopped", said in
+--- the room the station is played for.
+function Comm:SendListen(station, on, room)
+    local values = { station = station, on = on, version = Compat.GetAddOnVersion() }
     return self:Queue(MSG.LISTEN, Comm.Encode(MSG.LISTEN, values), room)
 end
 
---- What a SoundCloud track of the set is called, for the listeners' windows.
---- The text is cut to what a message may carry.
-function Comm:SendTrack(session, track, title, artist, room)
+--- What a SoundCloud track of the station is called, for the listeners'
+--- windows. The text is cut to what a message may carry.
+function Comm:SendTrack(station, track, title, artist, room)
     local values = {
-        session = session,
+        station = station,
         track = track,
         title = Util.SanitizeText(title, Constants.TITLE_MAX_LENGTH),
         artist = Util.SanitizeText(artist, Constants.ARTIST_MAX_LENGTH),
@@ -545,12 +636,12 @@ local function sendNow(self, text, room)
     return (Compat.SendAddonMessage(PREFIX, text, channel))
 end
 
-function Comm:SendEndNow(session, rev, room)
-    return sendNow(self, Comm.Encode(MSG.END, { session = session, rev = rev }), room)
+function Comm:SendEndNow(station, rev, room)
+    return sendNow(self, Comm.Encode(MSG.END, { station = station, rev = rev, reason = "off" }), room)
 end
 
-function Comm:SendListenNow(session, on, room)
-    local values = { session = session, on = on, version = Compat.GetAddOnVersion() }
+function Comm:SendListenNow(station, on, room)
+    local values = { station = station, on = on, version = Compat.GetAddOnVersion() }
     return sendNow(self, Comm.Encode(MSG.LISTEN, values), room)
 end
 
@@ -637,10 +728,19 @@ function Comm:OnAddonMessage(prefix, text, channel, sender)
     local message, reason = Comm.Decode(text)
     if not message then
         bump(rejected, reason)
+        if reason == "older_protocol" then
+            -- A copy of 0.3 or older: it cannot hear this version's
+            -- stations. Note who and which version, for /glp status.
+            local version = Comm.LegacyVersion(text)
+            if version then
+                self.oldCopies[senderKey] = { version = version, at = Compat.Uptime() }
+            end
+        end
         return
     end
-    if message.type == MSG.POLICY and room ~= "guild" then
-        -- The open decks setting belongs to a guild and travels only there.
+    if (message.type == MSG.POLICY or message.type == MSG.CLOSE) and room ~= "guild" then
+        -- The open decks setting belongs to a guild and travels only there;
+        -- so does closing a station, which only a guild's officers may do.
         bump(rejected, "wrong_channel")
         return
     end
@@ -653,7 +753,8 @@ function Comm:OnAddonMessage(prefix, text, channel, sender)
         ns:GetModule("Station"):OnEnd(senderKey, message, room)
     elseif message.type == MSG.QUERY then
         ns:GetModule("Updates"):Note(message.version)
-        ns:GetModule("Booth"):Reassert(room)
+        -- Every station of the room answers; each at its own random moment.
+        ns:GetModule("Booth"):Reassert(room, true)
         if room == "guild" then
             ns:GetModule("Policy"):OnQuery()
         end
@@ -665,5 +766,21 @@ function Comm:OnAddonMessage(prefix, text, channel, sender)
         ns:GetModule("Audience"):OnListen(senderKey, message, room)
     elseif message.type == MSG.TRACK then
         ns:GetModule("Station"):OnTrackInfo(senderKey, message, room)
+    elseif message.type == MSG.CLOSE then
+        ns:GetModule("Station"):OnClose(senderKey, message)
     end
+end
+
+--- The copies heard speaking protocol 1 (0.3 and older), which cannot hear
+--- this version's stations: a list of { key, name, version }, by name.
+function Comm:GetOldCopies()
+    local Roster = ns:GetModule("Roster")
+    local list = {}
+    for key, entry in pairs(self.oldCopies) do
+        list[#list + 1] = { key = key, name = Roster:Display(key), version = entry.version }
+    end
+    table.sort(list, function(a, b)
+        return a.key < b.key
+    end)
+    return list
 end

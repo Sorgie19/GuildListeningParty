@@ -18,7 +18,7 @@
 -- it. A copy of the addon that has been tampered with can therefore lie
 -- about who made a change; the worst that does is let a guild member play
 -- songs from the library, which every listener can tune out of and any
--- officer can take over. See docs/PROTOCOL.md.
+-- officer can close. See docs/PROTOCOL.md.
 
 local _, ns = ...
 

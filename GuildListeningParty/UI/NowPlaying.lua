@@ -146,18 +146,24 @@ function UI.HintFor(view, booth)
     return L.HINT_OFF_AIR
 end
 
---- Who is on air, in a few words.
+--- Which station is heard, and who is on air, in a few words.
 function UI.OnAirText(view)
     if not view.onAir then
-        return L.STATUS_OFF_AIR
+        return view.choosing and L.NOW_CHOOSING or L.STATUS_OFF_AIR
     end
     if view.lost then
         return string.format(L.NOW_SIGNAL_LOST, view.djName)
     end
     if view.room == "party" then
-        return view.mine and L.NOW_ON_AIR_YOU_PARTY or string.format(L.NOW_ON_AIR_PARTY, view.djName)
+        if view.mine then
+            return string.format(L.NOW_ON_AIR_YOU_PARTY, view.stationName)
+        end
+        return string.format(L.NOW_ON_AIR_PARTY, view.stationName, view.djName)
     end
-    return view.mine and L.NOW_ON_AIR_YOU or string.format(L.NOW_ON_AIR, view.djName)
+    if view.mine then
+        return string.format(L.NOW_ON_AIR_YOU, view.stationName)
+    end
+    return string.format(L.NOW_ON_AIR, view.stationName, view.djName)
 end
 
 --- The song's title and artist lines.
@@ -174,6 +180,8 @@ function UI.SongText(view)
             return L.NOW_SILENCE, L.NOW_ENDED_YOU
         elseif ended.reason == "lost" then
             return L.NOW_SILENCE, string.format(L.NOW_ENDED_LOST, ended.name)
+        elseif ended.reason == "closed" then
+            return L.NOW_SILENCE, string.format(L.NOW_ENDED_CLOSED, ended.station)
         end
         return L.NOW_SILENCE, string.format(L.NOW_ENDED, ended.name)
     end
@@ -327,6 +335,27 @@ local function buildBooth(page, anchor)
     box.room:Hide()
     box.roomShown = false
 
+    -- A guild station has a name, which its DJ may change at any time (a
+    -- party's station plays as it always did).
+    box.name = CreateFrame("Frame", nil, box)
+    box.name:SetSize(rowWidth, 22)
+    box.name.label = UI.Label(box.name, "small", L.BOOTH_NAME)
+    box.name.label:SetPoint("LEFT", box.name, "LEFT", 0, 0)
+    box.name.box = UI.TextBox(box.name, 150, ns.Constants.STATION_NAME_BYTES, "")
+    box.name.box:SetPoint("RIGHT", box.name, "RIGHT", 0, 0)
+    box.name.box:SetScript("OnEnterPressed", function(self)
+        module("Booth"):SetStationName(self:GetText() or "")
+        self:ClearFocus()
+        self:SetText(ns.Settings:Get("stationName"))
+    end)
+    box.name.box:SetScript("OnEnter", function(self)
+        UI.ShowTooltip(self, L.BOOTH_NAME, L.BOOTH_NAME_TIP)
+    end)
+    box.name.box:SetScript("OnLeave", function()
+        UI.HideTooltip()
+    end)
+    box.name:Hide()
+
     box.playlist = UI.LabeledDropdown(box, L.BOOTH_PLAYLIST, UI.PlaylistOptions, function()
         local playlist = module("Library"):GetPlaylist(ns.Settings:Get("playlist"))
         return playlist and playlist.id or 0
@@ -354,15 +383,25 @@ end
 
 local function refreshBooth(box, booth)
     local shown = booth.canDJ or booth.onAir
-    -- The "Play for" row comes and goes with the choice it offers.
+    local guild = booth.room == "guild"
+    -- The "Play for" row comes and goes with the choice it offers, and the
+    -- name with the guild.
     local pickRoom = shown and booth.rooms.guild and booth.rooms.party or false
-    if box.roomShown ~= pickRoom then
+    local naming = shown and guild
+    local layout = tostring(pickRoom) .. tostring(naming)
+    if box.layout ~= layout then
+        box.layout = layout
         box.roomShown = pickRoom
         box.room:SetShown(pickRoom)
-        box.room:ClearAllPoints()
-        box.room:SetPoint("TOPLEFT", box.air, "BOTTOMLEFT", 0, -10)
-        box.playlist:ClearAllPoints()
-        box.playlist:SetPoint("TOPLEFT", pickRoom and box.room or box.air, "BOTTOMLEFT", 0, pickRoom and -6 or -10)
+        box.name:SetShown(naming)
+        local above, gap = box.air, -10
+        for _, row in ipairs({ pickRoom and box.room or false, naming and box.name or false, box.playlist }) do
+            if row then
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, gap)
+                above, gap = row, -6
+            end
+        end
     end
     for _, control in ipairs({ box.air, box.stop, box.skip, box.playlist, box.autoplay, box.next }) do
         control:SetShown(shown)
@@ -374,32 +413,39 @@ local function refreshBooth(box, booth)
     end
     if pickRoom then
         box.room:Refresh()
-        -- A set stays with the room it began in.
+        -- A station stays with the room it began in.
         box.room.button:SetUsable(not booth.onAir and not booth.checking)
     end
+    if naming then
+        local field = box.name.box
+        field.hint:SetText(booth.defaultName)
+        if not field:HasFocus() then
+            field:SetText(ns.Settings:Get("stationName"))
+        end
+    end
     if booth.onAir then
-        box.air:SetLabel(L.BOOTH_GO_OFF_AIR)
+        box.air:SetLabel(guild and L.BOOTH_END_STATION or L.BOOTH_GO_OFF_AIR)
     elseif booth.checking then
         box.air:SetLabel(L.BOOTH_CHECKING)
     else
-        box.air:SetLabel(L.BOOTH_GO_ON_AIR)
+        box.air:SetLabel(guild and L.BOOTH_START_STATION or L.BOOTH_GO_ON_AIR)
     end
     box.air:SetActive(booth.onAir)
-    box.air:SetUsable(not booth.checking)
+    box.air:SetUsable(not booth.checking and not booth.full)
     box.stop:SetUsable(booth.onAir and booth.trackId ~= 0)
     box.skip:SetUsable(booth.onAir)
     box.playlist:Refresh()
     box.autoplay:Refresh()
 
     local text
-    if not booth.onAir then
-        if booth.room == "party" then
-            text = L.BOOTH_NEXT_OFF_AIR_PARTY
-        else
-            text = booth.tier == 1 and L.BOOTH_NEXT_OPEN_DECKS or L.BOOTH_NEXT_OFF_AIR
-        end
-    else
+    if booth.onAir then
         text = L.BOOTH_ON_AIR_HINT
+    elseif not guild then
+        text = L.BOOTH_NEXT_OFF_AIR_PARTY
+    elseif booth.full then
+        text = L.BOOTH_NEXT_FULL
+    else
+        text = booth.tier == 1 and L.BOOTH_NEXT_OPEN_DECKS or L.BOOTH_NEXT_OFF_AIR
     end
     box.next:SetText(text)
 end

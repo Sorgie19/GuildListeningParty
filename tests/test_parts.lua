@@ -37,7 +37,7 @@ end
 --- Announces song `track` as having started `into` seconds ago.
 local function midSong(ctx, track, duration, into, extra)
     local t = now(ctx)
-    local values = { session = t - into - 10, track = track, startAt = t - into, duration = duration }
+    local values = { station = t - into - 10, track = track, startAt = t - into, duration = duration }
     for key, value in pairs(extra or {}) do
         values[key] = value
     end
@@ -164,14 +164,14 @@ T.describe("Join pieces: jumping in", function()
         -- The clock is calibrated, so the client knows it is 50.1 s in.
         blink.wow:RunFrames(3, 0.02)
         local t = now(blink) - 50
-        blink:AddonMessage(DJ, blink:StateText({ session = t - 10, track = 1, startAt = t, duration = 101 }))
+        blink:AddonMessage(DJ, blink:StateText({ station = t - 10, track = 1, startAt = t, duration = 101 }))
         blink.wow:RunFrames(0.1, 0.02)
         T.same(played(blink), { "001-0005.ogg" }, "a tenth of a second late: taken")
 
         local missed = boot({ time = 1796000000.4 })
         missed.wow:RunFrames(3, 0.02)
         t = now(missed) - 50
-        missed:AddonMessage(DJ, missed:StateText({ session = t - 10, track = 1, startAt = t, duration = 101 }))
+        missed:AddonMessage(DJ, missed:StateText({ station = t - 10, track = 1, startAt = t, duration = 101 }))
         missed.wow:RunFrames(0.1, 0.02)
         T.equal(#missed.wow.played, 0, "four tenths late: the next one, ten seconds on")
         missed.wow:RunFrames(10, 0.02)
@@ -183,7 +183,7 @@ T.describe("Join pieces: jumping in", function()
         local t = now(ctx)
         -- The song began 49 s before this whole second; the client's clock
         -- still only knows whole seconds, so it sees itself 49 s in.
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t - 100, track = 1, startAt = t - 49, duration = 101 }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t - 100, track = 1, startAt = t - 49, duration = 101 }))
         ctx.wow:Advance(1.1)
         T.same(played(ctx), { "001-0005.ogg" })
     end)
@@ -194,7 +194,7 @@ T.describe("Join pieces: jumping in", function()
         ctx:AddonMessage(
             DJ,
             ctx:StateText({
-                session = t - 200,
+                station = t - 200,
                 track = 1,
                 startAt = t - 95,
                 duration = 101,
@@ -244,7 +244,7 @@ T.describe("Join pieces: leaving the song again", function()
         ctx:AddonMessage(
             DJ,
             ctx:StateText({
-                session = t - 200,
+                station = t - 200,
                 track = 2,
                 startAt = t - 33,
                 duration = 60,
@@ -267,7 +267,7 @@ T.describe("Join pieces: leaving the song again", function()
         midSong(ctx, 1, 101, 33)
         ctx.wow:Advance(17.05) -- piece 4 is fading out under piece 5
         T.equal(#ctx.wow:Sounding(), 2)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t - 43, rev = 2 }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t - 43, rev = 2 }))
         T.equal(#ctx.wow:Sounding(), 0, "both the piece and the one fading under it")
         ctx.wow:Advance(60)
         T.equal(#ctx.wow.played, 2, "and no more pieces follow")
@@ -292,7 +292,7 @@ T.describe("Join pieces: leaving the song again", function()
         local t = now(ctx)
         midSong(ctx, 1, 101, 33)
         ctx.wow:Advance(3)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t - 43, rev = 2, track = 2, startAt = t + 6, duration = 60 }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t - 43, rev = 2, track = 2, startAt = t + 6, duration = 60 }))
         ctx.wow:Advance(20)
         T.same(played(ctx), { "002-two.ogg" }, "the new song, whole; never a piece of the old one")
     end)
@@ -300,7 +300,7 @@ T.describe("Join pieces: leaving the song again", function()
     T.it("jumps back in after a loading screen cut the song off", function()
         local ctx = boot()
         local t = now(ctx)
-        ctx:AddonMessage(DJ, ctx:StateText({ session = t, track = 1, startAt = t + 3, duration = 101 }))
+        ctx:AddonMessage(DJ, ctx:StateText({ station = t, track = 1, startAt = t + 3, duration = 101 }))
         ctx.wow:Advance(30) -- 27 s into the song, playing the whole file
         ctx.wow:CutSounds()
         ctx.wow:Fire("LOADING_SCREEN_DISABLED")

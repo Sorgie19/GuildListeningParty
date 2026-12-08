@@ -20,7 +20,7 @@ ns.STATION_OWNERS = {
 
 -- Testing switch. While this is true, every guild member may DJ whatever
 -- their rank, exactly as if an officer had opened the decks, and nobody has
--- to open them. Officers and owners can still take the air from anyone.
+-- to open them. Officers can still close any station.
 --
 -- Every listener's copy decides for itself whom it follows, so this only
 -- works between copies that have the same value here. Set it to false before

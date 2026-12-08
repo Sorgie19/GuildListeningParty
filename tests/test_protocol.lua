@@ -6,7 +6,7 @@ local Comm = ctx:Module("Comm")
 
 local function state(overrides)
     local values = {
-        session = 1796000000,
+        station = 1796000000,
         rev = 3,
         track = 12,
         startAt = 1796000100,
@@ -25,7 +25,13 @@ end
 
 T.describe("Protocol: encoding", function()
     T.it("writes a programme as one line of text", function()
-        T.equal(Comm.Encode("S", state()), "1;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.1.0;0")
+        -- After the offset: the station's name, then crossfade, vote to skip
+        -- and votes, which a later phase fills in and which are 0 until then.
+        T.equal(Comm.Encode("S", state()), "2;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.1.0;0;;0;0;0")
+        T.equal(
+            Comm.Encode("S", state({ name = "Raid Night" })),
+            "2;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.1.0;0;Raid Night;0;0;0"
+        )
     end)
 
     T.it("round-trips every message type", function()
@@ -35,8 +41,16 @@ T.describe("Protocol: encoding", function()
             T.equal(programme[key], value, key)
         end
         T.same(
-            Comm.Decode(Comm.Encode("E", { session = 1796000000, rev = 9 })),
-            { type = "E", session = 1796000000, rev = 9 }
+            Comm.Decode(Comm.Encode("E", { station = 1796000000, rev = 9 })),
+            { type = "E", station = 1796000000, rev = 9, reason = "off" }
+        )
+        T.same(
+            Comm.Decode(Comm.Encode("E", { station = 1796000000, rev = 9, reason = "closed" })),
+            { type = "E", station = 1796000000, rev = 9, reason = "closed" }
+        )
+        T.same(
+            Comm.Decode(Comm.Encode("K", { station = 1796000000, host = "Mo-Member" })),
+            { type = "K", station = 1796000000, host = "Mo-Member" }
         )
         T.same(Comm.Decode(Comm.Encode("Q", { version = "1.2.3-beta" })), { type = "Q", version = "1.2.3-beta" })
         T.same(
@@ -55,7 +69,7 @@ T.describe("Protocol: encoding", function()
         local longest = Comm.Encode(
             "S",
             state({
-                session = 4102444800,
+                station = 4102444800,
                 rev = 9999999,
                 track = 999999,
                 startAt = 4102444800,
@@ -65,6 +79,11 @@ T.describe("Protocol: encoding", function()
                 nextDuration = 7200,
                 flags = 9999999,
                 version = "999.999.999-alpha.999",
+                -- The longest name: 32 characters of three bytes each.
+                name = string.rep("\226\153\170", 32),
+                crossfade = 12,
+                skip = 2,
+                votes = 999,
             })
         )
         T.truthy(longest and #longest <= 255, "longest programme is " .. tostring(longest and #longest))
@@ -100,36 +119,37 @@ T.describe("Protocol: decoding", function()
         T.equal(reason(42), "malformed")
         T.equal(reason("hello"), "malformed")
         T.equal(reason("x;S;1"), "malformed")
-        T.equal(reason("1;S;1\n;2"), "malformed")
+        T.equal(reason("2;S;1\n;2"), "malformed")
         T.equal(reason(string.rep("1", 300)), "oversized")
     end)
 
     T.it("rejects other protocol versions and unknown types", function()
-        T.equal(reason("2;S;1;1;0;0;0;0;0;0;0;0.1.0"), "newer_protocol")
+        T.equal(reason("3;S;1;1;0;0;0;0;0;0;0;0.1.0"), "newer_protocol")
+        T.equal(reason("1;S;1796000000;1;0;0;0;0;0;0;0;0.3.1;0"), "older_protocol")
         T.equal(reason("0;S;1;1;0;0;0;0;0;0;0;0.1.0"), "older_protocol")
-        T.equal(reason("1;X;1"), "unknown_type")
-        T.equal(reason("1;s;1;1"), "unknown_type")
+        T.equal(reason("2;X;1"), "unknown_type")
+        T.equal(reason("2;s;1;1"), "unknown_type")
     end)
 
     T.it("rejects missing fields", function()
-        T.equal(reason("1;S;1796000000;3;12"), "bad_schema")
-        T.equal(reason("1;E;1796000000"), "bad_schema")
-        T.equal(reason("1;Q"), "bad_schema")
-        T.equal(reason("1;O;1;5"), "bad_schema")
+        T.equal(reason("2;S;1796000000;3;12"), "bad_schema")
+        T.equal(reason("2;E;1796000000"), "bad_schema")
+        T.equal(reason("2;Q"), "bad_schema")
+        T.equal(reason("2;O;1;5"), "bad_schema")
     end)
 
     T.it("rejects numbers that are not plain non-negative integers", function()
         local bad = { "-1", "1.5", "1e3", "0x10", "nan", "inf", "", " 1", "12345678901", "one" }
         for _, value in ipairs(bad) do
-            T.equal(reason("1;E;" .. value .. ";1"), "bad_value", value)
+            T.equal(reason("2;E;" .. value .. ";1"), "bad_value", value)
         end
-        T.equal(reason("1;E;4102444801;1"), "bad_value", "beyond the year 2100")
-        T.equal(reason("1;E;0;1"), "bad_value", "a set needs a number")
+        T.equal(reason("2;E;4102444801;1"), "bad_value", "beyond the year 2100")
+        T.equal(reason("2;E;0;1"), "bad_value", "a set needs a number")
     end)
 
     T.it("rejects out-of-range songs and lengths", function()
         T.equal(reason(Comm.Encode("S", state()):gsub(";12;", ";1000000;", 1)), "bad_value")
-        T.equal(reason("1;S;1796000000;1;12;1796000100;43201;0;0;0;0;0.1.0"), "bad_value")
+        T.equal(reason("2;S;1796000000;1;12;1796000100;43201;0;0;0;0;0.1.0"), "bad_value")
         -- Between the shipped songs and the SoundCloud tracks nothing is a song.
         T.equal(reason(Comm.Encode("S", state()):gsub(";12;", ";1000000000000;", 1)), "bad_value")
         T.equal(reason(Comm.Encode("S", state()):gsub(";12;", ";2000000000000;", 1)), "bad_value")
@@ -139,51 +159,83 @@ T.describe("Protocol: decoding", function()
     T.it("accepts a SoundCloud track as a song, and a mix of many hours", function()
         local message = assert(Comm.Decode((Comm.Encode("S", state()):gsub(";12;", ";1002012345678;", 1))))
         T.equal(message.track, 1002012345678)
-        T.truthy(Comm.Decode("1;S;1796000000;1;1000000000293;1796000100;43200;0;0;0;0;0.2.0"))
+        T.truthy(Comm.Decode("2;S;1796000000;1;1000000000293;1796000100;43200;0;0;0;0;0.2.0"))
     end)
 
     T.it("rejects programmes that contradict themselves", function()
         -- no song, yet a start time
-        T.equal(reason("1;S;1796000000;1;0;1796000100;0;0;0;0;0;0.1.0"), "bad_value")
+        T.equal(reason("2;S;1796000000;1;0;1796000100;0;0;0;0;0;0.1.0"), "bad_value")
         -- no song, yet a next song
-        T.equal(reason("1;S;1796000000;1;0;0;0;4;1796000288;95;0;0.1.0"), "bad_value")
+        T.equal(reason("2;S;1796000000;1;0;0;0;4;1796000288;95;0;0.1.0"), "bad_value")
         -- a song without a start or a length
-        T.equal(reason("1;S;1796000000;1;12;0;187;0;0;0;0;0.1.0"), "bad_value")
-        T.equal(reason("1;S;1796000000;1;12;1796000100;0;0;0;0;0;0.1.0"), "bad_value")
+        T.equal(reason("2;S;1796000000;1;12;0;187;0;0;0;0;0.1.0"), "bad_value")
+        T.equal(reason("2;S;1796000000;1;12;1796000100;0;0;0;0;0;0.1.0"), "bad_value")
         -- a next song that starts before the current one is over
-        T.equal(reason("1;S;1796000000;1;12;1796000100;187;4;1796000200;95;0;0.1.0"), "bad_value")
+        T.equal(reason("2;S;1796000000;1;12;1796000100;187;4;1796000200;95;0;0.1.0"), "bad_value")
         -- a next song without a length, or a next start without a song
-        T.equal(reason("1;S;1796000000;1;12;1796000100;187;4;1796000288;0;0;0.1.0"), "bad_value")
-        T.equal(reason("1;S;1796000000;1;12;1796000100;187;0;1796000288;0;0;0.1.0"), "bad_value")
+        T.equal(reason("2;S;1796000000;1;12;1796000100;187;4;1796000288;0;0;0.1.0"), "bad_value")
+        T.equal(reason("2;S;1796000000;1;12;1796000100;187;0;1796000288;0;0;0.1.0"), "bad_value")
         -- a set without a number
-        T.equal(reason("1;S;0;1;0;0;0;0;0;0;0;0.1.0"), "bad_value")
+        T.equal(reason("2;S;0;1;0;0;0;0;0;0;0;0.1.0"), "bad_value")
     end)
 
     T.it("rejects bad versions, names and switches", function()
-        T.equal(reason("1;Q;"), "bad_value")
-        T.equal(reason("1;Q;1.0 beta"), "bad_value")
-        T.equal(reason("1;Q;" .. string.rep("1", 25)), "bad_value")
-        T.equal(reason("1;O;2;5;X"), "bad_value")
-        T.equal(reason("1;O;true;5;X"), "bad_value")
-        T.equal(reason("1;O;1;5;"), "bad_value")
-        T.equal(reason("1;O;1;5;a|cffb"), "bad_value")
-        T.equal(reason("1;O;1;5;" .. string.rep("x", 65)), "bad_value")
+        T.equal(reason("2;Q;"), "bad_value")
+        T.equal(reason("2;Q;1.0 beta"), "bad_value")
+        T.equal(reason("2;Q;" .. string.rep("1", 25)), "bad_value")
+        T.equal(reason("2;O;2;5;X"), "bad_value")
+        T.equal(reason("2;O;true;5;X"), "bad_value")
+        T.equal(reason("2;O;1;5;"), "bad_value")
+        T.equal(reason("2;O;1;5;a|cffb"), "bad_value")
+        T.equal(reason("2;O;1;5;" .. string.rep("x", 65)), "bad_value")
+    end)
+
+    T.it("checks a station's name, the reason it ended, and the fields kept for later", function()
+        local idle = "2;S;1796000000;1;0;0;0;0;0;0;0;0.4.0;0;"
+        T.equal(assert(Comm.Decode(idle .. "Raid Night;0;0;0")).name, "Raid Night")
+        T.equal(assert(Comm.Decode(idle .. "Zoë's Station;0;0;0")).name, "Zoë's Station")
+        T.equal(assert(Comm.Decode(idle .. string.rep("é", 32))).name, string.rep("é", 32))
+        T.equal(reason(idle .. string.rep("x", 33)), "bad_value", "33 characters")
+        T.equal(reason(idle .. "|cffff0000Red|r"), "bad_value", "a UI escape")
+        T.equal(reason(idle .. "Fine;13;0;0"), "bad_value", "crossfade beyond 12 s")
+        T.equal(reason(idle .. "Fine;0;3;0"), "bad_value", "no such vote to skip setting")
+        T.equal(reason(idle .. "Fine;0;0;1000"), "bad_value")
+        local defaults = assert(Comm.Decode("2;S;1796000000;1;0;0;0;0;0;0;0;0.4.0"))
+        T.same({ defaults.name, defaults.crossfade, defaults.skip, defaults.votes }, { "", 0, 0, 0 })
+        T.equal(assert(Comm.Decode("2;E;1796000000;4;closed")).reason, "closed")
+        T.equal(assert(Comm.Decode("2;E;1796000000;4")).reason, "off")
+        T.equal(assert(Comm.Decode("2;E;1796000000;4;somethingnew")).reason, "off", "a later reason")
+        T.equal(reason("2;E;1796000000;4;Closed!"), "bad_value")
+        T.equal(reason("2;K;0;Mo-Member"), "bad_value", "no station has number 0")
+        T.equal(reason("2;K;1796000000"), "bad_schema")
+        T.equal(reason("2;K;1796000000;"), "bad_value")
+    end)
+
+    T.it("finds the sender's version in a message of the old protocol, and nothing else", function()
+        T.equal(Comm.LegacyVersion("1;Q;0.3.1"), "0.3.1")
+        T.equal(Comm.LegacyVersion("1;S;1796000000;3;12;1796000100;187;0;0;0;1;0.3.0;0"), "0.3.0")
+        T.equal(Comm.LegacyVersion("1;L;1796000000;1;0.2.0"), "0.2.0")
+        T.isNil(Comm.LegacyVersion("1;E;1796000000;2"), "an END carries none")
+        T.isNil(Comm.LegacyVersion("2;Q;0.4.0"), "not the old protocol")
+        T.isNil(Comm.LegacyVersion("1;Q;not a version"))
+        T.isNil(Comm.LegacyVersion("1;L;1796000000"))
+        T.isNil(Comm.LegacyVersion(nil))
     end)
 
     T.it("accepts an idle programme and a programme without a next song", function()
-        T.truthy(Comm.Decode("1;S;1796000000;1;0;0;0;0;0;0;0;0.1.0"))
-        T.truthy(Comm.Decode("1;S;1796000000;2;12;1796000100;187;0;0;0;0;0.1.0"))
+        T.truthy(Comm.Decode("2;S;1796000000;1;0;0;0;0;0;0;0;0.1.0"))
+        T.truthy(Comm.Decode("2;S;1796000000;2;12;1796000100;187;0;0;0;0;0.1.0"))
     end)
 
     T.it("ignores extra fields a later version may append", function()
-        local message = assert(Comm.Decode("1;E;1796000000;4;future;stuff"))
+        local message = assert(Comm.Decode("2;E;1796000000;4;future;stuff"))
         T.equal(message.rev, 4)
     end)
 
     T.it("never evaluates what it receives", function()
         ctx.env.pwned = nil
-        Comm.Decode("1;Q;pwned=true")
-        Comm.Decode("1;O;1;5;]] pwned = true --[[")
+        Comm.Decode("2;Q;pwned=true")
+        Comm.Decode("2;O;1;5;]] pwned = true --[[")
         T.isNil(ctx.env.pwned)
     end)
 end)

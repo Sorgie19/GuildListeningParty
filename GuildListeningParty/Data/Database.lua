@@ -76,6 +76,15 @@ local SCHEMA = {
     leadTime = { default = Constants.LEAD_TIME, valid = wholeNumber(0, Constants.MAX_LEAD_TIME) },
     -- DJ: seconds of silence between two songs of a set.
     songGap = { default = Constants.TRACK_GAP, valid = wholeNumber(0, Constants.MAX_SONG_GAP) },
+    -- DJ: what the player's station is called; empty is "<Name>'s Station".
+    -- Only a name that is already clean (see Util.CleanName) is kept.
+    stationName = {
+        default = "",
+        valid = function(value)
+            return type(value) == "string"
+                and value == Util.CleanName(value, Constants.STATION_NAME_LENGTH, Constants.STATION_NAME_BYTES)
+        end,
+    },
     -- How loud the companion app plays SoundCloud tracks: 0 to 100.
     volume = { default = Constants.DEFAULT_VOLUME, valid = wholeNumber(0, 100) },
     muted = { default = false, valid = isBoolean },

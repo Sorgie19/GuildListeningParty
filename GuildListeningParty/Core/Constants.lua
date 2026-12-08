@@ -18,7 +18,11 @@ Constants.COMM_CHANNEL = "GUILD"
 Constants.ROOMS = { "guild", "party" }
 Constants.ROOM_CHANNELS = { GUILD = "guild", PARTY = "party", RAID = "party" }
 Constants.COMM_SEPARATOR = ";"
-Constants.PROTOCOL_VERSION = 1
+Constants.PROTOCOL_VERSION = 2
+-- Copies of 0.3 and older speak protocol 1. Their messages are ignored, but
+-- the version they carry is noted, and one QUERY in their protocol tells
+-- them a newer version is about (see docs/PROTOCOL.md, "Compatibility").
+Constants.LEGACY_PROTOCOL = 1
 Constants.MAX_MESSAGE_BYTES = 255
 
 Constants.MSG = {
@@ -26,9 +30,14 @@ Constants.MSG = {
     END = "E", -- the DJ went off air
     QUERY = "Q", -- "what is on?", sent after login
     POLICY = "O", -- the guild's open decks setting
-    LISTEN = "L", -- "I am listening to this set", or "I have stopped"
-    TRACK = "T", -- the title and artist of a SoundCloud track of the set
+    LISTEN = "L", -- "I am listening to this station", or "I have stopped"
+    TRACK = "T", -- the title and artist of a SoundCloud track of the station
+    CLOSE = "K", -- an officer ends somebody's guild station
 }
+
+-- Why a station ended (the END message's `reason`): its DJ went off air, an
+-- officer closed it, or (a later version) a co-DJ took it over.
+Constants.END_REASONS = { off = true, closed = true, handover = true }
 
 -- Bits of the `flags` field of a STATE message.
 -- The sender's own client says it leads the room: guild leadership (or a
@@ -73,6 +82,19 @@ Constants.PLAYLIST_NAME_LENGTH = 40
 -- Titles heard from DJs, kept for this session only.
 Constants.HEARD_LIMIT = 200
 
+-- Stations. A guild can have this many on air at once; a party has one.
+Constants.STATION_LIMIT = 8
+-- A station's name: at most so many characters, and so many bytes (the
+-- characters of some languages take three), so that a STATE always fits.
+Constants.STATION_NAME_LENGTH = 32
+Constants.STATION_NAME_BYTES = 96
+-- Fields a later phase fills in, sent as 0 until then: the DJ's crossfade
+-- in seconds, the vote to skip setting (0 off, 1 half, 2 two-thirds), and
+-- the votes counted for the song that is on.
+Constants.MAX_CROSSFADE = 12
+Constants.MAX_SKIP_MODE = 2
+Constants.MAX_VOTES = 999
+
 -------------------------------------------------------------------------------
 -- Station timing (seconds unless noted)
 -------------------------------------------------------------------------------
@@ -113,12 +135,18 @@ Constants.MIN_REMAINING = 20
 -- A join piece that began at most this long ago is still taken (the listener
 -- then runs that little behind) rather than waiting for the next one.
 Constants.JOIN_SLACK = 0.15
--- Before going on air the booth asks the guild whether somebody already is,
--- and waits this long for an answer. It has to be longer than the slowest
--- answer: REASSERT_INTERVAL, plus SEND_REFILL, plus the time on the wire.
+-- Before going on air the booth asks the room what is on, and waits this
+-- long for the answers. It has to be longer than the slowest answer:
+-- QUERY_SPREAD, plus SEND_REFILL, plus the time on the wire.
 Constants.AIR_CHECK = 4
--- The DJ answers "what is on?" at most once per this many seconds.
+-- The DJ answers "what is on?" at most once per this many seconds...
 Constants.REASSERT_INTERVAL = 1.5
+-- ...and at a random moment within this many seconds of being asked, so
+-- that the guild's stations do not all answer in the same instant.
+Constants.QUERY_SPREAD = 2
+-- A listener who has just logged in, or tuned in to silence, listens this
+-- long to hear the stations and their listeners before it picks one.
+Constants.STATION_SETTLE = 10
 -- A set numbered further into the future than this cannot be real (a set's
 -- number is the realm time it began) and is refused.
 Constants.SESSION_FUTURE_LIMIT = 300
@@ -250,9 +278,10 @@ Constants.PING_IDLE = 30
 -- A pasted link the app has not answered for this long is given up.
 Constants.RESOLVE_TIMEOUT = 15
 -- For this long after login (or /reload) the app is not told "silence": the
--- station first has to hear from the DJ again (GREETING_DELAY, then the
--- answer), and meanwhile the app plays on what it was playing.
-Constants.SILENCE_GRACE = 15
+-- station first has to hear the stations again and pick one
+-- (GREETING_DELAY, then STATION_SETTLE), and meanwhile the app plays on what
+-- it was playing.
+Constants.SILENCE_GRACE = 20
 Constants.URL_MAX_BYTES = 300
 
 -- The project's website, where the companion app is downloaded. The addon
