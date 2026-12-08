@@ -1,0 +1,245 @@
+# Stations (0.4.0): design
+
+The plan for the release that turns "one DJ per guild" into stations, with
+song requests, co-DJs, vote to skip, crossfade and fight music. It is built
+in phases on the `stations` branch; each phase keeps every test passing and
+adds its own. `docs/PROTOCOL.md` is updated with each phase that changes a
+message.
+
+## Decisions (the user's, 2026-12-07)
+
+- Anyone may start a **station**. Its name defaults to "<Name>'s Station";
+  the DJ may rename it.
+- At most **8 guild stations** at once.
+- **A party keeps one DJ**, as today: no several stations in a party.
+- A player joins the **busiest station** automatically.
+- **Co-DJs**: when the station's DJ leaves, a co-DJ takes over.
+- **Vote to skip**: each DJ sets it for their station (off, more than half,
+  two-thirds; at least 2 votes).
+- **Fight music**: a DJ setting, off / boss fights / any combat.
+- Song requests with DJ approval; crossfade.
+
+My defaults, reported to the user: requests need the requester's companion
+app (it looks the link up); the DJ answers Add to queue, Play next or
+Decline; one pending request per listener; the DJ can close requests;
+crossfade 0 to 12 s, off by default, SoundCloud songs only; up to 3 co-DJs;
+officers (tier 2) may end any guild station.
+
+## What the game allows, and what follows from it
+
+- **Chat lockdown.** The client blocks addon messages during encounters and
+  on dungeon and raid maps (PROTOCOL.md, Rate limits). A DJ cannot tell
+  listeners anything during a boss fight. So **fight music is switched by
+  each listener's own game** when that listener enters a fight, from a fight
+  playlist the station shared beforehand; listeners who are not fighting keep
+  hearing the station. Players in one raid see the same pull, so they switch
+  together: the fight programme starts at the next whole realm second after
+  the event, which lines them up.
+- **Rate limits.** 5 messages at once, then one per 1.25 s per copy;
+  incoming more than 20 per 10 s from one sender are dropped. Eight stations
+  each sending a heartbeat every 30 s is about one message every 4 s on the
+  guild channel: fine. Answers to QUERY are spread over 0 to 2 s by each host
+  so eight hosts do not answer in the same instant.
+- **255 bytes per message.** A station name is at most 32 characters, with
+  no `;` (the field separator) and no control characters.
+
+## Protocol 2
+
+`PROTOCOL_VERSION` becomes 2. Copies of different protocols ignore each
+other's messages (they are counted in `/glp status`), so a 0.3 copy and a 0.4
+copy never hear each other's stations. To tell old copies to update:
+
+- A 0.4 copy also sends one **legacy QUERY** `1;Q;<version>` to the guild
+  (and to the party when in one) at login and on joining a guild or group. A
+  0.3 copy answers a QUERY by noting the version and shows its existing
+  notice, "A guild member runs version 0.4.0; you have 0.3.1. Update...".
+  (It also makes a 0.3 DJ repeat its state, which 0.4 copies ignore.)
+- A 0.4 copy that receives a protocol-1 message notes the sender's version
+  (it is the last field of S, Q and L) and lists them in `/glp status` as
+  "on an old version", so a DJ can see who cannot hear them.
+
+### Messages
+
+| Type | Fields (protocol 2) | Change from protocol 1 |
+| --- | --- | --- |
+| `S` STATE | station, rev, track, startAt, duration, next, nextStartAt, nextDuration, flags, version, offset, **name**, **crossfade**, **skip**, **votes** | `session` is now `station`; the last four are new (phases A, D, C, C) |
+| `T` TRACK | station, track, title, artist | renamed field |
+| `E` END | station, rev, **reason** | reason: `off`, `closed` (by an officer), `handover` (a co-DJ takes over) |
+| `Q` QUERY | version | every host in the room answers, after 0 to 2 s |
+| `L` LISTEN | station, on, version | unchanged |
+| `O` POLICY | on, at, by | unchanged |
+| `K` CLOSE | station, host | new (A): an officer ends a guild station |
+| `C` CREW | station, rev, codjs | new (E): the station's co-DJs, in takeover order |
+| `R` REQUEST | station, req, track, duration, title, artist | new (B) |
+| `D` DECISION | station, req, requester, outcome | new (B): `queued`, `next`, `declined` |
+| `V` VOTE | station, slotKey | new (C): a vote to skip the song now playing |
+| `F` FIGHT | station, mode, tracks | new (F): the fight playlist (up to 8 song numbers) |
+| `U` UPNEXT | station, rev, tracks | new (E): the next up to 8 queued song numbers, for co-DJs |
+
+`flags` keeps bit 1 (sender leads the party) and adds bit 2: requests are
+open (B).
+
+### Stations and their numbers
+
+A station's number (`station`) is chosen by its first DJ as
+`max(ServerTime, highest station number known in the room + 1)` and never
+changes, also when a co-DJ takes it over. Its key is `room:number`. Two
+stations with the same number (two DJs starting in the same second without
+having heard each other): the one whose host's key sorts first keeps it; the
+other host picks a new number and starts again (listeners see a new
+station). The host is whoever sends the station's STATE; for a station
+taken over, a listener accepts a STATE from a different sender only if that
+sender is on the station's crew (C) and the previous host is gone (END
+`handover`, or not heard for 75 s).
+
+## Phase A: several stations
+
+**Status: done** (2026-12-07, branch `stations`; tests in
+`tests/test_stations.lua`, protocol in `docs/PROTOCOL.md`). Where the build
+differs from the plan below, or settles what it left open:
+
+- **The settle time** is 10 s after the copy *asks* what is on, not 10 s
+  after login: the login greeting goes 8 s after login, and listeners answer
+  a QUERY 1 to 6 s later, so a pick at 10 s after login would hear almost no
+  listeners. So the pick at login comes 18 s after it (the companion app's
+  "no silence after a reload" grace went from 15 to 20 s to cover that).
+  Joining a guild and tuning in to silence also wait 10 s; joining a group
+  does not (a party has one station). Before the greeting, stations that
+  are heard (heartbeats) are kept but not picked.
+- **A lost station** (DJ silent for 75 s) is not hopped away from while its
+  announced songs play; once they are over, or when a new station appears,
+  another live one is picked (as a new set used to replace a lost one).
+- **Station names** also refuse `|` (it starts a UI escape), and are cut to
+  32 characters *and* 96 bytes, so that the longest STATE still fits 255
+  bytes.
+- **The later STATE fields** `crossfade`, `skip` and `votes` are sent now,
+  as 0, so later phases append nothing. END's `reason` is decoded as a
+  lower-case word; one this version does not know counts as `off`.
+- **The 0.3 copies "on an old version"**: `/glp status` shows how many and
+  their versions only (the report keeps other players' names out, as
+  before); `/glp stations` names them.
+- **Closing**: listeners remember a closed station's number, so a host that
+  ignores CLOSE is not taken back by its next heartbeat. Station owners
+  (tier 2) may close stations too, like officers.
+- **A host answers a QUERY** at a random moment within 2 s, at most once per
+  1.5 s, and never later than 2 s (the air check still waits 4 s).
+
+**Listener side** (`Station.lua`):
+
+- `stations[key]`: every station heard in the player's rooms: number, room,
+  host key and name, station name, rev, slots, tier, lastHeard, lost.
+  Expiry as today: not heard for 75 s is `lost`; 120 s after its last slot
+  ended it is removed.
+- The station listened to: `self.session` becomes "the tuned station", one
+  of those entries (or the player's own).
+- **Choosing.** `choice` is the key the player picked (kept until that
+  station ends) or nil for automatic. Automatic picks the **busiest**: most
+  listeners (fresh L messages naming it), then the oldest (lowest number).
+  It picks only at these moments, never while a station is playing for the
+  player: 10 s after login or after tuning in (time to hear the stations
+  and the listeners), when the tuned station ends, and when the player
+  stops their own station.
+- **Rooms.** A party station is offered first, and preferred as today
+  (`preferRoom`, default party). In a party there is at most one station
+  (the existing one-DJ rules, leader takeover included).
+- Tier rules as today: a guild station's host must be allowed to DJ
+  (`TierOf` > 0). Tier 0 stations are ignored.
+
+**DJ side** (`Booth.lua`):
+
+- In the guild, going on air starts a new station; it is refused with
+  `full` when 8 live guild stations are known (after the air check). There
+  is no takeover in the guild any more: `taken` and `confirm` remain for the
+  party only.
+- The station's name: the setting `stationName` (empty means
+  "<Name>'s Station"), at most 32 characters, sent in every STATE. Renaming
+  while on air sends a new STATE.
+- An officer (tier 2) may close another guild station: `K` to the guild.
+  The host ends it with END `closed`; listeners also drop it on seeing a K
+  from a tier 2 sender, so a host that ignores it is not followed.
+- While on air the DJ listens to their own station.
+
+**Audience**: L already names the station. Listener counts per station
+come from the same `heard` table. The Listeners view shows the listeners of
+the tuned station.
+
+**UI**:
+
+- The **Listeners** tab becomes **Stations**: a row per station (name, DJ,
+  song, listener count; **Tune in**; for officers **End**), the tuned one
+  marked; below it, who listens to the tuned station.
+- The booth: **Start my station**, with the name box, instead of Go on air
+  (party: as today).
+- Now Playing, the mini player and the minimap tooltip show the station's
+  name.
+
+**Commands**: `/glp stations` lists them; `/glp tune <number or name>`;
+`/glp station name <text>`.
+
+## Phase B: song requests
+
+- A listener of a station whose requests are open pastes a SoundCloud link
+  on the Music tab and clicks **Request** (or `/glp request <link>`). Their
+  companion app looks it up; the copy sends `R` to the room. One pending
+  request per listener per station; a new one replaces it.
+- The host (and co-DJs) list pending requests on Now Playing with **Add to
+  queue**, **Play next**, **Decline**. The host answers with `D`; the
+  requester is told in chat. Up next shows "requested by Name".
+- Requests are dropped after 15 minutes, when the station ends, or when the
+  DJ closes requests (a DJ setting, open by default).
+
+## Phase C: vote to skip
+
+- The DJ's setting `skipVotes`: off (default), half, two-thirds. It is sent
+  in STATE (`skip`: 0, 1, 2).
+- A listener clicks **Vote to skip** (once per song): `V` with the slot's
+  key. The host counts votes from the station's current listeners (fresh L)
+  and skips when votes reach more than half, or two-thirds, of them, and at
+  least 2. STATE carries the count (`votes`) so everyone sees "3 of 5".
+
+## Phase D: crossfade
+
+- The DJ's setting `crossfade`: 0 (default) to 12 s, in STATE.
+- The host schedules the next song to start `crossfade` seconds before the
+  current one ends, only when both are SoundCloud songs (the game cannot
+  fade its own sounds).
+- The companion app sees the overlap of the current and next slots and
+  fades one deck out and the other in across it. The bridge does not change:
+  the overlap is in the slots already.
+
+## Phase E: co-DJs
+
+- The host adds up to 3 co-DJs from the station's listeners (the Stations
+  tab, or `/glp codj <name>`); `C` lists them in takeover order and is sent
+  on change and with every 4th heartbeat.
+- Co-DJs see the queue (`U`, the next 8) and the requests, and can queue,
+  play next, skip and answer requests: they send their action to the room
+  as the matching message (`R` from a co-DJ is queued without approval; skip
+  is a `V` the host counts as decisive).
+- **Takeover.** When the host goes off air with a co-DJ on the crew, or logs
+  out, it sends END `handover`; when it is not heard for 75 s, the same
+  holds. The first crew member still in the room becomes the host: it sends
+  STATE with the same station number and name and a higher rev, continuing
+  with the shared queue (`U`) and then its own playlist. The crew moves up.
+
+## Phase F: fight music
+
+- The DJ's settings: `fightMode` (off, boss fights, any combat) and
+  `fightPlaylist` (a saved playlist). The host shares up to 8 of its songs
+  with `F`, on change and in answer to QUERY.
+- Each listener's copy, on **ENCOUNTER_START** (boss fights) or
+  **PLAYER_REGEN_DISABLED** lasting 5 s (any combat): plays the fight songs
+  from the next whole realm second, built-in songs through the game and
+  SoundCloud songs through the companion app. On ENCOUNTER_END, or 10 s
+  after PLAYER_REGEN_ENABLED, it goes back to the station, which kept
+  playing: the listener rejoins the current song at its live position.
+- Payloads of these events may be secret; only the event itself is used.
+- Unverified until a live test: that the companion app's bridge (addon list
+  saves) works during an encounter. Without it, SoundCloud fight songs wait
+  until the fight ends; built-in fight songs still play.
+
+## Testing
+
+Each phase adds tests in the mocked client, and multi-client scenarios with
+`H.Network` (several hosts and listeners). `docs/TESTING.md` gets the live
+checks for each phase.

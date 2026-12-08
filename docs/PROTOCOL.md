@@ -7,7 +7,8 @@ sent. The reference implementation is
 `GuildListeningParty/Services/Comm.lua`; who is believed is decided in
 `Modules/Station.lua` and `Modules/Policy.lua`.
 
-Protocol version: **1**
+Protocol version: **2** (from addon version 0.4.0; 0.3 and older speak
+protocol 1, see [Compatibility](#compatibility))
 
 ## Transport
 
@@ -30,44 +31,51 @@ revision can append data. **Nothing received is ever evaluated as code.**
 
 ## Rooms
 
-A set is played for one **room**: the DJ's guild, or the party or raid group
-the DJ is in. The room is not a field of any message. It is the channel the
-message travels on, which the game itself restricts to the members of that
-guild or that group:
+A **station** is played for one **room**: the DJ's guild, or the party or
+raid group the DJ is in. The room is not a field of any message. It is the
+channel the message travels on, which the game itself restricts to the
+members of that guild or that group:
 
-| Room | Channel | Who may DJ |
-| --- | --- | --- |
-| guild | `GUILD` | Leadership and owners; every member while the decks are open (see [Who is on air](#who-is-on-air)) |
-| party | `PARTY`; `RAID` when the group is a raid, so that the whole raid hears it | Everybody in the group; its leader may take the air from anyone |
+| Room | Channel | Stations | Who may DJ |
+| --- | --- | --- | --- |
+| guild | `GUILD` | Up to **8** at once, each with a name | Leadership and owners; every member while the decks are open (see [Who is on air](#who-is-on-air)) |
+| party | `PARTY`; `RAID` when the group is a raid, so that the whole raid hears it | One | Everybody in the group; its leader may take the air from anyone |
 
-- Every message of a set (STATE, END, LISTEN, and the QUERY that asks for
-  them) stays in the set's room. A QUERY asked in the guild is not answered
-  by the DJ of a party's set, and the list of listeners is that of the room.
-- POLICY (open decks) belongs to a guild and is refused on any other channel.
-- The two rooms are independent: each can have one DJ on air, and neither
-  set takes the other's air.
-- A player in both rooms hears one set at a time: their own when they DJ,
-  otherwise the set of the room they prefer (setting "preferRoom", party by
-  default). The other set is only remembered. When the set that plays ends,
-  the copy asks the other room what is on and follows that.
+- Every message of a station (STATE, END, LISTEN, TRACK, and the QUERY that
+  asks for them) stays in the station's room. A QUERY asked in the guild is
+  not answered by the DJ of a party's station, and the lists of listeners
+  are those of the room.
+- POLICY (open decks) and CLOSE belong to a guild and are refused on any
+  other channel.
+- The two rooms are independent: a party's station takes no guild station's
+  air, nor the other way round.
+- A player hears one station at a time: their own when they DJ, otherwise
+  the one they picked or, by default, the busiest (see
+  [Which station is heard](#which-station-is-heard)). The others are only
+  remembered, and listed in the window.
 - On joining a group a copy asks it what is on, 2 s later. A DJ whose group
   changes repeats the programme, for whoever has just joined.
-- A player who leaves the group stops following its set. A DJ who leaves it
-  is off air; they can no longer tell the group, so listeners end the set
-  when their own group roster stops showing a DJ it has shown before. A
-  roster that cannot name the DJ (names are secret in restricted places)
-  ends nothing; the set then runs out the way a lost DJ's does.
+- A player who leaves the group stops following its station. A DJ who
+  leaves it is off air; they can no longer tell the group, so listeners end
+  the station when their own group roster stops showing a DJ it has shown
+  before. A roster that cannot name the DJ (names are secret in restricted
+  places) ends nothing; the station then runs out the way a lost DJ's does.
 
 ## Messages
 
 | Type | Name | Fields | Sent by |
 | --- | --- | --- | --- |
-| `S` | STATE | `session`, `rev`, `track`, `startAt`, `duration`, `next`, `nextStartAt`, `nextDuration`, `flags`, `version`, `offset` | The DJ: on every change, every 30 s, and when asked |
-| `E` | END | `session`, `rev` | The DJ, going off air |
-| `Q` | QUERY | `version` | Anyone: 8 s after login, 2 s after joining a group, on tuning in to silence, before going on air, when a set that was followed ends while the other room has one, and after having been cut off by a restricted area |
-| `L` | LISTEN | `session`, `on`, `version` | A listener: a few seconds after tuning in to a set, every 60 s after that, when somebody asks what is on, and on tuning out or logging out |
-| `T` | TRACK | `session`, `track`, `title`, `artist` | The DJ, with every STATE whose current song is a SoundCloud track |
+| `S` | STATE | `station`, `rev`, `track`, `startAt`, `duration`, `next`, `nextStartAt`, `nextDuration`, `flags`, `version`, `offset`, `name`, `crossfade`, `skip`, `votes` | The DJ: on every change, every 30 s, and when asked |
+| `E` | END | `station`, `rev`, `reason` | The DJ, going off air |
+| `Q` | QUERY | `version` | Anyone: 8 s after login, 2 s after joining a group, 3 s after joining a guild, on tuning in to silence, before going on air, and after having been cut off by a restricted area |
+| `L` | LISTEN | `station`, `on`, `version` | A listener: a few seconds after tuning in to a station, every 60 s after that, when somebody asks what is on, and on tuning out, going over to another station or logging out |
+| `T` | TRACK | `station`, `track`, `title`, `artist` | The DJ, with every STATE whose current song is a SoundCloud track |
 | `O` | POLICY | `on`, `at`, `by` | An officer changing the open decks setting; anyone passing it on |
+| `K` | CLOSE | `station`, `host` | An officer ending somebody else's guild station (see [Closing a station](#closing-a-station)) |
+
+In protocol 1 the first field of STATE, END, LISTEN and TRACK was called
+`session` (a "set"); it is the same number. The fields after `offset`, the
+END's `reason` and the CLOSE message are new in protocol 2.
 
 ### STATE: the whole programme
 
@@ -76,20 +84,28 @@ one of them brings a listener fully up to date and a lost one does no harm.
 
 | Field | Meaning |
 | --- | --- |
-| `session` | The set's number: the realm time (epoch seconds) it began. One more than 300 s in the future is refused |
-| `rev` | Counts changes within the set. A lower one than already seen is ignored |
+| `station` | The station's number: the realm time (epoch seconds) it began (see [Stations and their numbers](#stations-and-their-numbers)). One more than 300 s in the future is refused |
+| `rev` | Counts changes within the station. A lower one than already seen is ignored |
 | `track` | Number of the song playing, `0` for none |
 | `startAt` | Realm time of the song's first second, always a whole second. When the song is begun partway (`offset`), that moment lies in the past and nothing sounded then |
 | `duration` | Its length in whole seconds (rounded up) |
 | `next`, `nextStartAt`, `nextDuration` | The song after it, when known; `0` otherwise |
 | `flags` | Bit 1: the sender's own client says it is guild leadership |
 | `version` | The sender's addon version, for the update notice |
-| `offset` | Where in the song the DJ began it, in whole seconds; `0` for its start. The sound begins at `startAt + offset`. May be left off the end of the message, which means `0` |
+| `offset` | Where in the song the DJ began it, in whole seconds; `0` for its start. The sound begins at `startAt + offset` |
+| `name` | What the station is called: at most 32 characters (and 96 bytes), no control characters, no `;` and no `\|`. Empty means "not named", which a listener shows as "<first name>'s Station". The DJ's copy sends "<first name>'s Station" itself until the DJ names it |
+| `crossfade` | Kept for a later version (seconds of crossfade, 0 to 12). Always `0` for now |
+| `skip` | Kept for a later version (vote to skip: 0 off, 1 more than half, 2 two-thirds). Always `0` for now |
+| `votes` | Kept for a later version (votes to skip the song that is on, 0 to 999). Always `0` for now |
 
-Example, song 12 playing and song 4 announced:
+Every field from `offset` on may be left off the end of the message, which
+means `0` (and an empty `name`); a 0.4 copy always sends them all. Renaming
+a station on air is a change: the DJ sends a new STATE with a higher `rev`.
+
+Example, song 12 playing and song 4 announced, on the station "Raid Night":
 
 ```
-1;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.1.0;0
+2;S;1796000000;3;12;1796000100;187;4;1796000288;95;1;0.4.0;0;Raid Night;0;0;0
 ```
 
 A programme that contradicts itself (a start time without a song, a next
@@ -119,9 +135,8 @@ Copies of version 0.1.0 refuse a programme whose song is a SoundCloud track
 
 A listener's copy cannot look a SoundCloud number up, so the DJ says it:
 `title` (1 to 80 bytes) and `artist` (0 to 40), text without control
-characters, `;` or `|`. Only the DJ being followed is believed, and only
-about the set being followed. A copy that has heard nothing shows "SoundCloud
-track".
+characters, `;` or `|`. Only a station's host is believed, and only about
+that station. A copy that has heard nothing shows "SoundCloud track".
 
 ### Timing
 
@@ -197,32 +212,39 @@ and the song list says how many each song has.
 
 ## Who is listening
 
-A LISTEN message says "I am listening to set `session`" (`on` = 1) or "I
-have stopped" (`on` = 0). Every copy keeps what it has heard, and shows as
-listeners of the set it follows those who said so within the last 150 s.
+A LISTEN message says "I am listening to station `station`" (`on` = 1) or
+"I have stopped" (`on` = 0). Every copy keeps what it has heard: the
+listeners of a station are those who said so about it within the last
+150 s. Their number is the station's listener count, which the window shows
+for every station and which picks the busiest one (see
+[Which station is heard](#which-station-is-heard)).
 
-- A copy says it 1 to 6 s (at random) after it starts following a set while
-  tuned in, so that a guild does not answer all at once when a DJ goes on
-  air. It repeats it every 60 s. It says it in the room the set is played
-  for, and nowhere else.
+- A copy says it 1 to 6 s (at random) after it starts hearing a station
+  while tuned in, so that a guild does not answer all at once when a DJ goes
+  on air. It repeats it every 60 s. It says it in the room the station is
+  played for, and nowhere else.
 - It says it again 1 to 6 s after any QUERY, but not within 15 s of its last
-  one. That is how a member who has just logged in gets the list.
+  one. That is how a member who has just logged in gets the lists.
 - It says goodbye at once on tuning out, on logging out, when the player
-  chooses not to be listed, and on going over to a set in the other room. It
-  does not when the set ends: every copy drops its list then anyway.
+  chooses not to be listed, and on going over to another station (in either
+  room). It does not when the station ends: every copy drops that list then
+  anyway.
+- A copy listens to one station at a time, so a new LISTEN from somebody
+  replaces what they said before.
 - The DJ never sends it and is never listed, whatever a message claims.
 - A player may switch it off (setting "Show me in the list of listeners").
-  Their copy then sends nothing and they hear the station unlisted.
-- The list is what copies said about themselves. It is not checked, and a
-  listener who cannot send (a dungeon or raid) drops off it after 150 s
+  Their copy then sends nothing and they hear the station unlisted (and do
+  not count towards the busiest).
+- The lists are what copies said about themselves. They are not checked,
+  and a listener who cannot send (a dungeon or raid) drops off after 150 s
   while still hearing the songs already announced.
 
 Cost: one short message per listener per minute.
 
 ## Who is on air
 
-One DJ at a time in each room. Each copy decides for itself whom to follow,
-from the same rules, so they agree without talking about it.
+Each copy decides for itself whom to follow, from the same rules, so they
+agree without talking about it.
 
 A sender's **tier**, in the guild:
 
@@ -241,24 +263,95 @@ The decks count as open for every copy that ships with the testing switch
 says. Copies with the switch off keep to the setting, and do not follow a
 member whom only the switch lets DJ.
 
-Between two live sets, the winner is, in order:
+**In the guild** every DJ has a station of their own, and nobody takes
+another's air. A copy keeps every station of a sender of tier 1 or 2, up to
+any number (the limit of 8 is kept by the DJs' copies, see below). A sender
+has one station per room: a STATE with a higher number from the same
+sender replaces their older station, one with a lower number is left over
+and ignored.
+
+**In a party** there is one station, as in protocol 1. Between two live
+ones, the winner is, in order:
 
 1. the higher tier;
-2. the later `session` (a takeover is a newer set);
+2. the later `station` (a takeover is a newer station);
 3. the name that sorts first.
 
-A DJ whose copy sees a set that beats its own steps down silently. A DJ who
-sees one that does not, repeats its programme so the other copy steps down.
+A DJ whose copy sees a party station that beats its own steps down silently.
+A DJ who sees one that does not, repeats its programme so the other copy
+steps down.
 
-Before going on air, a copy asks the room (QUERY) and waits 4 s, so that
-somebody who simply had not heard yet does not start a second set. A DJ
-answers a QUERY within 1.5 s, however many arrive, which with the send limit
-and the time on the wire stays inside those 4 s. Members are refused while
-anyone is on air in that room; whoever is tier 2 there is asked to confirm a
-takeover. A set in the other room is no obstacle.
+Before going on air, a copy asks the room (QUERY) and waits 4 s. Every host
+in the room answers within 2 s, at a random moment so that eight hosts do
+not answer in the same instant (and at most once per 1.5 s however many
+questions arrive), which with the send limit and the time on the wire stays
+inside those 4 s. Then:
+
+- in the guild, the copy is refused with `full` when 8 live guild stations
+  are known, and otherwise starts a station numbered after every one it
+  knows;
+- in a party, members are refused while anyone is on air there; whoever is
+  tier 2 there is asked to confirm a takeover.
+
+A station in the other room is no obstacle.
 
 A sender the roster does not know yet is held while the roster is fetched,
 for up to 8 s, and then treated as an ordinary member.
+
+### Stations and their numbers
+
+A station's number (`station`) is chosen by its DJ as
+`max(realm time, own previous station + 1, highest station number known in
+the room + 1)` and never changes. A copy keeps it under the key
+`room:number`.
+
+Two guild stations with the same number (two DJs starting in the same second
+without having heard each other): the one whose host's key sorts first
+keeps it, and every copy follows that one under the number. The other host's
+copy, on hearing it, picks a new number as above and announces its station
+again under it (with the same programme); listeners see a new station.
+
+### Which station is heard
+
+Each copy hears one station: the player's own while they are on air,
+otherwise the one the player picked (Tune in on the Stations page, or
+`/glp tune`), kept until that station ends, or else one picked
+automatically.
+
+The automatic choice is the **busiest** live station (most listeners, see
+[Who is listening](#who-is-listening)); with as many listeners, the oldest
+(lowest number). A party's station comes first when the player prefers the
+party (setting "preferRoom", party by default), as in protocol 1; with the
+setting on "guild", the guild's stations come first.
+
+It is made only at these moments, never while a station plays for the
+player:
+
+- 10 s after the copy asks what is on at login (18 s after login: the
+  greeting goes 8 s after login), after joining a guild, and after tuning in
+  to silence: time to hear the stations and their listeners;
+- when the station heard ends (END, CLOSE, the DJ no longer allowed, or
+  lost and forgotten), or its DJ went silent and nothing of it plays any
+  more;
+- when the player's own station ends;
+- when a station appears while none is heard (after the 10 s above), or a
+  station of the preferred room appears while one of the other room plays.
+
+### Closing a station
+
+An officer (tier 2 in the guild) may end somebody else's guild station with
+CLOSE: `station` is its number, `host` the key of the player whose station
+it is ("First-Surname"). It goes to the guild only; one on a party's channel
+is refused.
+
+- A copy believes a CLOSE only from a sender who is tier 2 by its own
+  roster, and only about a station of that host.
+- The host's copy goes off air and sends END with `reason` `closed`; its
+  player is told who closed it.
+- Every other copy drops the station at once, and does not take it back:
+  STATE messages under that number are ignored from then on, so a host whose
+  copy ignores the CLOSE is not followed. A new station of theirs has a new
+  number and is heard as usual.
 
 ## Open decks
 
@@ -293,21 +386,27 @@ it has heard. With equal stamps, closed wins.
   believed only when that roster does not name the sender.
 - A fresh open decks change by somebody the roster knows is **not**
   leadership is refused.
+- A CLOSE is believed only from somebody the receiver's roster shows as
+  tier 2; it carries no flags to take a word for.
 - This is **not tamper-proof.** A modified copy can pass on an open decks
   record that names anybody, with any past date, and so open the decks for
-  itself. The worst that achieves is playing songs from the shipped
-  library to people who can tune out, and any officer can take over. It is a
-  guild radio, not an access control system.
+  itself. The worst that achieves is a station playing songs to people who
+  can tune out or pick another, and any officer can close it. It is a guild
+  radio, not an access control system.
 
 ## Rate limits
 
 | Limit | Value |
 | --- | --- |
 | Outgoing | 5 messages at once, then one per 1.25 s (the client allows 10, then 1 per second) |
-| Waiting messages | One per type and room; a newer programme replaces an older one. What waits for a room the player has left is dropped |
-| DJ's answer to QUERY | At most one per 1.5 s, and never later than that |
+| Waiting messages | One per type and room; a newer programme replaces an older one. What waits for a room the player has left is dropped. The protocol-1 QUERY has a place of its own |
+| DJ's answer to QUERY | At a random moment within 2 s, at most one per 1.5 s, and never later than 2 s |
 | Open decks reminders | At most one per 20 s per copy |
 | Incoming | More than 20 messages from one member in 10 s are dropped |
+
+Eight guild stations each repeating their programme every 30 s is about one
+message every 4 s on the guild channel; with the listeners' LISTEN once a
+minute each, the channel stays far below what the game allows.
 
 During chat lockdown (encounters, and dungeon and raid maps) the client
 blocks addon messages. Waiting messages are kept and retried, at first after
@@ -319,5 +418,23 @@ restriction changes, such as entering combat, send nothing.
 ## Compatibility
 
 The protocol number is the first field. A message with a different number is
-ignored and counted in `/glp status`. Changes that only append fields keep
-the number; anything else increments it.
+ignored and counted in `/glp status` (`rejected: older_protocol` or
+`newer_protocol`). Changes that only append fields keep the number; anything
+else increments it. Fields this version does not use are still sent (with
+`0`), so that later versions append nothing.
+
+Protocol 2 (0.4.0) and protocol 1 (0.3 and older) do not hear each other's
+stations. So that players on an old version find out:
+
+- A protocol-2 copy also sends one QUERY in protocol 1, `1;Q;<version>`, to
+  the guild and (when in one) to the party, at login and on joining a guild
+  or a group. A 0.3 copy answers a QUERY by noting the version and shows its
+  update notice ("A guild member runs version 0.4.0; you have 0.3.1. Update
+  ..."). It also makes a 0.3 DJ repeat its programme, and a 0.3 listener say
+  it listens, which protocol-2 copies ignore.
+- A protocol-2 copy that receives a protocol-1 message notes the sender's
+  version (the 10th field of STATE, the only field of QUERY, the 3rd of
+  LISTEN; nothing else of the message is read). `/glp status` counts them
+  and their versions ("on an old version"), and `/glp stations` names them,
+  so a DJ can see who cannot hear them. Copies of 0.3 that are neither on
+  air nor listening send nothing back, and are not seen.

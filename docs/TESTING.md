@@ -15,7 +15,7 @@ Install with `scripts\install-dev.ps1`, then **restart the game completely**.
 | 1 | Log in | A chat line: "Listening Party: Loaded. Type /glp ..." and no error window | The addon did not load: check it is ticked in the AddOns list |
 | 2 | `/glp test` | "Playing ten seconds of ..." and you **hear music** for ten seconds, then "The game reports the song as playing" | Silence with "refused": restart the game; check the Dialog sound channel is on. Silence without it: raise the Dialog volume slider, or pick another slider under `/glp`, Settings |
 | 3 | `/glp` | The station window opens, the songs listed | - |
-| 4 | Click **Go on air**, wait until the button says "Go off air" (about four seconds), click a song | "You are on air", then the song starts about three seconds after the click; the bar and clock run | No button: you are in no guild and in no party. With the testing switch off (`EVERYONE_MAY_DJ` in `Data\Owners.lua`; it is on in this copy), a member who is not guild master, an officer or a listed owner has no button either, unless they are in a party: that is the rule working |
+| 4 | Click **Start my station**, wait until the button says "End my station" (about four seconds), click a song | "You are on air: <name>'s Station", then the song starts about three seconds after the click; the bar and clock run | No button: you are in no guild and in no party. With the testing switch off (`EVERYONE_MAY_DJ` in `Data\Owners.lua`; it is on in this copy), a member who is not guild master, an officer or a listed owner has no button either, unless they are in a party: that is the rule working |
 | 5 | Let the song end | The next song starts by itself about a second later | - |
 | 5a | In the booth, pick a playlist under **Playing from** | On the Music tab, the playlist (left column) lists its songs in order; when a song ends the next one comes from it | No playlists: make one with `node scripts/library.mjs playlist new "Name" 1 2 3`, install, restart |
 | 5b | Settings, "When you DJ": set "A song I pick starts" to **At once** and "Pause between songs" to **None**. Click a short song and let it end | The song starts within about a second of the click; the next one follows with no silence to speak of | - |
@@ -24,7 +24,7 @@ Install with `scripts\install-dev.ps1`, then **restart the game completely**.
 | 5f | Click a song, and before it starts click the bar at three quarters | The song begins there; its opening is never heard | - |
 | 5g | `/glp seek 0:00` | The song starts over from its beginning, as one file | - |
 | 5c | Put both back (three seconds, one second), or leave them as you like them | - | - |
-| 6 | Click **Next song**, then **Stop music**, then **Go off air** | Each does what it says; the music fades rather than cuts | - |
+| 6 | Click **Next song**, then **Stop music**, then **End my station** | Each does what it says; the music fades rather than cuts | - |
 | 7 | While a song plays, stand in a zone with music | The zone music is silent; a few seconds after the song stops it may return | Settings: "Switch the game's own music off while a song plays" |
 | 7a | While a song plays, switch to another window for ten seconds and back | The song keeps playing throughout. In the game's Options, Audio, "Sound in Background" is ticked while the station is on air and back as you had it a few seconds after | If the song dies: `/glp status copy` and look at "play in the background" |
 | 7b | Untick "Keep playing while the game is in the background" in Settings, play a song, switch away and back | The song is gone on return (that is the game); within about twenty seconds it is back, at the spot it has reached meanwhile | If it never restarts, `/glp status copy` will say `usable: no`: this client cannot tell the addon the song died |
@@ -40,10 +40,10 @@ Both need the same version installed and the game restarted since.
 
 | # | Do | Expect |
 | --- | --- | --- |
-| 12 | One goes on air | The other sees "<name> is on air" in chat, and the name in the window |
-| 12a | Both open `/glp` and click the **Listeners** tab | Within about ten seconds both see the DJ's name under "On air" and the listener under "Listening now (1)"; the tab reads "Listeners (1)". Each sees "(you)" after their own name |
+| 12 | One starts a station | The other sees "<name> is on air (<name>'s Station)" in chat, and the station in the window |
+| 12a | Both open `/glp` and click the **Stations** tab | Within about ten seconds both see the station's row (name, DJ, song, "1 listening") and the listener under "Listening to <station> (1)"; the tab reads "Stations (1)". The DJ's row says "(yours)"; the listener sees "(you)" after their own name |
 | 12b | The listener clicks **Tune out**, then **Tune in** | They vanish from both lists within a second or two, and are back within about ten |
-| 12c | The listener unticks "Show me in the list of listeners" in Settings | They vanish from the DJ's list but still hear the station; their own Listeners page says why they are not on it |
+| 12c | The listener unticks "Show me in the list of listeners" in Settings | They vanish from the DJ's list but still hear the station; their own Stations page says why they are not on it |
 | 12d | The listener logs out | They vanish from the DJ's list at once |
 | 13 | The DJ plays a song. Both be on voice, or stand at one screen | Both hear it start at the same moment. Note how far apart they are: under a second is expected, well under is hoped for |
 | 14 | Let two songs change by themselves | Both change together |
@@ -53,14 +53,36 @@ Both need the same version installed and the game restarted since.
 | 15c | The listener sets "When I join mid-song" to **Play it from the top**, tunes out and in | The song from its beginning ("You joined late and run behind"), then in step again from the next song |
 | 15d | The DJ clicks the progress bar during a long song | **Both** jump to the new spot at the same moment, and stay in step. Listen across a few ten-second marks here too |
 | 16 | The listener sets "When I join mid-song" to wait, tunes out and in | Silence with a countdown, then the next song on time |
-| 17 | The listener types `/reload` mid-song | Within about ten seconds the station is back |
-| 18 | The DJ goes off air | Both go quiet; the listener is told |
+| 17 | The listener types `/reload` mid-song | Now Playing says "Finding the busiest station..." for about twenty seconds, then the station is back |
+| 18 | The DJ clicks **End my station** | Both go quiet; the listener is told |
 | 19 | An ordinary member (not an officer, not an owner) opens `/glp` | No DJ controls, and an explanation instead |
-| 20 | An officer ticks **Open decks** in Settings | Everybody online is told; the ordinary member now has a **Go on air** button and can DJ |
-| 21 | While the member is on air, the officer clicks **Go on air** and confirms | The officer has the air; the member is told and is off air |
+| 20 | An officer ticks **Open decks** in Settings | Everybody online is told; the ordinary member now has a **Start my station** button and can DJ |
+| 21 | While the member is on air, the officer clicks **End** on the member's row on the Stations tab and confirms | The member is off air and told "<officer> closed your station"; listeners are told "An officer closed ..." and hear another station, if there is one |
 | 22 | The officer unticks **Open decks** while a member is on air | The member is taken off the air and told why |
 | 23 | The listener enters a dungeon mid-set | The songs already announced still play; after leaving, the station catches up within seconds |
 | 24 | The DJ pulls the network cable or kills the game | About 75 seconds later the listener's window says contact was lost; the current song is not cut |
+
+## 2c. Several stations (fifteen minutes)
+
+Three or four characters in one guild, all on 0.4.0 or later and all
+restarted since. Two of them DJ (A and B), the others listen (L1, L2). An
+officer among them helps with ST8. Keep `/glp status copy` from each at the
+end.
+
+| # | Do | Expect | If not |
+| --- | --- | --- | --- |
+| ST1 | A types a name in the booth's **Station name** box, presses Enter, and clicks **Start my station** | A is on air under that name. Everybody's Stations tab lists it; L1 and L2 hear it and see "On air: <name> (A)" on Now Playing, in the mini player and the minimap tooltip | - |
+| ST2 | B starts a station too, a minute later | B is on air beside A; nobody is taken off. Everybody's Stations tab lists both ("Stations (2)"); L1 and L2 stay with A's (no hop) and get the chat line "B started a station: ..." | - |
+| ST3 | A and B click **Start my station** in the same second (count down on voice) | Both are on air, both listed everywhere, with two numbers in `/glp status` ("stations known: 2") | Only one listed on some copy: report both status copies |
+| ST4 | L2 clicks **Tune in** on B's row | Within ten seconds L2 hears B's song at the right spot; L2's row marker moves to B; within about ten seconds every copy shows "1 listening" on each row | - |
+| ST5 | B renames the station in the box while on air | Every copy shows the new name within a second or two | - |
+| ST6 | L1 types `/reload` | "Finding the busiest station..." for about twenty seconds, then L1 hears the station with more listeners (or, with as many, the one that started first) | L1 hears the other one: `/glp stations` on L1 just after, compare the listener counts |
+| ST7 | B ends the station | L2 (who picked it) hears A's at once and is told B went off air | Silence on L2: `/glp status copy` on L2 |
+| ST8 | An officer clicks **End** on A's row and confirms | A is off air and told "<officer> closed your station"; L1 is told "An officer closed ..." and A's row is gone everywhere | A plays on, on A's copy only: A is on an old version, or A's copy did not take the officer for one (A's status: "my standing") |
+| ST9 | `/glp stations`, `/glp tune 2`, `/glp tune <part of a name>`, `/glp station name Late Show` | The list in chat; the station picked; the name set | - |
+| ST10 | With eight stations on air (or `EVERYONE_MAY_DJ` and eight characters), a ninth clicks **Start my station** | The button is greyed out, the booth says the guild has as many as it may; `/glp dj` says "already has 8 stations" | - |
+| ST11 | A player still on 0.3 logs in while a 0.4 copy is online, or the other way round | The 0.3 player gets "A guild member runs version 0.4.0 ... Update". The 0.4 copy's `/glp stations` names the 0.3 player under "On an old version", and `/glp status` counts them | No notice on 0.3: the 0.4 copy's status should show "sent: ... Q1=1" |
+| ST12 | With four or more stations on air for five minutes, `/glp status copy` on a listener | "rejected:" shows no `flood`; "sent:" is a few L and Q only | - |
 
 ## 2a. In a party (ten minutes)
 
@@ -80,6 +102,7 @@ are best done with a character that is in no guild, or has no rank to DJ.
 | P8 | Somebody joins the party mid-song | Within about fifteen seconds they hear the song at the right spot | - |
 | P9 | A character that may DJ for the guild **and** is in a party opens `/glp` | The booth has a row **Play for: My guild**. Clicking it gives **My party**; it is greyed out while on air | - |
 | P10 | The guild has a DJ on air; in a party with a member of that guild, somebody starts a set for the party | The party member hears the party's song, and next to the Tune out button: "Your guild is on air too: <name>". `/glp prefer guild` brings the guild's song back within about fifteen seconds | - |
+| P12 | While the party has a DJ, another member who is not the leader clicks **Go on air** | "<DJ> is already on air": a party keeps one station, whatever the guild has | - |
 | P11 | In a raid group, repeat P2 and P3 | Everybody in the raid with the addon hears it, in every subgroup | Only the DJ's subgroup hears it: the game did not report a raid. Report the status |
 
 ## 1b. The window (five minutes)

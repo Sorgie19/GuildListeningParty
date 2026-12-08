@@ -13,8 +13,39 @@ for players: what changed for them, in plain words.
 
 ## [Unreleased]
 
+### Added
+
+- **Several stations at once.** Anyone who may DJ now starts a station of
+  their own, and up to eight can be on air in a guild at the same time.
+  Nobody takes over anybody's station any more. A party still has one
+  station, and its leader can still take it over.
+- **Stations have names.** Type one in the booth's "Station name" box (or
+  `/glp station name <text>`); until you do, it is "<your name>'s Station".
+  You can rename it while on air, and everybody sees the new name at once.
+- **You hear the busiest station.** After you log in, the addon listens for
+  a few seconds to find out what is on and how many listen to each, then
+  tunes you in to the one with the most listeners. It never switches you
+  while a station plays.
+- **The Stations tab** (it was Listeners) lists every station on air with
+  its DJ, the song and how many listen. **Tune in** to hear another one: it
+  stays your pick until it ends. Below the list, who listens to yours.
+  `/glp stations` lists them in chat, and `/glp tune 2` or
+  `/glp tune <name>` picks one.
+- **Officers can end a station** with **End** on the Stations tab. Its DJ
+  goes off air, and everybody else stops hearing it.
+- Now Playing, the mini player and the minimap button's tooltip say which
+  station you hear.
+
 ### Changed
 
+- **Everybody needs version 0.4.0 to hear the stations.** Older versions
+  and 0.4.0 do not hear each other. A player on an older version is told to
+  update as soon as somebody on 0.4.0 logs in, and `/glp stations` lists who
+  is still on an old version.
+- The DJ booth's button reads **Start my station** and **End my station**
+  for the guild (still **Go on air** for a party).
+- After logging in or a `/reload`, it takes about twenty seconds before the
+  station is heard: the addon first finds out which station is the busiest.
 - **The companion app looks for updates every 15 minutes** instead of every
   six hours, so a new version reaches everyone within the hour. It still
   installs only once the game has been closed for a while (or when you click
