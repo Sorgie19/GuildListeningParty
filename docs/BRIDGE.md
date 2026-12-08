@@ -365,6 +365,15 @@ something that cannot be played (a site page), 6 a person's likes: the
 link was to someone's profile (or their likes page), `title` is their
 name, and the tracks they liked follow in ITEMS messages as for 1.
 
+For 1 and 6, from 0.4.4, `track` is the playlist's or the person's own
+number on SoundCloud (0 when the app does not know it; older addons ignore
+it). The addon keeps it with the saved playlist, so that saving the same
+one again brings it up to date and a different one of the same name never
+replaces it. SoundCloud's player does not say what a playlist is called:
+the app asks SoundCloud's public embed service (oEmbed) for its name and
+number, and names it after its link (`.../sets/late-night` is "late
+night") when that fails.
+
 The app finds a person's likes through SoundCloud's API when the player is
 signed in (up to 500), and otherwise through SoundCloud's public embed
 service and player, which may return only their most recent likes.

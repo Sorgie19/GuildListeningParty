@@ -8,7 +8,9 @@
 --   crate         SoundCloud tracks the player saved to play from: a list of
 --                 { id, title, artist, duration }
 --   scPlaylists   playlists saved from SoundCloud: a list of
---                 { id, name, tracks = { SoundCloud track numbers } }
+--                 { id, name, tracks = { SoundCloud track numbers }, source }
+--                 (source, from 0.4.4: where it came from, see
+--                 Library.PlaylistSource)
 --   restoreMusic  true while the addon has switched the game's own music off
 --   restoreBackground  true while the addon has switched "Sound in
 --                 Background" on
@@ -194,7 +196,13 @@ local function repairPlaylists(lists)
                 end
             end
             local name = Util.SanitizeText(saved.name, Constants.PLAYLIST_NAME_LENGTH)
-            out[#out + 1] = { id = saved.id, name = name ~= "" and name or "?", tracks = tracks }
+            local source = Util.SanitizeText(saved.source, Constants.PLAYLIST_SOURCE_LENGTH)
+            out[#out + 1] = {
+                id = saved.id,
+                name = name ~= "" and name or "?",
+                tracks = tracks,
+                source = source ~= "" and source or nil,
+            }
         else
             repairs = repairs + 1
         end

@@ -387,9 +387,11 @@ T.describe("SoundCloud tracks: everybody's app is told the same", function()
 end)
 
 T.describe("SoundCloud tracks: saved playlists and somebody's likes", function()
-    local function resolvedList(req, status, title)
+    --- `listId`: the playlist's or the person's number on SoundCloud (0 or
+    --- left out: the app does not know it, as before 0.4.4).
+    local function resolvedList(req, status, title, listId)
         return string.char(0x83, req, status)
-            .. App.Pack(0, 6)
+            .. App.Pack(listId or 0, 6)
             .. App.Pack(0, 3)
             .. string.char(#title)
             .. title
@@ -397,7 +399,7 @@ T.describe("SoundCloud tracks: saved playlists and somebody's likes", function()
     end
 
     --- A DJ with the app, who pastes `link` and gets `items` back as `status`.
-    local function paste(link, action, status, title, body, onAir)
+    local function paste(link, action, status, title, body, onAir, listId)
         local ctx = H.Boot({ helpers = true, player = { name = "Dj", realm = "Tester", rankIndex = 0 } })
         local app = App.new(ctx.wow)
         app:Start()
@@ -409,10 +411,20 @@ T.describe("SoundCloud tracks: saved playlists and somebody's likes", function()
         ctx:Slash("sc " .. action .. " " .. link)
         ctx.wow:Advance(2)
         local req = app:Last(0x04):byte(2)
-        app:Send(resolvedList(req, status, title))
+        app:Send(resolvedList(req, status, title, listId))
         app:Send(string.char(0x86, req, 0) .. body)
         ctx.wow:Advance(8)
         return ctx, app
+    end
+
+    --- Pastes another link into the same game.
+    local function pasteAgain(ctx, app, link, status, title, body, listId)
+        ctx:Slash("sc save " .. link)
+        ctx.wow:Advance(2)
+        local req = app:Last(0x04):byte(2)
+        app:Send(resolvedList(req, status, title, listId))
+        app:Send(string.char(0x86, req, 0) .. body)
+        ctx.wow:Advance(8)
     end
 
     local LIKES = "T\t11\t60\t0\tFirst like\tA\nT\t12\t61\t1\tA preview\tB\nT\t13\t62\t0\tSecond like\tC\n"
@@ -431,7 +443,10 @@ T.describe("SoundCloud tracks: saved playlists and somebody's likes", function()
         T.truthy(playlist, "the playlist is listed")
         T.truthy(Library.IsSavedPlaylistId(playlist.id))
         T.same({ playlist.tracks[1].title, playlist.tracks[2].title }, { "First like", "Second like" })
-        T.same(ctx:DB().scPlaylists, { { id = playlist.id, name = "Forss's Likes", tracks = { 11, 13 } } })
+        T.same(
+            ctx:DB().scPlaylists,
+            { { id = playlist.id, name = "Forss's Likes", tracks = { 11, 13 }, source = "link:soundcloud.com/forss" } }
+        )
         ctx:AssertNoErrors()
     end)
 
@@ -463,6 +478,84 @@ T.describe("SoundCloud tracks: saved playlists and somebody's likes", function()
         local lists = ctx:DB().scPlaylists
         T.equal(#lists, 1)
         T.same(lists[1].tracks, { 14 })
+    end)
+
+    T.it("keeps two different playlists of the same name apart", function()
+        -- The bug in 0.4.0 to 0.4.3: every pasted playlist came named
+        -- "SoundCloud track", and each one replaced the one before.
+        local ctx, app =
+            paste("https://soundcloud.com/a/sets/chill", "save", 1, "Chill", "T\t21\t60\t0\tOne\tA\n", false, 501)
+        pasteAgain(ctx, app, "https://soundcloud.com/b/sets/chill", 1, "Chill", "T\t22\t60\t0\tTwo\tB\n", 502)
+        pasteAgain(ctx, app, "https://soundcloud.com/c/sets/x", 1, "", "T\t23\t60\t0\tThree\tC\n")
+        pasteAgain(ctx, app, "https://soundcloud.com/d/sets/y", 1, "", "T\t24\t60\t0\tFour\tD\n")
+        local lists = ctx:DB().scPlaylists
+        T.equal(#lists, 4, "none replaced another")
+        T.same(
+            { lists[1].name, lists[2].name, lists[3].name, lists[4].name },
+            { "Chill", "Chill (2)", "SoundCloud playlist", "SoundCloud playlist (2)" }
+        )
+        T.same({ lists[1].tracks, lists[2].tracks }, { { 21 }, { 22 } })
+        T.truthy(ctx:Said("Saved 1 track(s) as the playlist Chill (2)."))
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("knows a playlist again by its number, whatever link it comes by or name it has now", function()
+        local ctx, app =
+            paste("https://soundcloud.com/forss/sets/night", "save", 1, "Night", "T\t21\t60\t0\tOne\tA\n", false, 777)
+        local id = ctx:DB().scPlaylists[1].id
+        pasteAgain(ctx, app, "https://on.soundcloud.com/AbC123", 1, "Late night", "T\t22\t60\t0\tTwo\tB\n", 777)
+        local lists = ctx:DB().scPlaylists
+        T.equal(#lists, 1)
+        T.same(lists[1], { id = id, name = "Late night", tracks = { 22 }, source = "playlist:777" })
+    end)
+
+    T.it("without a number, knows a playlist again by its link, however it was copied", function()
+        local ctx, app =
+            paste("https://soundcloud.com/forss/sets/night?si=abc", "save", 1, "Night", "T\t21\t60\t0\tOne\tA\n")
+        pasteAgain(ctx, app, "soundcloud.com/Forss/sets/night/", 1, "Night", "T\t22\t60\t0\tTwo\tB\n")
+        pasteAgain(ctx, app, "https://m.soundcloud.com/forss/sets/night#top", 1, "Night", "T\t23\t60\t0\tThree\tC\n")
+        local lists = ctx:DB().scPlaylists
+        T.equal(#lists, 1)
+        T.same(lists[1].tracks, { 23 })
+        T.equal(lists[1].source, "link:soundcloud.com/forss/sets/night")
+    end)
+
+    T.it('takes over a playlist saved before 0.4.4 by its name, but never a "SoundCloud track" one', function()
+        local ctx = H.Boot({
+            saved = {
+                scPlaylists = {
+                    { id = 100001, name = "SoundCloud track", tracks = { 5 } },
+                    { id = 100002, name = "Forss's Likes", tracks = { 6 } },
+                },
+            },
+        })
+        local Library = ctx:Module("Library")
+        local entry = assert(Library:AddRemote(9, "A", "", 10))
+        T.equal(Library:SavePlaylist("Forss's Likes", { entry }, "likes:183").id, 100002)
+        local other = Library:SavePlaylist("SoundCloud track", { entry }, "playlist:9")
+        T.equal(other.name, "SoundCloud track (2)")
+        local lists = ctx:DB().scPlaylists
+        T.same(lists[1], { id = 100001, name = "SoundCloud track", tracks = { 5 } }, "the old one is left as it was")
+        T.same(lists[2], { id = 100002, name = "Forss's Likes", tracks = { 9 }, source = "likes:183" })
+        T.equal(#lists, 3)
+    end)
+
+    T.it("fits the number into a long name, without splitting a letter", function()
+        local ctx = H.Boot()
+        local Library = ctx:Module("Library")
+        local entry = assert(Library:AddRemote(1, "A", "", 10))
+        local long = string.rep("\195\169", 20) -- 20 letters, 40 bytes
+        T.equal(Library:SavePlaylist(long, { entry }, "playlist:1").name, long)
+        local second = Library:SavePlaylist(long, { entry }, "playlist:2").name
+        T.equal(second, string.rep("\195\169", 18) .. " (2)")
+        T.equal(#second, 40)
+    end)
+
+    T.it("keeps where a saved playlist came from between sessions", function()
+        local ctx =
+            paste("https://soundcloud.com/forss/sets/night", "save", 1, "Night", "T\t21\t60\t0\tOne\tA\n", false, 777)
+        local again = H.Boot({ saved = ctx:DB() })
+        T.equal(again:DB().scPlaylists[1].source, "playlist:777")
     end)
 
     T.it("names somebody without a name, and refuses an empty list", function()

@@ -130,15 +130,76 @@ function Library.IsSavedPlaylistId(id)
     return Util.IsCount(id) and id > Constants.SAVED_PLAYLIST_BASE and id <= Constants.SAVED_PLAYLIST_BASE + 100000
 end
 
+--- Where a saved playlist came from, so that saving it again brings that
+--- one up to date and never replaces another: SoundCloud's own number for
+--- it when the app gave one ("playlist:123", or "likes:183" for what a
+--- person liked), otherwise the link as pasted, without the parts that do
+--- not change the page. Nil when there is neither.
+function Library.PlaylistSource(kind, id, link)
+    if Util.IsCount(id) and id >= 1 and id <= Constants.MAX_REMOTE_ID then
+        return string.format("%s:%.0f", kind == "likes" and "likes" or "playlist", id)
+    end
+    if type(link) ~= "string" then
+        return nil
+    end
+    local text = Util.Trim(link):lower()
+    text = text:gsub("^https?://", "")
+    text = text:gsub("^www%.", "")
+    text = text:gsub("^m%.", "")
+    text = text:gsub("[?#].*$", "")
+    text = text:gsub("/+$", "")
+    if text == "" then
+        return nil
+    end
+    return Util.SanitizeText("link:" .. text, Constants.PLAYLIST_SOURCE_LENGTH)
+end
+
+--- Whether a saved playlist other than `own` is called `name` (in any case).
+local function nameTaken(list, name, own)
+    local lower = name:lower()
+    for _, saved in ipairs(list) do
+        if saved ~= own and saved.name:lower() == lower then
+            return true
+        end
+    end
+    return false
+end
+
+--- `name`, or with a number after it when another saved playlist has it:
+--- "Chill (2)", "Chill (3)".
+local function freeName(list, name, own)
+    if not nameTaken(list, name, own) then
+        return name
+    end
+    for number = 2, Constants.SAVED_PLAYLIST_LIMIT + 1 do
+        local suffix = string.format(" (%d)", number)
+        local limit = Constants.PLAYLIST_NAME_LENGTH - #suffix
+        local candidate = Util.CleanName(name, limit, limit) .. suffix
+        if not nameTaken(list, candidate, own) then
+            return candidate
+        end
+    end
+    return name
+end
+
 --- Saves SoundCloud tracks, already in the song list, as a playlist called
---- `name`. A saved playlist of the same name is replaced (pasting the same
---- link again brings it up to date). Returns the playlist, or nil and why
---- not: "empty" or "full".
-function Library:SavePlaylist(name, entries)
+--- `name`. `source` says where they came from (Library.PlaylistSource, or
+--- "mine:likes" and the like for the player's own lists): the playlist
+--- saved from there before is brought up to date, and one from anywhere
+--- else is never replaced, whatever it is called. A name another playlist
+--- already has gets a number after it. A playlist saved before 0.4.4 has no
+--- source: one of the same name is taken to be this one (except those
+--- called "SoundCloud track", which is what every pasted playlist was
+--- called then). Returns the playlist, or nil and why not: "empty" or
+--- "full".
+function Library:SavePlaylist(name, entries, source)
     local list = savedPlaylists()
-    name = Util.SanitizeText(name, Constants.PLAYLIST_NAME_LENGTH)
+    name = Util.CleanName(name, Constants.PLAYLIST_NAME_LENGTH, Constants.PLAYLIST_NAME_LENGTH)
     if name == "" then
-        name = ns.L.TRACK_UNNAMED
+        name = ns.L.SC_PLAYLIST_UNNAMED
+    end
+    if type(source) ~= "string" or source == "" then
+        source = nil
     end
     local tracks, seen = {}, {}
     for _, entry in ipairs(entries) do
@@ -154,19 +215,29 @@ function Library:SavePlaylist(name, entries)
     local highest = Constants.SAVED_PLAYLIST_BASE
     for _, saved in ipairs(list) do
         highest = math.max(highest, saved.id)
-        if saved.name:lower() == name:lower() then
+        if source and saved.source == source then
             record = saved
         end
     end
-    if record then
-        record.name, record.tracks = name, tracks
-    else
+    if not record then
+        for _, saved in ipairs(list) do
+            local legacy = not saved.source and saved.name ~= ns.L.TRACK_UNNAMED
+            if legacy and saved.name:lower() == name:lower() then
+                record = saved
+                break
+            end
+        end
+    end
+    if not record then
         if #list >= Constants.SAVED_PLAYLIST_LIMIT then
             return nil, "full"
         end
-        record = { id = highest + 1, name = name, tracks = tracks }
+        record = { id = highest + 1 }
         list[#list + 1] = record
     end
+    record.name = freeName(list, name, record)
+    record.tracks = tracks
+    record.source = source or record.source
     self:RebuildPlaylists()
     ns.Events:Publish("LIBRARY_CHANGED")
     return self.playlistById[record.id]

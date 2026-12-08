@@ -18,6 +18,20 @@ for players: what changed for them, in plain words.
 - **The companion app looks for updates every 5 minutes** instead of every
   15, so a new version reaches everyone within minutes of coming out.
 
+### Fixed
+
+- **A pasted SoundCloud playlist keeps its real name.** It was saved as
+  "SoundCloud track", and each playlist you pasted replaced the one before.
+  Now it gets the name it has on SoundCloud, and two different playlists
+  never replace each other, even with the same name: the second gets a
+  number, like "Chill (2)". Pasting the same playlist again still brings it
+  up to date. A playlist already saved as "SoundCloud track" stays as it
+  was: paste its link again to get it under its own name, and delete the
+  old one from the booth.
+- **Pasting someone's profile works when you are not signed in to
+  SoundCloud.** It always answered "not found"; now it saves what they
+  liked, as it did for players who were signed in.
+
 ## [0.4.3] - 2026-12-08
 
 ### Changed

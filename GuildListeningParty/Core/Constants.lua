@@ -151,6 +151,8 @@ Constants.SAVED_PLAYLIST_BASE = 100000
 Constants.SAVED_PLAYLIST_LIMIT = 50
 Constants.SAVED_PLAYLIST_TRACKS = 500
 Constants.PLAYLIST_NAME_LENGTH = 40
+-- Where a saved playlist came from (Library.PlaylistSource), at most so long.
+Constants.PLAYLIST_SOURCE_LENGTH = 160
 -- Titles heard from DJs, kept for this session only.
 Constants.HEARD_LIMIT = 200
 

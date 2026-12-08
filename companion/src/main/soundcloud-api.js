@@ -213,7 +213,7 @@ class SoundCloudApi {
   }
 
   /**
-   * What somebody liked, from a link to their profile: { name, items }.
+   * What somebody liked, from a link to their profile: { id, name, items }.
    * Fails with 'notfound' when the link is not a person.
    */
   async userLikes(profileUrl) {
@@ -228,7 +228,7 @@ class SoundCloudApi {
         this._countLikeRequest(),
       ),
     );
-    return { name, items };
+    return { id, name, items };
   }
 
   myTracks() {

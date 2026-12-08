@@ -10,7 +10,7 @@
 //                 { ok: true, kind: 'playlist', title, tracks: [ the same ] }
 //                 { ok: false, reason: 'notfound' | 'failed' }
 //   auth        Auth        api   SoundCloudApi
-//   openExternal(url)       fetch (for short links)
+//   openExternal(url)       fetch (short links, oEmbed)
 //   version     "0.1.0"     localNow () => monotonic ms
 
 const {
@@ -27,7 +27,7 @@ const {
   MAX_BULK_MESSAGE,
   validId,
 } = require('./messages');
-const { classify, resolveShort, isSoundCloudPage, fetchProfile, likesWidgetUrl } = require('./soundcloud-url');
+const { classify, resolveShort, isSoundCloudPage, fetchProfile, fetchPlaylist, playlistNameFromUrl, likesWidgetUrl } = require('./soundcloud-url');
 
 const MAX_PERMALINKS = 1000;
 
@@ -268,6 +268,9 @@ class Controller {
       await this._resolveLikes(link, req, target.url);
       return;
     }
+    // SoundCloud's player does not say what a playlist is called: its name
+    // and number come from the embed service, looked up meanwhile.
+    const about = target.kind === 'playlist' ? this._aboutPlaylist(target.url) : null;
     let result;
     try {
       result = await this.resolver.resolve(target.url, target.kind);
@@ -295,7 +298,17 @@ class Controller {
         refuse(RESOLVED.NOT_FOUND);
         return;
       }
-      link.sendLarge(encodeDown.resolved({ req, status: RESOLVED.PLAYLIST, title: result.title || '' }));
+      const info = (await about) || {};
+      // `track` carries the playlist's own number, so that the addon knows
+      // it again whatever it is called (older addons ignore it).
+      link.sendLarge(
+        encodeDown.resolved({
+          req,
+          status: RESOLVED.PLAYLIST,
+          track: info.id || 0,
+          title: result.title || info.title || playlistNameFromUrl(target.url),
+        }),
+      );
       this._sendItems(link, req, tracks.map(describe));
       return;
     }
@@ -318,6 +331,16 @@ class Controller {
     );
   }
 
+  /** What oEmbed says about a playlist: { id, title }, or null. Never fails. */
+  async _aboutPlaylist(url) {
+    try {
+      const info = await fetchPlaylist(url, this.fetch);
+      return info && validId(info.id) ? info : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Somebody's likes, from a link to their profile: through the API when
    * the player is signed in, and otherwise through oEmbed and SoundCloud's
@@ -326,11 +349,11 @@ class Controller {
   async _likes(profileUrl) {
     if (this.signedIn && this.api && this.api.userLikes) {
       try {
-        const { name, items } = await this.api.userLikes(profileUrl);
+        const { id, name, items } = await this.api.userLikes(profileUrl);
         for (const item of items) {
           this.notePermalink(item.id, item.permalink);
         }
-        return { ok: true, name, items };
+        return { ok: true, id, name, items };
       } catch (error) {
         if (error && error.code === 'notfound') {
           return { ok: false, reason: 'notfound' };
@@ -370,7 +393,7 @@ class Controller {
         });
       }
     }
-    return { ok: true, name: profile.name, items };
+    return { ok: true, id: profile.id, name: profile.name, items };
   }
 
   async _resolveLikes(link, req, profileUrl) {
@@ -380,7 +403,9 @@ class Controller {
       link.send(encodeDown.resolved({ req, status: result.ok || result.reason === 'notfound' ? RESOLVED.NOT_FOUND : RESOLVED.FAILED }));
       return;
     }
-    link.sendLarge(encodeDown.resolved({ req, status: RESOLVED.LIKES, title: result.name || '' }));
+    // `track` carries the person's own number, as for a playlist.
+    const id = validId(result.id) ? result.id : 0;
+    link.sendLarge(encodeDown.resolved({ req, status: RESOLVED.LIKES, track: id, title: result.name || '' }));
     await this._sendItems(link, req, tracks);
   }
 

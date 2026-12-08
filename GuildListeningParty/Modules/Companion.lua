@@ -471,9 +471,12 @@ handlers[MSG.APP_RESOLVED] = function(self, message)
         finish(self, number, true, { kind = "track", scId = scId, duration = duration, title = title, artist = artist })
     else
         -- A playlist (1), or a person's likes (6, `title` is their name):
-        -- the tracks follow in ITEMS messages with this number.
+        -- the tracks follow in ITEMS messages with this number. From 0.4.4
+        -- the track field holds the playlist's or the person's own number
+        -- on SoundCloud (0 when the app does not know it).
         request.title = title
         request.likes = status == 6
+        request.listId = (scId >= 1 and scId <= Constants.MAX_REMOTE_ID) and scId or nil
     end
 end
 
@@ -498,7 +501,12 @@ handlers[MSG.APP_ITEMS] = function(self, message)
     end
     if request.kind == "resolve" then
         local kind = request.likes and "likes" or "playlist"
-        finish(self, number, true, { kind = kind, title = request.title or "", tracks = request.items })
+        finish(
+            self,
+            number,
+            true,
+            { kind = kind, title = request.title or "", id = request.listId, tracks = request.items }
+        )
     else
         finish(self, number, true, { items = request.items })
     end

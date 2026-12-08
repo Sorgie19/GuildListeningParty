@@ -615,8 +615,17 @@ function UI.BuildMusic(page)
         local name = browse.name
             or (browse.kind == "search" and string.format(L.SC_LIST_NAME_SEARCH, browse.query or ""))
             or names[browse.kind]
-            or L.TRACK_UNNAMED
-        ns.SlashCommands.UseList(name, entries, "save")
+            or L.SC_PLAYLIST_UNNAMED
+        -- Saved again from the same list, it is brought up to date.
+        local source
+        if browse.kind == "playlist" then
+            source = module("Library").PlaylistSource("playlist", browse.playlist)
+        elseif browse.kind == "search" then
+            source = "search:" .. Util.Trim(browse.query or ""):lower()
+        elseif browse.kind then
+            source = "mine:" .. browse.kind
+        end
+        ns.SlashCommands.UseList(name, entries, "save", source)
         refresh(page)
     end)
     page.saveAll:SetPoint("RIGHT", page.search, "LEFT", -6, 0)

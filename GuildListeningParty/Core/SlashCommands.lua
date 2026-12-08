@@ -191,13 +191,16 @@ function SlashCommands.UseLink(text, action, done)
             end
             -- A playlist link, or somebody's profile (what they liked): kept
             -- as a playlist, which the booth can then play through.
+            -- Known again by where it came from, not by its name: two
+            -- playlists of the same name are two playlists.
             local name
             if result.kind == "likes" then
                 name = string.format(L.SC_LIKES_NAME, result.title ~= "" and result.title or L.SC_SOMEONE)
             else
-                name = result.title ~= "" and result.title or L.TRACK_UNNAMED
+                name = result.title ~= "" and result.title or L.SC_PLAYLIST_UNNAMED
             end
-            done(SlashCommands.UseList(name, entries, action))
+            local source = module("Library").PlaylistSource(result.kind, result.id, text)
+            done(SlashCommands.UseList(name, entries, action, source))
             return
         end
         done(SlashCommands.UseTracks(entries, action))
@@ -206,10 +209,11 @@ end
 
 --- Keeps saved SoundCloud tracks as a playlist called `name`, and then
 --- plays it (it becomes the booth's playlist, and its first track plays),
---- queues its tracks, or only keeps it, as `action` says.
-function SlashCommands.UseList(name, entries, action)
+--- queues its tracks, or only keeps it, as `action` says. `source` says
+--- where the tracks came from (see Library:SavePlaylist).
+function SlashCommands.UseList(name, entries, action, source)
     local L = ns.L
-    local playlist, why = module("Library"):SavePlaylist(name, entries)
+    local playlist, why = module("Library"):SavePlaylist(name, entries, source)
     if not playlist then
         say(why == "full" and L.SC_MSG_PLAYLISTS_FULL or L.SC_ERR_NOTFOUND)
         return false

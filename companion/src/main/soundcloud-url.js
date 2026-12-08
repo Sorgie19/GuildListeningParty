@@ -161,6 +161,17 @@ async function resolveShort(url, fetchFn) {
 }
 
 /**
+ * The number in oEmbed's player address, "api.soundcloud.com/<kind>/<number>",
+ * written plainly or URL-encoded (as SoundCloud sends it); NaN when there is
+ * none. The html is never decoded as a whole: it holds text such as
+ * width="100%" that is no valid escape.
+ */
+function numberInPlayer(html, kind) {
+  const match = new RegExp(`api\\.soundcloud\\.com(?:/|%2F)${kind}(?:/|%2F)(\\d+)`, 'i').exec(html);
+  return match ? Number(match[1]) : NaN;
+}
+
+/**
  * A person, from what SoundCloud's public embed service (oEmbed) says about
  * their profile: { id, name }, or null. The number is read from the player
  * address in its `html`, which names the user by it.
@@ -169,14 +180,7 @@ function profileFromOembed(data) {
   if (!data || typeof data !== 'object' || typeof data.html !== 'string') {
     return null;
   }
-  let html = data.html;
-  try {
-    html = decodeURIComponent(html);
-  } catch {
-    // keep it as it is
-  }
-  const match = /api\.soundcloud\.com\/users\/(\d+)/.exec(html);
-  const id = match ? Number(match[1]) : NaN;
+  const id = numberInPlayer(data.html, 'users');
   if (!validTrackId(id)) {
     return null;
   }
@@ -198,6 +202,61 @@ async function fetchProfile(profileUrl, fetchFn) {
   return profileFromOembed(await response.json());
 }
 
+/**
+ * A playlist, from what oEmbed says about it: { id, title }, or null. The
+ * number is read from the player address in its `html`; the title comes as
+ * "<name> by <owner>", and only the name is kept.
+ */
+function playlistFromOembed(data) {
+  if (!data || typeof data !== 'object' || typeof data.html !== 'string') {
+    return null;
+  }
+  const id = numberInPlayer(data.html, 'playlists');
+  if (!validTrackId(id)) {
+    return null;
+  }
+  let title = typeof data.title === 'string' ? data.title.trim() : '';
+  const owner = typeof data.author_name === 'string' ? data.author_name.trim() : '';
+  const by = owner ? ` by ${owner}` : '';
+  if (by && title.length > by.length && title.endsWith(by)) {
+    title = title.slice(0, -by.length).trim();
+  }
+  return { id, title: title.slice(0, 200) };
+}
+
+/** Looks a playlist up through oEmbed, which needs no key. Resolves to { id, title } or null. */
+async function fetchPlaylist(playlistUrl, fetchFn) {
+  const checked = classify(playlistUrl);
+  if (!checked.ok || checked.kind !== 'playlist') {
+    return null;
+  }
+  const query = new URLSearchParams({ format: 'json', url: checked.url });
+  const response = await fetchFn(`https://soundcloud.com/oembed?${query.toString()}`, { headers: { accept: 'application/json' } });
+  if (!response.ok) {
+    return null;
+  }
+  return playlistFromOembed(await response.json());
+}
+
+/**
+ * A name for a playlist from its address alone, for when SoundCloud does
+ * not say: ".../sets/4-insta-ppl" is "4 insta ppl". "" for anything else.
+ */
+function playlistNameFromUrl(playlistUrl) {
+  const checked = classify(playlistUrl);
+  if (!checked.ok || checked.kind !== 'playlist') {
+    return '';
+  }
+  const slug = new URL(checked.url).pathname.split('/')[3] || '';
+  let words = slug;
+  try {
+    words = decodeURIComponent(slug);
+  } catch {
+    // keep it as it is
+  }
+  return words.replace(/[-_\s]+/g, ' ').trim().slice(0, 200);
+}
+
 /** The player address that lists a person's likes, built from their number alone. */
 function likesWidgetUrl(userId) {
   if (!validTrackId(userId)) {
@@ -215,6 +274,9 @@ module.exports = {
   resolveShort,
   profileFromOembed,
   fetchProfile,
+  playlistFromOembed,
+  fetchPlaylist,
+  playlistNameFromUrl,
   likesWidgetUrl,
   HOSTS,
 };

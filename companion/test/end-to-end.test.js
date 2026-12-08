@@ -48,7 +48,9 @@ async function rig(options = {}) {
         return { ok: true, kind, title: '', tracks: [{ id: 41, durationMs: 90000, title: 'Liked', artist: 'Other', permalink: 'https://soundcloud.com/other/liked' }] };
       }
       if (kind === 'playlist') {
-        return { ok: true, kind, title: 'Night', tracks: [{ id: 1, durationMs: 60000, title: 'One', artist: 'A' }] };
+        // SoundCloud's player never says what a playlist is called: '' as in the app.
+        const title = options.playlistTitle === undefined ? 'Night' : options.playlistTitle;
+        return { ok: true, kind, title, tracks: [{ id: 1, durationMs: 60000, title: 'One', artist: 'A' }] };
       }
       return { ok: true, kind, track: { id: 293, durationMs: 213000, title: 'Flickermood', artist: 'Forss', permalink: 'https://soundcloud.com/forss/flickermood' } };
     },
@@ -199,13 +201,13 @@ test('an interface reload is a new session: greeted again, and the music is left
 const oembed = (body, ok = true) => async () => ({ ok, json: async () => body });
 
 test('a profile link brings back what that person liked: by the player when signed out', async () => {
-  const r = await rig({ fetch: oembed({ author_name: 'Forss', html: 'url=https%3A%2F%2Fapi.soundcloud.com%2Fusers%2F183' }) });
+  const r = await rig({ fetch: oembed({ author_name: 'Forss', html: '<iframe width="100%" src="https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Fusers%2F183"></iframe>' }) });
   try {
     await until(() => r.bridge.active !== null, r.step);
     r.addon.send(encodeUp.resolve({ req: 3, url: 'https://soundcloud.com/forss' }));
     assert.ok(await until(() => r.addon.messages('ITEMS').length >= 1, r.step));
     const answer = r.addon.messages('RESOLVED')[0];
-    assert.deepEqual([answer.req, answer.status, answer.title], [3, 6, 'Forss']);
+    assert.deepEqual([answer.req, answer.status, answer.title, answer.track], [3, 6, 'Forss', 183], 'with the person\'s number');
     assert.deepEqual(r.resolved[0], ['https://api.soundcloud.com/users/183/favorites', 'playlist']);
     const items = parseItemsBody(r.addon.messages('ITEMS')[0].body);
     assert.deepEqual(items.map((item) => [item.id, item.title]), [[41, 'Liked']]);
@@ -218,7 +220,7 @@ test('a profile link brings back what that person liked: by the API when signed 
   const api = {
     userLikes: async (url) => {
       assert.equal(url, 'https://soundcloud.com/forss');
-      return { name: 'Forss', items: [{ kind: 'track', id: 51, durationS: 100, access: 0, title: 'From the API', artist: 'A', permalink: '' }] };
+      return { id: 183, name: 'Forss', items: [{ kind: 'track', id: 51, durationS: 100, access: 0, title: 'From the API', artist: 'A', permalink: '' }] };
     },
   };
   const r = await rig({ auth: { signedIn: true, configured: true }, api });
@@ -227,8 +229,43 @@ test('a profile link brings back what that person liked: by the API when signed 
     r.addon.send(encodeUp.resolve({ req: 4, url: 'https://soundcloud.com/forss/likes' }));
     assert.ok(await until(() => r.addon.messages('ITEMS').length >= 1, r.step));
     assert.equal(r.addon.messages('RESOLVED')[0].status, 6);
+    assert.equal(r.addon.messages('RESOLVED')[0].track, 183);
     assert.deepEqual(parseItemsBody(r.addon.messages('ITEMS')[0].body).map((item) => item.id), [51]);
     assert.equal(r.resolved.length, 0, 'the player was not needed');
+  } finally {
+    await r.done();
+  }
+});
+
+test('a playlist link comes back with the name and number SoundCloud gives it', async () => {
+  // What SoundCloud's embed service said about a real playlist.
+  const r = await rig({
+    playlistTitle: '',
+    fetch: oembed({
+      title: '4 INSTA PPL ❤️ by CHAKA',
+      author_name: 'CHAKA',
+      html: '<iframe width="100%" height="450" scrolling="no" frameborder="no" allow="autoplay; encrypted-media" src="https://w.soundcloud.com/player/?visual=true&url=https%3A%2F%2Fapi.soundcloud.com%2Fplaylists%2F2320761813&show_artwork=true"></iframe>',
+    }),
+  });
+  try {
+    await until(() => r.bridge.active !== null, r.step);
+    r.addon.send(encodeUp.resolve({ req: 8, url: 'https://soundcloud.com/user-379305345/sets/4-insta-ppl?si=x' }));
+    assert.ok(await until(() => r.addon.messages('ITEMS').length >= 1, r.step));
+    const answer = r.addon.messages('RESOLVED')[0];
+    assert.deepEqual([answer.status, answer.title, answer.track], [1, '4 INSTA PPL ❤️', 2320761813]);
+  } finally {
+    await r.done();
+  }
+});
+
+test('a playlist SoundCloud says nothing about is named after its link', async () => {
+  const r = await rig({ playlistTitle: '', fetch: oembed({}, false) });
+  try {
+    await until(() => r.bridge.active !== null, r.step);
+    r.addon.send(encodeUp.resolve({ req: 9, url: 'https://soundcloud.com/user-379305345/sets/4-insta-ppl' }));
+    assert.ok(await until(() => r.addon.messages('ITEMS').length >= 1, r.step));
+    const answer = r.addon.messages('RESOLVED')[0];
+    assert.deepEqual([answer.status, answer.title, answer.track], [1, '4 insta ppl', 0]);
   } finally {
     await r.done();
   }

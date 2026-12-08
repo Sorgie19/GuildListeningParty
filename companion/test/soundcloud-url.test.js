@@ -121,8 +121,10 @@ test('a profile, or its likes page, means what that person liked', () => {
 });
 
 test('reads a person from what oEmbed says, and refuses what is not one', () => {
-  const html = '<iframe src="https://w.soundcloud.com/player/?visual=true&url=https%3A%2F%2Fapi.soundcloud.com%2Fusers%2F183&show_artwork=true"></iframe>';
+  // As SoundCloud sends it: width="100%" is no valid escape, so the html cannot be decoded as a whole.
+  const html = '<iframe width="100%" height="450" scrolling="no" frameborder="no" src="https://w.soundcloud.com/player/?visual=true&url=https%3A%2F%2Fapi.soundcloud.com%2Fusers%2F183&show_artwork=true"></iframe>';
   assert.deepEqual(profileFromOembed({ title: 'Forss', author_name: 'Forss', html }), { id: 183, name: 'Forss' });
+  assert.deepEqual(profileFromOembed({ author_name: 'Forss', html: 'url=https://api.soundcloud.com/users/183' }), { id: 183, name: 'Forss' }, 'or written plainly');
   assert.deepEqual(profileFromOembed({ title: 'Only a title', html }), { id: 183, name: 'Only a title' });
   assert.equal(profileFromOembed({ html: 'api.soundcloud.com%2Ftracks%2F293' }), null, 'a track is not a person');
   assert.equal(profileFromOembed({ html: 42 }), null);
@@ -142,4 +144,38 @@ test('looks a profile up through oEmbed with nothing but the checked address', a
   assert.equal(await fetchProfile('https://soundcloud.com/x', async () => ({ ok: false })), null);
   assert.equal(likesWidgetUrl(183), 'https://api.soundcloud.com/users/183/favorites');
   assert.throws(() => likesWidgetUrl('183/../tracks'), RangeError);
+});
+
+const { playlistFromOembed, fetchPlaylist, playlistNameFromUrl } = require('../src/main/soundcloud-url');
+
+test('reads a playlist\'s name and number from what oEmbed says, without "by" and its owner', () => {
+  const html = '<iframe width="100%" height="450" scrolling="no" frameborder="no" allow="autoplay; encrypted-media" src="https://w.soundcloud.com/player/?visual=true&url=https%3A%2F%2Fapi.soundcloud.com%2Fplaylists%2F2320761813&show_artwork=true"></iframe>';
+  assert.deepEqual(playlistFromOembed({ title: '4 INSTA PPL ❤️ by CHAKA', author_name: 'CHAKA', html }), { id: 2320761813, title: '4 INSTA PPL ❤️' });
+  assert.deepEqual(playlistFromOembed({ title: 'Songs by Forss', author_name: 'Somebody', html }), { id: 2320761813, title: 'Songs by Forss' }, 'only the owner is taken off');
+  assert.deepEqual(playlistFromOembed({ title: ' by CHAKA', author_name: 'CHAKA', html }).title, 'by CHAKA', 'never all of it');
+  assert.deepEqual(playlistFromOembed({ html }), { id: 2320761813, title: '' });
+  assert.equal(playlistFromOembed({ title: 'A person', html: 'api.soundcloud.com%2Fusers%2F183' }), null, 'a person is not a playlist');
+  assert.equal(playlistFromOembed({ html: 42 }), null);
+  assert.equal(playlistFromOembed(null), null);
+});
+
+test('looks a playlist up through oEmbed with nothing but the checked address', async () => {
+  const calls = [];
+  const fetchFn = async (url) => {
+    calls.push(url);
+    return { ok: true, json: async () => ({ title: 'Night by Forss', author_name: 'Forss', html: 'url=https%3A%2F%2Fapi.soundcloud.com%2Fplaylists%2F77' }) };
+  };
+  assert.deepEqual(await fetchPlaylist('https://m.soundcloud.com/forss/sets/night?si=x', fetchFn), { id: 77, title: 'Night' });
+  assert.equal(calls[0], 'https://soundcloud.com/oembed?format=json&url=https%3A%2F%2Fsoundcloud.com%2Fforss%2Fsets%2Fnight');
+  assert.equal(await fetchPlaylist('https://soundcloud.com/forss/flickermood', fetchFn), null, 'a track link is not a playlist');
+  assert.equal(calls.length, 1);
+  assert.equal(await fetchPlaylist('https://soundcloud.com/forss/sets/x', async () => ({ ok: false })), null);
+});
+
+test('names a playlist after its link when SoundCloud says nothing', () => {
+  assert.equal(playlistNameFromUrl('https://soundcloud.com/user-379305345/sets/4-insta-ppl?si=abc'), '4 insta ppl');
+  assert.equal(playlistNameFromUrl('https://soundcloud.com/forss/sets/late_night--drive/s-Tok3n'), 'late night drive', 'not the secret part');
+  assert.equal(playlistNameFromUrl('https://soundcloud.com/forss/sets/caf%C3%A9'), 'café');
+  assert.equal(playlistNameFromUrl('https://soundcloud.com/forss/flickermood'), '');
+  assert.equal(playlistNameFromUrl('https://example.com/a/sets/b'), '');
 });
