@@ -285,27 +285,39 @@ T.describe("Co-DJs: taking over", function()
         net:AssertNoErrors()
     end)
 
+    --- Olive hands over to `first` and `second` (in that order); what
+    --- `first` sends is lost, so that `second` claims the station too.
+    --- Returns the network, the two players' names, and a function that
+    --- lets `first` be heard again.
+    local function twoClaims(first, second)
+        local net = guild()
+        crew(net, first, second)
+        local Roster = net.Olive:Module("Roster")
+        local firstName = Roster:Display(net[first]:Module("Roster"):GetPlayerKey())
+        local secondName = Roster:Display(net[second]:Module("Roster"):GetPlayerKey())
+        local onSend = net[first].wow.onSend
+        net[first].wow.onSend = function() end
+        net.Olive:Module("Booth"):GoOffAir()
+        net:Advance(4)
+        T.truthy(net[first]:Module("Booth"):IsOnAir())
+        T.falsy(net[second]:Module("Booth"):IsOnAir(), "the second waits: the first seemed to be about")
+        return net, firstName, secondName, function()
+            net[first].wow.onSend = onSend
+        end
+    end
+
     -- Both ways round: the line decides, never whose name sorts first.
     for _, pair in ipairs({ { "Mo", "Pat" }, { "Pat", "Mo" } }) do
         local first, second = pair[1], pair[2]
         T.it("waits by place in line, and the one earlier in line keeps the station: " .. first, function()
-            local net = guild()
-            crew(net, first, second)
-            local Roster = net.Olive:Module("Roster")
-            local firstName = Roster:Display(net[first]:Module("Roster"):GetPlayerKey())
-            local secondName = Roster:Display(net[second]:Module("Roster"):GetPlayerKey())
-            net.Olive:Module("Booth"):GoOffAir()
-            net:Advance(0.25) -- everybody hears the handover
-            net[first].wow.chatLockdown = true -- takes over, but nobody hears it
-            net:Advance(4)
-            T.truthy(net[first]:Module("Booth"):IsOnAir())
-            T.falsy(net[second]:Module("Booth"):IsOnAir(), "the second waits: the first seemed to be about")
+            local net, firstName, secondName, restore = twoClaims(first, second)
             net:Advance(12)
             T.truthy(net[second]:Module("Booth"):IsOnAir(), "then claims it")
             T.equal(view(net.Gil).djName, secondName)
-            -- The first is heard again: earlier in line, it keeps the station.
-            net[first].wow.chatLockdown = false
-            net[first].wow:Fire("ADDON_RESTRICTION_STATE_CHANGED", 5, 0)
+            -- The first is heard: both were heard all along (neither silent),
+            -- so the one earlier in line keeps the station.
+            restore()
+            net[first]:Module("Booth"):Reassert()
             net:Advance(3)
             T.truthy(net[first]:Module("Booth"):IsOnAir())
             T.falsy(net[second]:Module("Booth"):IsOnAir(), "the second stood down")
@@ -315,6 +327,23 @@ T.describe("Co-DJs: taking over", function()
             net:Advance(10)
             T.truthy(net[first]:Module("Booth"):IsOnAir(), "and stays on")
             T.equal(view(net.Gil).djName, firstName)
+            net:AssertNoErrors()
+        end)
+
+        T.it("lets the one whose messages could not get through give way, whatever the line: " .. first, function()
+            local net, _, secondName, restore = twoClaims(first, second)
+            restore()
+            net[first].wow.chatLockdown = true -- and now in a dungeon
+            net:Advance(12)
+            T.truthy(net[second]:Module("Booth"):IsOnAir())
+            net[first].wow.chatLockdown = false
+            net[first].wow:Fire("ADDON_RESTRICTION_STATE_CHANGED", 5, 0)
+            net:Advance(3)
+            T.falsy(net[first]:Module("Booth"):IsOnAir(), "the silent one stood down")
+            T.truthy(net[second]:Module("Booth"):IsOnAir())
+            for _, name in ipairs({ first, "Gil", "Lars", "Olive" }) do
+                T.equal(view(net[name]).djName, secondName, name)
+            end
             net:AssertNoErrors()
         end)
     end
@@ -441,6 +470,109 @@ T.describe("Co-DJs: the window", function()
         local music = net.Mo.ns.UI.window.pages.music
         T.truthy(music.play:IsShown(), "Play and Queue, as for the DJ")
         T.falsy(music.request:IsShown())
+        net:AssertNoErrors()
+    end)
+end)
+
+T.describe("Co-DJs: one host, whatever the game blocks", function()
+    local function onAir(net, name)
+        return net[name]:Module("Booth"):IsOnAir()
+    end
+
+    local function unblock(net, name)
+        net[name].wow.chatLockdown = false
+        net[name].wow:Fire("ADDON_RESTRICTION_STATE_CHANGED", 5, 0)
+    end
+
+    T.it("a co-DJ back from a long chat lockdown asks first, and leaves a live host on air", function()
+        local net = guild()
+        crew(net, "Mo")
+        net.Mo.wow.chatLockdown = true -- a dungeon: Mo hears nothing
+        net:Advance(90)
+        T.falsy(onAir(net, "Mo"), "never while it cannot hear")
+        net.Mo:ClearSent()
+        unblock(net, "Mo")
+        net:Advance(30)
+        T.truthy(net.Mo:LastSent("Q"), "it asked what is on")
+        T.truthy(onAir(net, "Olive"))
+        T.falsy(onAir(net, "Mo"))
+        net:Advance(120)
+        T.truthy(onAir(net, "Olive"))
+        T.falsy(onAir(net, "Mo"))
+        for _, name in ipairs({ "Mo", "Pat", "Gil", "Lars" }) do
+            T.equal(view(net[name]).djName, "Olive Officer", name)
+            T.falsy(view(net[name]).lost, name)
+        end
+        net:AssertNoErrors()
+    end)
+
+    T.it("a co-DJ back from a lockdown still takes over a host that is gone, once it has asked", function()
+        local net = guild()
+        crew(net, "Mo")
+        net.Mo.wow.chatLockdown = true
+        net.Olive.offline = true -- meanwhile the host drops out for good
+        net:Advance(90)
+        T.falsy(onAir(net, "Mo"))
+        unblock(net, "Mo")
+        net:Advance(5)
+        T.falsy(onAir(net, "Mo"), "not before the host had time to answer")
+        net:Advance(15)
+        T.truthy(onAir(net, "Mo"))
+        net:AssertNoErrors()
+    end)
+
+    T.it("a host who has been sending answers a claim by repeating its programme; the claimer stands down", function()
+        local net = guild()
+        crew(net, "Mo")
+        -- Mo's copy believes Olive gone (it missed her, whatever the cause)
+        -- and claims her station.
+        local station = net.Mo:Module("Station"):GetSession()
+        station.lost, station.lostAt = true, net.Mo.wow.uptime
+        T.truthy(net.Mo:Module("Crew"):TakeOver(station.key))
+        T.truthy(onAir(net, "Mo"))
+        net:Advance(5)
+        T.truthy(onAir(net, "Olive"), "she never left")
+        T.falsy(onAir(net, "Mo"), "the claimer stood down")
+        for _, name in ipairs({ "Mo", "Pat", "Gil", "Lars" }) do
+            T.equal(view(net[name]).djName, "Olive Officer", name)
+        end
+        net:AssertNoErrors()
+    end)
+
+    T.it("a former host back from a lockdown gives way to the co-DJ who carried on (a chain of takeovers)", function()
+        local net = guild()
+        crew(net, "Mo", "Pat")
+        net.Olive:Module("Booth"):GoOffAir()
+        net:Advance(5)
+        T.truthy(onAir(net, "Mo"), "Mo took over from Olive")
+        net:Advance(30)
+        -- A listener asks Mo for a song; then Mo goes into a dungeon.
+        net.Lars:Module("Comm"):SendRequest({
+            station = net.Mo:Module("Booth").station,
+            req = 1,
+            track = 1000000000293,
+            duration = 213,
+            title = "Flickermood",
+            artist = "Forss",
+        }, "guild")
+        net:Advance(1)
+        T.truthy(next(net.Mo:Module("Requests").pending), "Mo holds the request")
+        net.Mo.wow.chatLockdown = true
+        net:Advance(100)
+        T.truthy(onAir(net, "Pat"), "Pat carried the station on")
+        T.truthy(onAir(net, "Mo"), "Mo's copy does not know")
+        unblock(net, "Mo")
+        net:Advance(60) -- two heartbeats
+        T.falsy(onAir(net, "Mo"), "Mo gave way")
+        T.truthy(onAir(net, "Pat"))
+        T.isNil(next(net.Mo:Module("Requests").pending), "and dropped what it held")
+        for _, name in ipairs({ "Mo", "Gil", "Lars", "Olive" }) do
+            T.equal(view(net[name]).djName, "Pat Plain", name)
+        end
+        net.Mo:ClearSent()
+        net:Advance(60)
+        T.isNil(net.Mo:LastSent("S"), "and broadcasts no more")
+        T.truthy(onAir(net, "Pat"))
         net:AssertNoErrors()
     end)
 end)

@@ -256,7 +256,8 @@ function Booth:Snapshot()
         nextDuration = self.nextDuration,
         offset = self.offset,
         flags = (tierIn(self.room) == 2 and Constants.FLAG_LEADER or 0)
-            + (ns.Settings:Get("takeRequests") and Constants.FLAG_REQUESTS or 0),
+            + (ns.Settings:Get("takeRequests") and Constants.FLAG_REQUESTS or 0)
+            + (self:IsSilent() and Constants.FLAG_SILENT or 0),
         version = Compat.GetAddOnVersion(),
         -- Counted afresh for every message (heartbeats and answers to a
         -- QUERY included), so that a newcomer knows the busiest station
@@ -495,6 +496,7 @@ local function start(self, room)
     self.room = room
     self.station = newNumber(self, room)
     self.rev = 1
+    self.onAirAt, self.lastBeatAt, self.stalledAt = Compat.Uptime(), Compat.Uptime(), nil
     clearProgramme(self)
     self.queue = {}
     module("Scheduler"):StartTicker(HEARTBEAT_KEY, Constants.HEARTBEAT, function()
@@ -658,6 +660,8 @@ function Booth:StepDown(byKey)
     if not self.onAir then
         return
     end
+    -- Nothing more of it goes out: a programme still waiting is withdrawn.
+    module("Comm"):Withdraw(Constants.MSG.STATE, self.room)
     reset(self)
     say(ns.L.BOOTH_MSG_TAKEN_OVER, module("Roster"):Display(byKey))
     Events:Publish("BOOTH_CHANGED")
@@ -705,6 +709,7 @@ function Booth:Inherit(station)
     self.station = station.id
     self.lastStation = math.max(self.lastStation, station.id)
     self.rev = math.max(station.rev, 0) + 1
+    self.onAirAt, self.lastBeatAt, self.stalledAt = Compat.Uptime(), Compat.Uptime(), nil
     self.inherited = { id = station.id, name = station.name }
     clearProgramme(self)
     self.queue = {}
@@ -746,6 +751,15 @@ function Booth:Inherit(station)
     return true
 end
 
+--- The game lets messages through again after blocking them: the room hears
+--- the programme as it is now (saying whether the station was silent), not
+--- one that waited.
+function Booth:OnUnblocked()
+    if self.onAir then
+        announce(self)
+    end
+end
+
 --- Logout while on air: say goodbye directly, no timer will run again.
 function Booth:OnLogout()
     if self.onAir then
@@ -761,10 +775,36 @@ local function stepOut(self)
 end
 
 --- Every HEARTBEAT seconds while on air.
+--- Whether the room may lately have stopped hearing this station: its
+--- messages were blocked while it was on air (chat lockdown), or the game
+--- stood still (a heartbeat long overdue). Every STATE says so (FLAG_SILENT),
+--- and a contest under one number is settled by it first (Modules/Crew.lua).
+function Booth:IsSilent()
+    if not self.onAir then
+        return false
+    end
+    local now = Compat.Uptime()
+    local window = Constants.SILENT_WINDOW
+    local blockedAt = module("Comm"):LastBlockedAt()
+    if blockedAt and blockedAt >= (self.onAirAt or 0) and now - blockedAt <= window then
+        return true
+    end
+    local overdue = Constants.HEARTBEAT + Constants.STALL_GRACE
+    if self.lastBeatAt and now - self.lastBeatAt > overdue then
+        return true -- standing still right now: no heartbeat for that long
+    end
+    return self.stalledAt ~= nil and now - self.stalledAt <= window
+end
+
 function Booth:Heartbeat()
     if not self.onAir then
         return
     end
+    local now = Compat.Uptime()
+    if self.lastBeatAt and now - self.lastBeatAt > Constants.HEARTBEAT + Constants.STALL_GRACE then
+        self.stalledAt = now
+    end
+    self.lastBeatAt = now
     if not self:CanDJ(self.room) then
         stepOut(self)
         return

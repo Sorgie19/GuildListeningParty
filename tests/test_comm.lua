@@ -192,6 +192,40 @@ T.describe("Guild messages: sending", function()
         T.truthy(ctx:Module("Comm"):IsBlocked())
         ctx:AssertNoErrors()
     end)
+
+    T.it("sends the programme ahead of a backlog of answers, and keeps that backlog short", function()
+        local net = H.Network({
+            { name = "Olive", realm = "Officer", rankIndex = 1 },
+            { name = "Gil", realm = "Master", rankIndex = 0 },
+        })
+        net:Advance(1)
+        net.Olive:Module("Booth"):Request()
+        net:Advance(4.5)
+        local Booth, Comm = net.Olive:Module("Booth"), net.Olive:Module("Comm")
+        Booth:Play(1)
+        net:Advance(20)
+        for req = 1, 25 do
+            Comm:SendDecision(
+                { station = Booth.station, req = req, requester = "Gil-Master", outcome = "queued" },
+                "guild"
+            )
+        end
+        local kept = 0
+        for _, entry in ipairs(Comm.queue) do
+            kept = kept + (entry.type == "D" and 1 or 0)
+        end
+        T.equal(kept, 20, "the oldest answers went")
+        Booth:Play(2)
+        local session = net.Gil:Module("Station"):GetSession()
+        net:Advance(1.5) -- well within the lead time (3 s)
+        T.equal(session.slots[1].track, 2, "the listener has the new song in time")
+        -- Heartbeats do not wait behind the answers either.
+        Comm:SendDecision({ station = Booth.station, req = 99, requester = "Gil-Master", outcome = "queued" }, "guild")
+        net.Olive:ClearSent()
+        net:Advance(30)
+        T.truthy(net.Olive:LastSent("S"))
+        net:AssertNoErrors()
+    end)
 end)
 
 T.describe("Guild messages: receiving", function()

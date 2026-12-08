@@ -353,6 +353,27 @@ T.describe("Requests: the DJ's side", function()
         T.truthy(ctx:Said("Your station takes no song requests."))
         ctx:AssertNoErrors()
     end)
+
+    T.it("leaves a track the DJ saved as the DJ saved it, and saves none it could not queue", function()
+        local ctx = onAir()
+        local Library = ctx:Module("Library")
+        assert(Library:AddRemote(1, "The DJ's title", "The DJ's artist", 300))
+        request(ctx, MEMBER, 1, "A listener's title")
+        T.truthy(ctx.ns.SlashCommands.AnswerRequest("Mo-Member", "queued"))
+        local saved = Library:Get(1000000000001)
+        T.same({ saved.title, saved.artist, saved.duration }, { "The DJ's title", "The DJ's artist", 300 })
+        -- A co-DJ's song that does not fit in the queue is not kept.
+        local Booth = ctx:Module("Booth")
+        ctx:Module("Crew").list = { "Mo-Member" }
+        Booth.Enqueue = function()
+            return false, "full"
+        end
+        request(ctx, MEMBER, 2, "No room")
+        T.isNil(Library:Get(1000000000002))
+        local refusal = ctx:LastSent("D")
+        T.truthy(refusal == nil or refusal.req ~= 2, "and no refusal is sent")
+        ctx:AssertNoErrors()
+    end)
 end)
 
 T.describe("Requests: the listener's side", function()

@@ -47,6 +47,9 @@ function Station:Initialize()
     self.voted = {} -- station key -> key of the song this player voted to skip
     self.session = nil -- the tuned station: one of self.stations, played here
     self.choice = nil -- key of the station the player picked; nil: automatic
+    -- The player's pick, lost while this copy could not hear (chat lockdown):
+    -- picked again if it answers once this copy can hear again.
+    self.remembered = nil
     self.settleUntil = nil -- an automatic choice waits until then (uptime)
     self.generation = 0 -- bumped by every Refresh; cancels older timers
     self.pending = {} -- sender key -> { message, firstAt }: rank not known yet
@@ -386,7 +389,14 @@ end
 local function finish(self, station, reason)
     local wasTuned = forget(self, station)
     if self.choice == station.key then
-        self.choice = nil -- the player's pick holds until that station ends
+        -- The player's pick holds until that station ends; one lost while
+        -- this copy could not hear (chat lockdown) may well be on still, and
+        -- is picked again if it answers once this copy can hear again.
+        local blockedAt = module("Comm"):LastBlockedAt()
+        if reason == "lost" and blockedAt ~= nil and blockedAt >= station.lastHeard then
+            self.remembered = station.key
+        end
+        self.choice = nil
     end
     if not wasTuned then
         Events:Publish("STATION_CHANGED")
@@ -419,7 +429,11 @@ function Station:Choose()
     if current and current.mine then
         return
     end
-    if self.choice and self.stations[self.choice] then
+    local chosen = self.choice and self.stations[self.choice]
+    if chosen then
+        if chosen ~= current and not chosen.lost then
+            tune(self, chosen) -- picked before, and heard again
+        end
         return
     end
     self.choice = nil
@@ -438,7 +452,8 @@ function Station:Settle(seconds, quick)
     local Scheduler = module("Scheduler")
     local function choose()
         self.settleUntil = nil
-        if not self.session then
+        local chosen = self.choice and self.stations[self.choice]
+        if not self.session or (chosen and chosen ~= self.session) then
             self:Choose()
         end
     end
@@ -453,6 +468,14 @@ function Station:Settle(seconds, quick)
             Scheduler:Debounce(SETTLE_KEY, seconds - quick, choose)
         end
     end)
+end
+
+--- How long ago `station` began, by its number (the realm time it began)
+--- and by when this copy first heard it, whichever says older: a copy that
+--- has just logged in has known every station a short while.
+local function age(station)
+    local byNumber = module("Clock"):Now() - station.id
+    return math.max(byNumber, Compat.Uptime() - (station.firstHeard or 0))
 end
 
 --- A new station was heard: is it the one to hear?
@@ -606,7 +629,7 @@ function Station:Accept(senderKey, state, tier, room)
     local rival -- a party station under the same number, settled below
     local handedOver -- the player's own station, which a co-DJ carries on
     if known and known.djKey ~= senderKey then
-        if module("Crew"):Succeeds(known, senderKey) then
+        if module("Crew"):Succeeds(known, senderKey, state.flags) then
             -- A co-DJ took the station over (see Modules/Crew.lua).
             if not known.mine then
                 succeed(self, known, senderKey, state, tier)
@@ -624,7 +647,7 @@ function Station:Accept(senderKey, state, tier, room)
             return
         elseif room == "party" then
             rival = known
-        elseif Compat.Uptime() - (known.firstHeard or 0) > Constants.COLLISION_WINDOW then
+        elseif age(known) > Constants.COLLISION_WINDOW then
             -- Somebody else's programme under the number of a station that
             -- has been on for a while: not a collision, and not believed.
             self.counters.refused = self.counters.refused + 1
@@ -1151,6 +1174,8 @@ function Station:Tick()
         self.cutLooks = 0
     end
 
+    -- Notes a chat lockdown even when nothing is sent or heard meanwhile.
+    module("Comm"):IsBlocked()
     local uptime = Compat.Uptime()
     local now = module("Clock"):Now()
     local changed, over = false, {}
@@ -1170,9 +1195,6 @@ function Station:Tick()
                 station.lostAt = uptime
                 self.counters.lost = self.counters.lost + 1
                 changed = true
-                if #station.crew > 0 then
-                    module("Crew"):OnHostGone(station)
-                end
             end
         elseif station.ranOut and uptime - station.lostAt > Constants.SESSION_FORGET then
             -- Lost: what was announced still plays out; after that, let go.
@@ -1186,6 +1208,14 @@ function Station:Tick()
     for _, station in ipairs(over) do
         finish(self, station, station.overReason or "lost")
     end
+    -- A station whose host is gone: its co-DJs take it over (or, when this
+    -- copy could not hear meanwhile, find out first; see Modules/Crew.lua).
+    local Crew = module("Crew")
+    for _, station in pairs(self.stations) do
+        if not station.mine and (station.lost or station.handover) and #station.crew > 0 then
+            Crew:OnHostGone(station)
+        end
+    end
     local current = self.session
     if current and current.lost and current.ranOut then
         -- Its DJ went silent and nothing of it plays any more: another
@@ -1195,6 +1225,20 @@ function Station:Tick()
     if changed and #over == 0 then
         Events:Publish("STATION_CHANGED")
     end
+end
+
+--- The game lets messages through again after blocking them for a while:
+--- asks what is on, and picks as at login once the stations have answered
+--- (the player's own pick again, when it answers).
+function Station:OnUnblocked()
+    if self.remembered and not self.choice then
+        self.choice = self.remembered
+    end
+    self.remembered = nil
+    if not self.session or self.choice then
+        self:Settle(Constants.STATION_SETTLE, Constants.STATION_PICK)
+    end
+    self:Query(true)
 end
 
 --- After a loading screen the client may have cut the song off.
@@ -1325,7 +1369,7 @@ function Station:TuneTo(key)
     if mine then
         return false, "onair"
     end
-    self.choice = key
+    self.choice, self.remembered = key, nil
     if station ~= self.session then
         tune(self, station)
     end

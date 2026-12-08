@@ -310,14 +310,18 @@ different from the plan below:
   co-DJ in line takes over at once, the next ones 2 s per place later, plus
   10 s when somebody ahead of them was heard listening in the last 150 s. A
   co-DJ who is not tuned in to the station does not take it over.
-- **A second claim** is settled by the line, not by names: CREW gained an
-  appended `ahead` (how many of the listed co-DJs were ahead of a host who
-  took over), so a copy that joined after the takeover can still tell that a
-  returning co-DJ ranks above the current host.
+- **Two on air under one number** (after review, 2026-12-07): STATE `flags`
+  gained bit 4, "silent" (the host's messages were blocked while on air in
+  the last 75 s, or the game stood still). Every copy settles a contest the
+  same way: the silent one gives way; between two alike, the one first in
+  the line (former hosts first, then the crew by `ahead`, an appended CREW
+  field) keeps it. A co-DJ whose own copy was in chat lockdown since it last
+  heard the host never claims: it asks (QUERY) once it can hear again, and
+  claims only if the host is still unheard 10 s later.
 - **Hijacking**: the Phase A rule for two stations with one number (the
-  name that sorts first keeps it) now applies only in a station's first 15 s
-  (`COLLISION_WINDOW`); later, only a co-DJ taking over may send a STATE
-  under another host's number.
+  name that sorts first keeps it) now applies only while a station is 15 s
+  old or less (`COLLISION_WINDOW`, by its number, the realm time it began);
+  later, only the station's line may send a STATE under its number.
 - **The new host** keeps the old station's name until they rename it, and
   saves the SoundCloud songs from the last U to their own song list (titles
   as heard, else "SoundCloud track").

@@ -58,6 +58,18 @@ Constants.HANDOVER_WAIT = 30
 -- this new (they began in the same second); later, a stranger's programme
 -- under a known number is not believed.
 Constants.COLLISION_WINDOW = 15
+-- A co-DJ who could not hear for a while (chat lockdown) since it last heard
+-- its host asks what is on once it can, and takes the station over only if
+-- the host is still unheard this long after asking.
+Constants.CLAIM_RECHECK = 10
+-- A host counts as silent (FLAG_SILENT) for this long after its messages
+-- were last blocked while on air, or after the game stood still for
+-- STALL_GRACE beyond a heartbeat.
+Constants.SILENT_WINDOW = 75
+Constants.STALL_GRACE = 30
+-- Messages kept whole in the send queue (answers to requests, a co-DJ's
+-- songs) are at most this many; the oldest answers go first.
+Constants.KEEP_ALL_LIMIT = 20
 
 -- Fight music, the DJ's setting "fightMode", in the order of the FIGHT's
 -- `mode` field (0, 1, 2): off, boss fights, any combat. Each listener's own
@@ -99,6 +111,10 @@ Constants.END_REASONS = { off = true, closed = true, handover = true }
 Constants.FLAG_LEADER = 1
 -- The station takes song requests.
 Constants.FLAG_REQUESTS = 2
+-- The host's messages could not get through lately (chat lockdown, or the
+-- game stood still): the room may have taken it for gone. Two on air under
+-- one number settle it by this first (see Modules/Crew.lua).
+Constants.FLAG_SILENT = 4
 
 -- Outgoing token bucket. The client allows a burst of 10 messages per prefix
 -- refilling one per second; this stays well inside that.

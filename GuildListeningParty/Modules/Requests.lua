@@ -204,30 +204,55 @@ end
 
 --- A co-DJ put a song on the player's station: it is queued (or played
 --- next) without asking, and the co-DJ is told like any requester.
-local function fromCrew(self, senderKey, message)
+--- Puts a requested song on the DJ's station: queued, or (`playNext`) next.
+--- A SoundCloud track the DJ has not saved is saved first, and taken out
+--- again when it could not go on; one the DJ has is left as the DJ saved it.
+--- Returns its entry, or nil and why not ("cratefull", "unknown", or the
+--- queue's reason).
+local function putOn(track, title, artist, duration, playNext)
     local Booth, Library = module("Booth"), module("Library")
-    local name = module("Roster"):Display(senderKey)
-    local entry
-    if Library.IsRemoteId(message.track) then
-        entry = Library:AddRemote(Library.SoundCloudId(message.track), message.title, message.artist, message.duration)
-    else
-        entry = Library:Get(message.track) -- a built-in song: if this copy has it
-    end
-    local outcome = message.playNext and "next" or "queued"
-    local ok = false
-    if entry then
-        if message.playNext then
-            ok = Booth:PlayNext(entry.id)
-        else
-            ok = Booth:Enqueue(entry.id)
+    local entry = Library:Get(track)
+    local saved = false
+    if not entry then
+        if not Library.IsRemoteId(track) then
+            return nil, "unknown" -- a built-in song this copy does not have
         end
+        local why
+        entry, why = Library:AddRemote(Library.SoundCloudId(track), title, artist, duration)
+        if not entry then
+            return nil, why == "full" and "cratefull" or "unknown"
+        end
+        saved = true
     end
-    if ok then
-        Booth:NoteRequested(entry.id, name)
-        say(ns.L.CREW_MSG_QUEUED, name, entry.title)
+    local ok, refused
+    if playNext then
+        ok, refused = Booth:PlayNext(entry.id)
     else
-        outcome = "declined" -- not a song this copy has, or the queue is full
+        ok, refused = Booth:Enqueue(entry.id)
     end
+    if not ok then
+        if saved then
+            Library:RemoveRemote(entry.id)
+        end
+        return nil, refused
+    end
+    return entry
+end
+
+local function fromCrew(self, senderKey, message)
+    local Booth = module("Booth")
+    local name = module("Roster"):Display(senderKey)
+    local entry = putOn(message.track, message.title, message.artist, message.duration, message.playNext)
+    if not entry then
+        -- Not a song this copy has, or the queue is full. No answer: a
+        -- co-DJ sending song after song would only fill the channel with
+        -- refusals; the station's queue (UPNEXT) shows what went on.
+        self.counters.refused = self.counters.refused + 1
+        return
+    end
+    Booth:NoteRequested(entry.id, name)
+    say(ns.L.CREW_MSG_QUEUED, name, entry.title)
+    local outcome = message.playNext and "next" or "queued"
     module("Comm"):SendDecision({
         station = Booth.station,
         req = message.req,
@@ -366,20 +391,9 @@ function Requests:Answer(requesterKey, outcome)
         return false, "unknown"
     end
     if outcome ~= "declined" then
-        local Library = module("Library")
-        local entry, why =
-            Library:AddRemote(Library.SoundCloudId(request.track), request.title, request.artist, request.duration)
+        local entry, why = putOn(request.track, request.title, request.artist, request.duration, outcome == "next")
         if not entry then
-            return false, why == "full" and "cratefull" or "unknown"
-        end
-        local ok, refused
-        if outcome == "next" then
-            ok, refused = Booth:PlayNext(entry.id)
-        else
-            ok, refused = Booth:Enqueue(entry.id)
-        end
-        if not ok then
-            return false, refused
+            return false, why
         end
         Booth:NoteRequested(entry.id, request.name)
     end

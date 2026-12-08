@@ -9,12 +9,15 @@
 -- rename the station, change its settings or its crew.
 --
 -- When the host goes off air with a crew, or logs out, it says so (END
--- "handover"); a host not heard for SESSION_TIMEOUT is gone too. Then the
--- first co-DJ still about takes the station over: the same number and name,
--- the programme as it stands, the queue from the last UPNEXT, and the crew
--- behind them. Each co-DJ waits HANDOVER_STAGGER seconds per place in line,
--- so that two do not claim it at once; should two claim it anyway, the one
--- earlier in line keeps it, everywhere, and the other steps down.
+-- "handover"); a host not heard for SESSION_TIMEOUT is gone too, unless the
+-- co-DJ's own copy could not hear meanwhile (chat lockdown): then it asks
+-- first. The first co-DJ still about takes the station over: the same
+-- number and name, the programme as it stands, the queue from the last
+-- UPNEXT, and the crew behind them. Each co-DJ waits HANDOVER_STAGGER
+-- seconds per place in line, so that two do not claim it at once; should
+-- two end up on air under one number anyway (two claims, or a host back
+-- from a silence), every copy settles it the same way (see "Two on air
+-- under one number" below).
 --
 -- Who may take a station over is decided by every listener's copy for
 -- itself: only a co-DJ on the crew the host last named, and only once the
@@ -53,7 +56,13 @@ function Crew:Initialize()
     -- How many of the list were ahead of the player in that line: they may
     -- claim the station back (a co-DJ out of touch for a while).
     self.ahead = 0
-    self.waiting = {} -- station key -> true while this co-DJ waits to take over
+    -- The hosts the station had before the player took it over, oldest
+    -- first: each ranks before the player (see contest).
+    self.formerHosts = {}
+    self.waiting = {}
+    -- station key -> uptime this copy asked what is on, before believing
+    -- that the host is gone (see hostSurelyGone)
+    self.asked = {} -- station key -> true while this co-DJ waits to take over
     self.counters = { added = 0, takeovers = 0 }
 end
 
@@ -266,6 +275,7 @@ function Crew:Reset()
     self.list = {}
     self.succession = nil
     self.ahead = 0
+    self.formerHosts = {}
     self.beats = 0
     self.lastUp = nil
     module("Scheduler"):CancelDebounce(UPNEXT_KEY)
@@ -376,6 +386,30 @@ local function about(key, station)
         and Compat.Uptime() - entry.at <= Constants.LISTEN_TIMEOUT
 end
 
+--- Whether this copy may believe that the host of `station` is gone. One
+--- that could not hear for a while (chat lockdown) since it last heard the
+--- host knows nothing of the sort, as the host may have gone on all along:
+--- once it can hear again it asks what is on, and believes it only if the
+--- host is still unheard CLAIM_RECHECK seconds later.
+local function hostSurelyGone(self, station)
+    local Comm = module("Comm")
+    if Comm:IsBlocked() then
+        return false
+    end
+    local blockedAt = Comm:LastBlockedAt()
+    local heardAt = math.max(station.lastHeard or 0, station.handoverAt or 0)
+    if not blockedAt or blockedAt < heardAt then
+        return true
+    end
+    local asked = self.asked[station.key]
+    if not asked or asked <= blockedAt then
+        self.asked[station.key] = Compat.Uptime()
+        module("Station"):Query(true, station.room)
+        return false
+    end
+    return Compat.Uptime() - asked >= Constants.CLAIM_RECHECK
+end
+
 --- Takes the station over now, unless somebody else has, it ended, or the
 --- player cannot.
 function Crew:TakeOver(key)
@@ -388,17 +422,23 @@ function Crew:TakeOver(key)
     if not self:IsCoDJ(station) or Booth:IsOnAir() or Booth.checking or not Booth:CanDJ(station.room) then
         return false
     end
+    if not hostSurelyGone(self, station) then
+        return false -- tried again with the station module's next look
+    end
     self.counters.takeovers = self.counters.takeovers + 1
     local me = module("Roster"):GetPlayerKey()
     self.list = without(station.crew, me)
     self.ahead = (indexOf(station.crew, me) or 1) - 1
     self.succession = copy(station.crew)
+    self.formerHosts = without(station.formerHosts, me)
+    self.formerHosts[#self.formerHosts + 1] = station.djKey
     self.rev = (station.crewRev or 0) + 1
     return Booth:Inherit(station)
 end
 
 --- The host of `station` is gone (it handed over, or went silent): when the
 --- player is on its crew, take it over in a moment, by their place in line.
+--- Called again with every look the station module takes while it is so.
 function Crew:OnHostGone(station)
     if station.mine or self.waiting[station.key] or not self:IsCoDJ(station) then
         return
@@ -406,6 +446,9 @@ function Crew:OnHostGone(station)
     -- Only a co-DJ who is listening to it: one who tuned out, or went over
     -- to another station, has chosen not to carry it on.
     if module("Station"):GetSession() ~= station or not ns.Settings:Get("tunedIn") then
+        return
+    end
+    if module("Booth"):IsOnAir() or not hostSurelyGone(self, station) then
         return
     end
     local me = module("Roster"):GetPlayerKey()
@@ -427,48 +470,106 @@ function Crew:OnHostGone(station)
     end)
 end
 
---- Whether `senderKey`'s programme for the known `station` takes it over
---- (see the head of this file). For the player's own station: whether they
---- should step down for it.
-function Crew:Succeeds(station, senderKey)
-    if station.mine then
-        local place = indexOf(self.list, senderKey)
-        if not place then
-            return false
-        end
-        -- Taken over by the player: only one ahead of them in the line
-        -- keeps it (two of the crew claimed it). Otherwise the player was
-        -- its host and went silent, and the crew carried on.
-        return not self.succession or place <= self.ahead
-    end
-    local place = indexOf(station.crew, senderKey)
-    if place and (station.handover or station.lost or place <= (station.ahead or 0)) then
-        return true
-    end
-    local succession = station.succession
-    if succession then
-        local theirs, current = indexOf(succession, senderKey), indexOf(succession, station.djKey)
-        return theirs ~= nil and current ~= nil and theirs < current
-    end
-    return false
+-------------------------------------------------------------------------------
+-- Two on air under one number
+--
+-- A host who went silent may come back still on air after a co-DJ took its
+-- station over; two of the crew may both have claimed it. Every copy (each
+-- of the two, and every listener) settles it the same way, from what both
+-- say in their STATE:
+--
+-- 1. One whose messages could not get through lately (FLAG_SILENT: a chat
+--    lockdown, or the game stood still) gives way to one whose could: the
+--    room went on with the one it heard.
+-- 2. Between two alike, the one first in the line keeps it: a host before
+--    those who took the station over from it, an earlier co-DJ before a
+--    later one.
+--
+-- The one who gives way steps down without a word, the other repeats its
+-- programme so that the first hears it. Anybody outside the line is no part
+-- of this: their STATE under the number is not believed.
+-------------------------------------------------------------------------------
+
+local function silent(flags)
+    return flags ~= nil and math.floor(flags / Constants.FLAG_SILENT) % 2 == 1
 end
 
---- Whether `senderKey` is on the crew of `station`, or was when it was last
---- taken over: their claim to it is settled by Succeeds, never by the rule
---- for two stations that picked one number by chance.
+--- Whether the challenger takes the station from the incumbent.
+local function contest(incumbentSilent, challengerSilent, challengerFirst)
+    if incumbentSilent ~= challengerSilent then
+        return incumbentSilent
+    end
+    return challengerFirst
+end
+
+--- Whether `key` comes before the player in the line of their own station.
+local function beforeMe(self, key)
+    if indexOf(self.formerHosts, key) then
+        return true
+    end
+    local place = indexOf(self.list, key)
+    if place and place <= self.ahead then
+        return true
+    end
+    local theirs, mine = indexOf(self.succession, key), indexOf(self.succession, module("Roster"):GetPlayerKey())
+    return theirs ~= nil and mine ~= nil and theirs < mine
+end
+
+--- Whether `key` comes before the host of `station` in its line.
+local function beforeHost(station, key)
+    if indexOf(station.formerHosts, key) then
+        return true
+    end
+    local place = indexOf(station.crew, key)
+    if place and place <= (station.ahead or 0) then
+        return true
+    end
+    local theirs, current = indexOf(station.succession, key), indexOf(station.succession, station.djKey)
+    return theirs ~= nil and current ~= nil and theirs < current
+end
+
+--- Whether `senderKey` is in the line of `station`: on its crew, on it when
+--- it was last taken over, or one of its former hosts. Their claim to it is
+--- settled by Succeeds, never by the rule for two stations that picked one
+--- number by chance.
 function Crew:InLine(station, senderKey)
     if station.mine then
-        return indexOf(self.list, senderKey) ~= nil or indexOf(self.succession, senderKey) ~= nil
+        return indexOf(self.list, senderKey) ~= nil
+            or indexOf(self.succession, senderKey) ~= nil
+            or indexOf(self.formerHosts, senderKey) ~= nil
     end
-    return indexOf(station.crew, senderKey) ~= nil or indexOf(station.succession, senderKey) ~= nil
+    return indexOf(station.crew, senderKey) ~= nil
+        or indexOf(station.succession, senderKey) ~= nil
+        or indexOf(station.formerHosts, senderKey) ~= nil
+end
+
+--- Whether `senderKey`'s programme (with `flags`) for the known `station`
+--- takes it over. For the player's own station: whether they step down.
+function Crew:Succeeds(station, senderKey, flags)
+    if not self:InLine(station, senderKey) then
+        return false
+    end
+    if station.mine then
+        return contest(module("Booth"):IsSilent(), silent(flags), beforeMe(self, senderKey))
+    end
+    if (station.handover or station.lost) and indexOf(station.crew, senderKey) then
+        return true -- its host is gone: the crew carries it on
+    end
+    return contest(silent(station.flags), silent(flags), beforeHost(station, senderKey))
 end
 
 --- A listener's copy follows a station's new host: who it is, the crew that
---- is left, and, for a second claim, the line it was decided by.
+--- is left, and the line, for a second claim. When the host was gone, the
+--- line is the crew as it stood, and the host joins the former hosts.
 function Crew:Follow(station, senderKey)
-    if station.handover or station.lost or not station.succession then
+    if station.handover or station.lost then
+        station.succession = copy(station.crew)
+        station.formerHosts = copy(station.formerHosts)
+        station.formerHosts[#station.formerHosts + 1] = station.djKey
+    elseif not station.succession then
         station.succession = copy(station.crew)
     end
+    station.formerHosts = without(station.formerHosts, senderKey)
     station.crew = without(station.succession, senderKey)
     -- Those before the new host in the line (until it says, with CREW).
     station.ahead = (indexOf(station.succession, senderKey) or 1) - 1

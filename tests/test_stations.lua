@@ -408,6 +408,81 @@ T.describe("Stations: which one is heard", function()
     end)
 end)
 
+T.describe("Stations: back from a long chat lockdown", function()
+    --- Olive's station, which everybody tuned in to, and Gil's, which began
+    --- later and nobody hears. Lars is the one who goes into a dungeon.
+    local function twoStations()
+        local net = guild()
+        goOnAir(net, net.Olive)
+        net.Olive:Module("Booth"):Play(1)
+        net:Advance(2)
+        goOnAir(net, net.Gil)
+        net.Gil:Module("Booth"):Play(2)
+        net:Advance(10)
+        return net
+    end
+
+    local function dungeon(net, seconds)
+        net.Lars.wow.chatLockdown = true
+        net:Advance(seconds)
+        T.falsy(view(net.Lars).onAir, "everything was lost meanwhile")
+        net.Lars.wow.chatLockdown = false
+        net.Lars.wow:Fire("ADDON_RESTRICTION_STATE_CHANGED", 5, 0)
+    end
+
+    T.it("keeps the player's own pick across their lockdown", function()
+        local net = twoStations()
+        T.truthy(net.Lars:Module("Station"):TuneTo(stationOf(net.Gil)))
+        net:Advance(5)
+        -- Gil's station answers first, Olive's (the busier) last.
+        net.Olive.wow.randomValue, net.Gil.wow.randomValue = 0.99, 0
+        dungeon(net, 400)
+        net:Advance(15)
+        T.equal(view(net.Lars).djName, "Gil Master", "the pick again")
+        T.truthy(view(net.Lars).chosen)
+        net:AssertNoErrors()
+    end)
+
+    T.it("waits for the answers as at login, and picks the busiest", function()
+        local net = twoStations()
+        T.equal(view(net.Lars).djName, "Olive Officer")
+        -- The quieter station answers first.
+        net.Olive.wow.randomValue, net.Gil.wow.randomValue = 0.99, 0
+        dungeon(net, 400)
+        net:Advance(1.5)
+        T.isNil(net.Lars:Module("Station"):GetSession(), "waits for the others")
+        net:Advance(13.5)
+        T.equal(view(net.Lars).djName, "Olive Officer", "the busiest")
+        T.falsy(view(net.Lars).chosen)
+        net:AssertNoErrors()
+    end)
+end)
+
+T.describe("Stations: a station's age", function()
+    T.it(
+        "believes nobody else under the number of a station that has been on a while, even just after login",
+        function()
+            local net = guild()
+            goOnAir(net, net.Olive)
+            net.Olive:Module("Booth"):Play(1)
+            net:Advance(40)
+            local late = net:Join({ name = "Lena", realm = "Late", rankIndex = 3 })
+            net:Advance(12)
+            T.equal(view(late).djName, "Olive Officer")
+            -- Lena has known the station a few seconds; it is 40 s old. (Gil's
+            -- name sorts first: in two stations that began together, his would
+            -- keep the number.)
+            local snapshot = net.Olive:Module("Booth"):Snapshot()
+            snapshot.rev = snapshot.rev + 10
+            net.Gil:Module("Comm"):SendState(snapshot, "guild")
+            net:Advance(1)
+            T.equal(view(late).djName, "Olive Officer")
+            T.equal(#late:Module("Station"):GetStations(), 1)
+            net:AssertNoErrors()
+        end
+    )
+end)
+
 T.describe("Stations: names", function()
     T.it("calls a station after its DJ until it is named", function()
         local ctx = listener({ player = { name = "Olive", realm = "Officer", rankIndex = 1 } })

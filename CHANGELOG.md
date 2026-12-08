@@ -70,9 +70,10 @@ for players: what changed for them, in plain words.
   is still on an old version.
 - The DJ booth's button reads **Start my station** and **End my station**
   for the guild (still **Go on air** for a party).
-- After logging in or a `/reload`, the station is heard about three seconds
-  after the addon asks what is on, once the stations have answered and said
-  how many listen to each.
+- After logging in or a `/reload`, and after leaving a dungeon or raid, the
+  station is heard about three seconds after the addon asks what is on, once
+  the stations have answered and said how many listen to each. A station you
+  picked yourself before going in is picked again.
 - **The companion app looks for updates every 15 minutes** instead of every
   six hours, so a new version reaches everyone within the hour. It still
   installs only once the game has been closed for a while (or when you click

@@ -97,7 +97,7 @@ one of them brings a listener fully up to date and a lost one does no harm.
 | `startAt` | Realm time of the song's first second, always a whole second. When the song is begun partway (`offset`), that moment lies in the past and nothing sounded then |
 | `duration` | Its length in whole seconds (rounded up) |
 | `next`, `nextStartAt`, `nextDuration` | The song after it, when known; `0` otherwise |
-| `flags` | Bit 1: the sender's own client says it is guild leadership. Bit 2: the station takes song requests |
+| `flags` | Bit 1: the sender's own client says it is guild leadership. Bit 2: the station takes song requests. Bit 4 (silent): the host's messages could not get through lately: they were blocked (chat lockdown) while it was on air within the last 75 s, or the game stood still (a heartbeat more than 60 s late, and for 75 s after). See [Co-DJs](#co-djs) |
 | `version` | The sender's addon version, for the update notice |
 | `offset` | Where in the song the DJ began it, in whole seconds; `0` for its start. The sound begins at `startAt + offset` |
 | `name` | What the station is called: at most 32 characters (and 96 bytes), no control characters, no `;` and no `\|`. Empty means "not named", which a listener shows as "<first name>'s Station". The DJ's copy sends "<first name>'s Station" itself until the DJ names it |
@@ -346,9 +346,10 @@ copy, on hearing it, picks a new number as above and announces its station
 again under it (with the same programme); listeners see a new station.
 
 That can only happen in a station's first seconds: a STATE from somebody
-else under the number of a station a copy has known for more than 15 s is
-ignored, unless it is one of the station's co-DJs taking it over (see
-[Co-DJs](#co-djs)).
+else under the number of a station more than 15 s old is ignored, unless it
+is one of the station's line (see [Co-DJs](#co-djs)). A station's age is
+the realm time less its number, or the time since this copy first heard it
+when that is more (a number may lie a little ahead of the realm time).
 
 ### Which station is heard
 
@@ -420,7 +421,9 @@ while the station's STATE says it takes requests (`flags` bit 2).
   (the listener's key, "First-Surname") and `outcome`: `queued` (added to
   the end of the queue), `next` (to its head) or `declined`. A track that is
   queued is saved to the DJ's own SoundCloud song list, to be played like
-  any other. A DECISION is not merged with another one waiting to be sent.
+  any other; one the DJ has saved already stays as the DJ saved it (title,
+  artist, length). A DECISION is not merged with another one waiting to be
+  sent.
 - The listener's copy believes a DECISION only from the station's host, and
   only about its latest request (`req`); it tells its player in chat. An
   outcome it does not know is ignored.
@@ -484,9 +487,11 @@ take the station over.
 - A co-DJ puts a song on the station with REQUEST (a SoundCloud track, or a
   built-in song the host's copy has too), `playNext` `1` to have it played
   next. The host takes it without asking, whether or not it takes requests,
-  and answers with DECISION (`queued`, `next`, or `declined` when it
-  cannot play the song or the queue is full). A co-DJ's REQUEST messages
-  are not merged with one another while they wait to be sent.
+  and answers with DECISION (`queued` or `next`). One it cannot play (a
+  built-in song it lacks, or a full queue) gets no answer and is not saved,
+  so that a co-DJ sending song after song does not fill the channel with
+  refusals. A co-DJ's REQUEST messages are not merged with one another while
+  they wait to be sent.
 - A co-DJ's VOTE for the song that is on skips it at once, whatever the
   station's `skip`.
 - A co-DJ's copy keeps the listeners' REQUEST messages for the station (it
@@ -499,7 +504,11 @@ take the station over.
 
 **Taking over.** When the host goes off air with co-DJs, or logs out, it
 sends END with `reason` `handover` (at logout at once, as any END then).
-A host not heard for 75 s (lost) is gone too. Then:
+A host not heard for 75 s (lost) is gone too, but only to a copy that could
+hear all that time: one that could not send or read addon messages at any
+moment since it last heard the host (chat lockdown) asks what is on (QUERY)
+once it can again, and counts the host gone only if it is still unheard
+10 s after asking. Then:
 
 - Listeners keep the station and what it announced. A station handed over
   that nobody has taken after 30 s has ended.
@@ -517,15 +526,27 @@ A host not heard for 75 s (lost) is gone too. Then:
   playlist or autoplay. It sends CREW: the other co-DJs, order kept, with
   `ahead` counting those that were before it in the line.
 - A copy takes a STATE for a station it knows from a sender other than its
-  host only when the sender is on the station's latest crew and the host is
-  gone (END `handover` heard, or lost), or when the sender was ahead of the
-  current host in the line (`ahead`, or the line as this copy saw it at the
-  takeover). Any other is ignored, whatever the names sort as. That settles
-  a second claim: the one earlier in line keeps the station; a host who
-  hears one ahead of it steps down, and one who hears one behind it repeats
-  its programme so that the other steps down.
-- A former host whose copy is still on air (it went silent, and comes back)
-  steps down on hearing one of its co-DJs under its number.
+  host when the sender is on the station's latest crew and the host is gone
+  (END `handover` heard, or lost). Any other sender who is not in the
+  station's line is ignored, whatever the names sort as. The line is the
+  crew, the crew as it stood at the last takeover this copy saw, and the
+  station's former hosts (each host a co-DJ took over from).
+- **Two on air under one number** (a host back from a silence, still on air
+  in its own copy; two of the crew who both claimed it; a former host of a
+  former host) are settled the same way by each of them and by every
+  listener, from what their STATE messages say:
+  1. one whose `flags` say silent gives way to one whose do not (the room
+     went on with the one it could hear);
+  2. between two alike, the one first in the line keeps it: a former host
+     before those who took over from it, an earlier co-DJ (by `ahead`, or
+     the line at the takeover) before a later one.
+
+  The one who gives way steps down without a word: it stops sending, its
+  waiting programme is withdrawn, and its requests and votes are dropped.
+  The other repeats its programme so that the first hears it. A host that
+  has been sending normally therefore answers a claim by repeating its
+  programme, and a claimer that hears it stands down; listeners who never
+  lost the host never leave it.
 - CLOSE works against the new host as against any.
 
 ### Fight music
@@ -615,7 +636,7 @@ it has heard. With equal stamps, closed wins.
 | Limit | Value |
 | --- | --- |
 | Outgoing | 5 messages at once, then one per 1.25 s (the client allows 10, then 1 per second) |
-| Waiting messages | One per type and room; a newer programme replaces an older one. What waits for a room the player has left is dropped. The protocol-1 QUERY has a place of its own, and every DECISION and every co-DJ's REQUEST is kept |
+| Waiting messages | One per type and room; a newer programme replaces an older one. What waits for a room the player has left is dropped. The protocol-1 QUERY has a place of its own, and every DECISION and every co-DJ's REQUEST is kept, up to 20 (beyond that the oldest DECISION is dropped first). STATE and END go out before anything else that waits |
 | DJ's answer to QUERY | At a random moment within 2 s, at most one per 1.5 s, and never later than 2 s |
 | Open decks reminders | At most one per 20 s per copy |
 | Incoming | More than 20 messages from one member in 10 s are dropped |
@@ -628,8 +649,11 @@ During chat lockdown (encounters, and dungeon and raid maps) the client
 blocks addon messages. Waiting messages are kept and retried, at first after
 5 s and then at doubling intervals up to a minute, and at once when the
 restriction ends. A copy that was cut off (it could not send, or received a
-payload it may not read) asks what is on when the restriction ends; other
-restriction changes, such as entering combat, send nothing.
+payload it may not read) asks what is on when the restriction ends, and a
+host repeats its programme as it is then; other restriction changes, such as
+entering combat, send nothing. A listener whose station was lost meanwhile
+picks one as at login (3 s after asking, the busiest), and the station the
+player picked before, when it answers.
 
 ## Compatibility
 

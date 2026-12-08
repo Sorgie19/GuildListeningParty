@@ -502,6 +502,7 @@ function Comm:Initialize()
     self.retryDelay = nil
     self.prefixRegistered = false
     self.blockedSeen = false -- the game blocked addon messages at some point
+    self.blockedAt = nil -- uptime the game was last seen blocking them
     self.state = "idle"
     self.lastFailure = nil
     self.counters = { sent = {}, received = {}, rejected = {}, dropped = 0 }
@@ -579,6 +580,26 @@ local function missingState(room)
     return room == "party" and "nogroup" or "noguild"
 end
 
+--- Notes that the game is blocking addon messages right now.
+local function noteBlocked(self)
+    self.blockedSeen = true
+    self.blockedAt = Compat.Uptime()
+end
+
+-- Sent before anything else that waits: a programme and the end of one.
+-- Everything else goes in the order it was queued.
+local FIRST = { [MSG.STATE] = true, [MSG.END] = true }
+
+--- The place in the queue of the message to send next.
+local function nextIndex(queue)
+    for index, entry in ipairs(queue) do
+        if FIRST[entry.type] then
+            return index
+        end
+    end
+    return 1
+end
+
 --- Sends as much of the queue as the rate limit allows.
 function Comm:Flush()
     if #self.queue == 0 then
@@ -604,7 +625,7 @@ function Comm:Flush()
         return
     end
     if Compat.InChatLockdown() then
-        self.blockedSeen = true
+        noteBlocked(self)
         self:SetState("lockdown")
         retryLater(self)
         return
@@ -623,11 +644,12 @@ function Comm:Flush()
             end
             return
         end
-        local entry = self.queue[1]
+        local index = nextIndex(self.queue)
+        local entry = self.queue[index]
         local channel = Roster:GetChannel(entry.room)
         local ok, code = Compat.SendAddonMessage(PREFIX, entry.text, channel)
         if ok then
-            table.remove(self.queue, 1)
+            table.remove(self.queue, index)
             self.tokens = self.tokens - 1
             -- The way is clear again: a retry that was waiting is not needed.
             self.retryDelay = nil
@@ -637,7 +659,7 @@ function Comm:Flush()
         elseif isRetryable(code) then
             self.lastFailure = Compat.GetSendResultName(code)
             if code == Compat.GetSendResultCode("AddOnMessageLockdown") then
-                self.blockedSeen = true
+                noteBlocked(self)
             end
             self:SetState(code == Compat.GetSendResultCode("AddOnMessageLockdown") and "lockdown" or "throttled")
             retryLater(self)
@@ -652,17 +674,38 @@ function Comm:Flush()
             self:SetState(missingState(entry.room))
         else
             -- Nothing a retry would fix: drop this one and carry on.
-            table.remove(self.queue, 1)
+            table.remove(self.queue, index)
             self.lastFailure = Compat.GetSendResultName(code)
             self.counters.dropped = self.counters.dropped + 1
         end
     end
 end
 
+--- Makes room for one more message kept whole: at most KEEP_ALL_LIMIT wait,
+--- and the oldest answer to a request goes first (a listener who does not
+--- hear it simply asks again), then the oldest of the rest.
+local function makeRoom(self)
+    local kept, oldestAnswer, oldest = 0, nil, nil
+    for index, entry in ipairs(self.queue) do
+        if entry.keepAll then
+            kept = kept + 1
+            oldest = oldest or index
+            if entry.type == MSG.DECISION then
+                oldestAnswer = oldestAnswer or index
+            end
+        end
+    end
+    if kept >= Constants.KEEP_ALL_LIMIT then
+        table.remove(self.queue, oldestAnswer or oldest)
+        self.counters.dropped = self.counters.dropped + 1
+    end
+end
+
 --- Queues a message for `room` ("guild" when not given). Only the newest
 --- message of each type matters in a room (a newer programme replaces an
 --- older one), so a waiting one is overwritten; with `keepAll` (answers to
---- several requests, each of which matters) it is not.
+--- several requests, each of which matters) it is not, up to a limit.
+--- STATE and END go out before anything else that waits.
 function Comm:Queue(messageType, text, room, keepAll)
     if not text then
         ns.Logger:Error("refused to send a malformed %s message", tostring(messageType))
@@ -671,14 +714,17 @@ function Comm:Queue(messageType, text, room, keepAll)
     room = room or "guild"
     local replaced = false
     for _, entry in ipairs(keepAll and {} or self.queue) do
-        if entry.type == messageType and entry.room == room then
+        if entry.type == messageType and entry.room == room and not entry.keepAll then
             entry.text = text
             replaced = true
             break
         end
     end
     if not replaced then
-        self.queue[#self.queue + 1] = { type = messageType, text = text, room = room }
+        if keepAll then
+            makeRoom(self)
+        end
+        self.queue[#self.queue + 1] = { type = messageType, text = text, room = room, keepAll = keepAll or nil }
     end
     -- While a retry is already waiting (chat lockdown, throttling) the new
     -- message simply rides along with it; trying again on every call would
@@ -828,16 +874,37 @@ function Comm:SendListenNow(station, on, room)
     return sendNow(self, Comm.Encode(MSG.LISTEN, values), room)
 end
 
+--- Takes a waiting message of `messageType` for `room` out of the queue
+--- (the player's programme, once they are off air).
+function Comm:Withdraw(messageType, room)
+    for index = #self.queue, 1, -1 do
+        local entry = self.queue[index]
+        if entry.type == messageType and entry.room == room then
+            table.remove(self.queue, index)
+        end
+    end
+end
+
 --- True when a message could not go out right now.
 function Comm:IsBlocked()
     if not self.prefixRegistered or not Compat.CanMessage() then
         return true
     end
     if Compat.InChatLockdown() then
-        self.blockedSeen = true
+        noteBlocked(self)
         return true
     end
     return false
+end
+
+--- The last moment (uptime) this copy could neither send nor read addon
+--- messages: now while it cannot, otherwise nil when it never was blocked.
+--- What it missed meanwhile, it does not know.
+function Comm:LastBlockedAt()
+    if self:IsBlocked() then
+        return Compat.Uptime()
+    end
+    return self.blockedAt
 end
 
 --- True once after the game has blocked addon messages (seen when sending,
@@ -875,7 +942,7 @@ function Comm:OnAddonMessage(prefix, text, channel, sender)
     text, channel, sender = Compat.ReadString(text), Compat.ReadString(channel), Compat.ReadString(sender)
     if not text or not channel or not sender then
         -- A payload we may not read: we are in chat lockdown.
-        self.blockedSeen = true
+        noteBlocked(self)
         bump(rejected, "restricted")
         return
     end

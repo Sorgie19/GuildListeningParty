@@ -107,10 +107,16 @@ function handlers.ADDON_RESTRICTION_STATE_CHANGED()
         if Comm:IsBlocked() then
             return
         end
+        local was = Comm:WasBlocked()
+        if was then
+            -- A programme that waited is out of date: the one going out is
+            -- the programme as it is now.
+            module("Booth"):OnUnblocked()
+        end
         Comm:Flush()
-        if Comm:WasBlocked() then
-            -- Out of a dungeon or raid: catch up with the station.
-            module("Station"):Query()
+        if was then
+            -- Out of a dungeon or raid: catch up with the stations.
+            module("Station"):OnUnblocked()
         end
     end)
 end
