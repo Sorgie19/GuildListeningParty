@@ -4,7 +4,9 @@
 //   - config.json beside the app: the SoundCloud client id, the address of
 //     the sign-in broker and the redirect address. Not secrets.
 //   - settings.json in the user's data folder: the game folder, the app's
-//     own volume. Whatever cannot be read is replaced by the default.
+//     own volume, whether the first-run setup was finished and whether the
+//     app starts with Windows. Whatever cannot be read is replaced by the
+//     default.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -18,6 +20,8 @@ const BUILD_DEFAULTS = Object.freeze({
 const USER_DEFAULTS = Object.freeze({
   gameDir: '',
   masterVolume: 100,
+  setupDone: false,
+  startWithWindows: true,
 });
 
 function readJson(file) {
@@ -44,6 +48,8 @@ function cleanUserSettings(raw) {
   return {
     gameDir: typeof raw.gameDir === 'string' ? raw.gameDir : USER_DEFAULTS.gameDir,
     masterVolume: Number.isFinite(volume) ? Math.max(0, Math.min(100, Math.round(volume))) : USER_DEFAULTS.masterVolume,
+    setupDone: typeof raw.setupDone === 'boolean' ? raw.setupDone : USER_DEFAULTS.setupDone,
+    startWithWindows: typeof raw.startWithWindows === 'boolean' ? raw.startWithWindows : USER_DEFAULTS.startWithWindows,
   };
 }
 

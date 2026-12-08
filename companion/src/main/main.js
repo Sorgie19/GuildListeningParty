@@ -1,14 +1,16 @@
 'use strict';
 
 // The companion app: a tray program that plays SoundCloud for the Guild
-// Listening Party addon. It finds the game folder, installs the addon's
-// helper addons there, talks to the addon through the character's
-// AddOns.txt (bridge.js), plays what the addon says in a hidden window
-// holding SoundCloud's own player (src/player/), and signs in to SoundCloud
-// when the player asks (auth.js).
+// Listening Party addon. It finds the game folder, installs the addon and
+// its helper addons there and keeps them up to date (addon.js, helpers.js),
+// talks to the addon through the character's AddOns.txt (bridge.js), plays
+// what the addon says in a hidden window holding SoundCloud's own player
+// (src/player/), signs in to SoundCloud when the player asks (auth.js), and
+// updates itself from the project's GitHub releases (updates.js).
 //
 // It never touches the game's process, memory or input, and it reads or
-// writes nothing in the game folder but AddOns.txt and the helper addons.
+// writes nothing in the game folder but AddOns.txt, the addon's folder and
+// the helper addons.
 
 const path = require('node:path');
 const fs = require('node:fs');
@@ -21,8 +23,11 @@ const { Auth } = require('./auth');
 const { SoundCloudApi } = require('./soundcloud-api');
 const { PlayerHost } = require('./player-host');
 const { loadBuildConfig, UserSettings } = require('./config');
-const { findGameDirs, normalizeChoice } = require('./wow');
+const { findGameDirs, normalizeChoice, isGameDir } = require('./wow');
 const { installHelpers, helpersInstalled } = require('./helpers');
+const { ADDON, readAddonVersion, inspectAddon, needsInstall, installAddon } = require('./addon');
+const { Updates } = require('./updates');
+const { buildOverview } = require('./overview');
 const { isSoundCloudPage } = require('./soundcloud-url');
 const { PLAYER } = require('./messages');
 
@@ -30,6 +35,15 @@ const SCHEME = 'glp-app';
 const PROTOCOL = 'glparty';
 const ROOT = path.join(__dirname, '..');
 const SELF_TEST = process.env.GLP_SELF_TEST === '1';
+// For checking the window by hand: draws it into a PNG file and quits
+// (GLP_SNAPSHOT_NEXT clicks "Next" that many times first).
+const SNAPSHOT = process.env.GLP_SNAPSHOT || '';
+// Started by Windows at sign-in: stays in the tray unless something is wrong.
+const HIDDEN_START = process.argv.includes('--hidden');
+
+if (process.env.GLP_USER_DATA) {
+  app.setPath('userData', process.env.GLP_USER_DATA);
+}
 
 // One clock for everything that measures time: the bridge stamps what it
 // reads with it, and the realm clock and the programme compare against it.
@@ -56,7 +70,11 @@ const state = {
   bridge: null,
   gameDir: '',
   helpersInstalled: false,
+  helpersChanged: false,
   helperError: '',
+  bundled: { dir: '', version: null },
+  addon: { state: null, version: null, busy: false, error: '', changed: null },
+  updates: null,
   playerWindow: null,
   playerReady: false,
   playerQueue: [],
@@ -70,7 +88,7 @@ const state = {
 // ---------------------------------------------------------------------------
 
 function servePages() {
-  const allowed = { player: path.join(ROOT, 'player'), ui: path.join(ROOT, 'ui') };
+  const allowed = { player: path.join(ROOT, 'player'), ui: path.join(ROOT, 'ui'), assets: path.join(ROOT, '..', 'assets') };
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
   protocol.handle(SCHEME, (request) => {
     const url = new URL(request.url);
@@ -189,21 +207,33 @@ function describePlaying() {
   return `${words[status.player] || 'Playing'} SoundCloud track ${status.track}.`;
 }
 
-function statusView() {
+/** The facts overview.js turns into the window's checks. */
+function overviewFacts() {
   const active = state.bridge && state.bridge.active;
-  const character = active ? path.basename(path.dirname(active.file)) : '';
   return {
     gameDir: state.gameDir,
-    helpersInstalled: state.helpersInstalled,
-    helperError: state.helperError,
-    connected: Boolean(active),
-    character,
-    addonVersion: active ? active.addonVersion : null,
+    addon: { ...state.addon, bundledVersion: state.bundled.version },
+    helpers: { installed: state.helpersInstalled, error: state.helperError, changed: state.helpersChanged },
+    link: {
+      connected: Boolean(active),
+      character: active ? path.basename(path.dirname(active.file)) : '',
+      addonVersion: active ? active.addonVersion : null,
+    },
     playing: describePlaying(),
-    signInAvailable: state.auth.configured,
-    signedIn: state.auth.signedIn,
-    username: state.controller.username,
+    account: { available: state.auth.configured, signedIn: state.auth.signedIn, username: state.controller.username },
+    updates: state.updates ? state.updates.state : { status: 'off' },
+    appVersion: app.getVersion(),
+  };
+}
+
+function statusView() {
+  return {
+    overview: buildOverview(overviewFacts()),
+    setupDone: state.settings.get('setupDone'),
     masterVolume: state.settings.get('masterVolume'),
+    startWithWindows: state.settings.get('startWithWindows'),
+    canStartWithWindows: app.isPackaged,
+    appVersion: app.getVersion(),
   };
 }
 
@@ -219,13 +249,29 @@ function refreshStatus() {
 function showStatus() {
   if (!state.statusWindow || state.statusWindow.isDestroyed()) {
     state.statusWindow = secureWindow(
-      { width: 460, height: 600, title: 'Guild Listening Party', resizable: false },
+      { width: 540, height: 690, title: 'Guild Listening Party', resizable: false, show: !SNAPSHOT, backgroundColor: '#121214' },
       path.join(ROOT, 'ui', 'preload.js'),
     );
     state.statusWindow.loadURL(`${SCHEME}://ui/status.html`);
   }
-  state.statusWindow.show();
-  state.statusWindow.focus();
+  if (!SNAPSHOT) {
+    state.statusWindow.show();
+    state.statusWindow.focus();
+  }
+}
+
+/** Windows starts the app at sign-in, in the tray, when the player wants it to. */
+function applyStartWithWindows() {
+  if (!app.isPackaged) {
+    return; // a development copy would register Electron itself
+  }
+  app.setLoginItemSettings({ openAtLogin: state.settings.get('startWithWindows'), args: ['--hidden'] });
+}
+
+function isBusy() {
+  const status = state.programme ? state.programme.status() : null;
+  const playing = status && [PLAYER.LOADING, PLAYER.PLAYING, PLAYER.BUFFERING].includes(status.player);
+  return Boolean((state.bridge && state.bridge.active) || playing);
 }
 
 function showPlayer() {
@@ -283,6 +329,29 @@ ipcMain.on('status:action', async (event, name, value) => {
       }
       case 'installHelpers':
         await ensureHelpers(true);
+        break;
+      case 'installAddon':
+        await ensureAddon(true);
+        break;
+      case 'checkUpdates':
+        if (state.updates) {
+          await state.updates.check();
+        }
+        break;
+      case 'installUpdate':
+        if (state.updates && state.updates.installNow()) {
+          state.quitting = true;
+        }
+        break;
+      case 'finishSetup':
+        state.settings.set('setupDone', true);
+        break;
+      case 'restartSetup':
+        state.settings.set('setupDone', false);
+        break;
+      case 'startWithWindows':
+        state.settings.set('startWithWindows', value === true);
+        applyStartWithWindows();
         break;
       case 'toggleSignIn':
         if (state.auth.signedIn) {
@@ -353,6 +422,10 @@ app.on('second-instance', (_event, argv) => {
 // The game
 // ---------------------------------------------------------------------------
 
+function problem(error) {
+  return error.code === 'EPERM' || error.code === 'EACCES' ? 'no permission' : error.message;
+}
+
 async function ensureHelpers(force) {
   state.helperError = '';
   if (!state.gameDir) {
@@ -361,14 +434,52 @@ async function ensureHelpers(force) {
   }
   const addons = path.join(state.gameDir, 'Interface', 'AddOns');
   try {
-    state.helpersInstalled = await helpersInstalled(addons);
-    if (!state.helpersInstalled || force) {
+    const before = await helpersInstalled(addons);
+    state.helpersInstalled = before;
+    if (!before || force) {
       await installHelpers(addons);
       state.helpersInstalled = await helpersInstalled(addons);
+      state.helpersChanged = state.helpersChanged || (!before && state.helpersInstalled);
     }
   } catch (error) {
     state.helpersInstalled = false;
-    state.helperError = error.code === 'EPERM' || error.code === 'EACCES' ? 'no permission' : error.message;
+    state.helperError = problem(error);
+  }
+}
+
+/**
+ * Installs the addon the app carries when the game folder has none or an
+ * older one (or always, when the player asks for a repair). A newer copy,
+ * from CurseForge or a developer, is left alone (addon.js).
+ */
+async function ensureAddon(force) {
+  state.addon = { state: null, version: null, busy: false, error: '', changed: state.addon.changed };
+  if (!state.gameDir || !state.bundled.version) {
+    if (!state.bundled.version) {
+      state.addon.error = 'the app could not read the addon it carries';
+    }
+    return;
+  }
+  const addons = path.join(state.gameDir, 'Interface', 'AddOns');
+  try {
+    const found = await inspectAddon(addons, state.bundled.version);
+    state.addon = { ...state.addon, ...found };
+    const repair = force && !['newer', 'development', 'unknown'].includes(found.state);
+    if (!needsInstall(found.state) && !repair) {
+      return;
+    }
+    state.addon.busy = true;
+    refreshStatus();
+    const result = await installAddon(addons, state.bundled.dir);
+    const after = await inspectAddon(addons, state.bundled.version);
+    state.addon = { ...state.addon, ...after, busy: false };
+    if (result.failed.length > 0) {
+      state.addon.error = `${result.failed.length} file(s) were in use`;
+    } else if (found.state !== after.state || result.copied > 0) {
+      state.addon.changed = found.state === 'missing' ? 'installed' : found.state === 'current' ? 'repaired' : 'updated';
+    }
+  } catch (error) {
+    state.addon = { ...state.addon, busy: false, error: problem(error) };
   }
 }
 
@@ -378,6 +489,7 @@ async function useGameDir(dir) {
     state.bridge = null;
   }
   state.gameDir = dir || '';
+  await ensureAddon(false);
   await ensureHelpers(false);
   if (!state.gameDir) {
     refreshStatus();
@@ -431,6 +543,58 @@ function build() {
     onChange: refreshStatus,
   });
   state.programme.setMasterVolume(state.settings.get('masterVolume'));
+  state.updates = new Updates({ updater: loadUpdater(), isBusy, onChange: refreshStatus });
+}
+
+/**
+ * electron-updater, reading the GitHub releases named in package.json.
+ * Off in a development copy and in the self-test. GLP_UPDATE_FEED points it
+ * at another address, for trying an update by hand.
+ */
+function loadUpdater() {
+  if (SELF_TEST || (SNAPSHOT && !process.env.GLP_UPDATE_FEED) || (!app.isPackaged && !process.env.GLP_UPDATE_FEED)) {
+    return null;
+  }
+  const { autoUpdater } = require('electron-updater');
+  autoUpdater.logger = null;
+  if (process.env.GLP_UPDATE_FEED) {
+    autoUpdater.forceDevUpdateConfig = !app.isPackaged;
+    autoUpdater.setFeedURL({ provider: 'generic', url: process.env.GLP_UPDATE_FEED });
+  }
+  return autoUpdater;
+}
+
+/** The addon the app carries: beside the app once installed, the repository's own folder in development. */
+async function findBundledAddon() {
+  const dir = app.isPackaged ? path.join(process.resourcesPath, 'addon', ADDON) : path.join(ROOT, '..', '..', ADDON);
+  state.bundled = { dir, version: await readAddonVersion(dir) };
+}
+
+/** Draws the window into GLP_SNAPSHOT (a PNG), after GLP_SNAPSHOT_NEXT clicks on "Next", and quits. */
+async function snapshot() {
+  const contents = state.statusWindow.webContents;
+  await new Promise((resolve) => (contents.isLoading() ? contents.once('did-finish-load', resolve) : resolve()));
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await wait(1500);
+  refreshStatus();
+  await wait(300);
+  if (state.updates.updater) {
+    // With GLP_UPDATE_FEED: check now and wait for the answer.
+    await state.updates.check();
+    for (let waited = 0; waited < 120000 && ['checking', 'downloading'].includes(state.updates.state.status); waited += 500) {
+      await wait(500);
+    }
+    console.log(JSON.stringify({ updates: state.updates.state }));
+    await wait(500);
+  }
+  for (let i = 0; i < Number(process.env.GLP_SNAPSHOT_NEXT || 0); i++) {
+    await contents.executeJavaScript("document.getElementById('next').click()");
+    await wait(200);
+  }
+  const image = await contents.capturePage();
+  fs.writeFileSync(SNAPSHOT, image.toPNG());
+  console.log(JSON.stringify({ snapshot: SNAPSHOT, view: statusView().overview.headline }));
+  quit();
 }
 
 /**
@@ -497,8 +661,18 @@ app.whenReady().then(async () => {
   } else {
     app.setAsDefaultProtocolClient(PROTOCOL);
   }
+  await findBundledAddon();
+  if (SNAPSHOT) {
+    // Only the saved folder: a snapshot never goes looking for the real game.
+    const saved = state.settings.get('gameDir');
+    await useGameDir(saved && isGameDir(saved) ? saved : '');
+    showStatus();
+    await snapshot();
+    return;
+  }
   createPlayerWindow();
   createTray();
+  applyStartWithWindows();
   setInterval(() => state.programme.tick(), 250);
 
   const saved = state.settings.get('gameDir');
@@ -511,8 +685,10 @@ app.whenReady().then(async () => {
     state.controller.accountChanged().catch(() => {});
   }
   handleArgv(process.argv);
-  if (!dir || !state.helpersInstalled) {
-    showStatus(); // something needs the player's attention
+  state.updates.start();
+  const needsAttention = !state.settings.get('setupDone') || !dir || !state.helpersInstalled || Boolean(state.addon.error);
+  if (!HIDDEN_START || needsAttention) {
+    showStatus();
   }
 });
 

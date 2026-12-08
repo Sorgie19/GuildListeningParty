@@ -40,12 +40,21 @@ companion app (`companion/`, Electron) and a small sign-in server
   CurseForge token only as the GitHub secret `CF_API_TOKEN`, entered by the
   user. Never ask for them in chat.
 - The companion app must never touch the game's process, memory or input. It
-  only reads and writes the addon list file (`AddOns.txt`) and its own helper
+  only reads and writes the addon list file (`AddOns.txt`), the addon's own
+  folder (it installs and updates the addon it carries) and its helper
   addons.
+- The app and the addon share one version number (TOC, `Namespace.lua`,
+  `companion/package.json`): the app carries the addon and updates itself by
+  that number. Every release must attach `latest.yml` and the installer's
+  `.blockmap` (the release workflow does), or installed apps stop updating.
+- The CurseForge project is id `1860004`
+  (<https://www.curseforge.com/wow/addons/guild-listening-party>); its
+  description is pasted by hand from `docs/CURSEFORGE_LISTING.md`.
 - `ns.EVERYONE_MAY_DJ` stays `true` for now (the user's choice for release).
 - Check with `.\scripts\check.ps1` (lint, 700+ addon tests, the app's and
   server's tests, build, package validation) before saying something works.
   The game copy is installed with `.\scripts\install-dev.ps1`; edits here are
   not live in the game until it is run again and the game restarted.
-- Releases: bump the TOC and `Namespace.lua` versions, changelog, check,
-  commit, push a `v<version>` tag (see `docs/RELEASE.md`).
+- Releases: bump the three versions, changelog, check, commit, push a
+  `v<version>` tag (see `docs/RELEASE.md`). Ask the user before pushing a
+  tag: it publishes a release that installed apps download by themselves.

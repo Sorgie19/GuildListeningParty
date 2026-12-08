@@ -1,59 +1,269 @@
+/* The app window, in the addon's colours: charcoal panels, bronze edges,
+   gold headings, teal for what is well. */
+
+:root {
+  --bg: #121214;
+  --panel: #1a1a1c;
+  --edge: #4d4030;
+  --bronze: #9e7840;
+  --gold: #ffd100;
+  --teal: #54ccd1;
+  --text: #ede6d6;
+  --dim: #9e968a;
+  --warn: #e8a33d;
+  --bad: #eb5c52;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
 body {
+  height: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
   margin: 0;
-  padding: 14px 18px;
-  background: #121214;
-  color: #ede6d6;
+  padding: 14px 18px 16px;
+  background: var(--bg);
+  color: var(--text);
   font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.top {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 12px;
 }
 
 h1 {
   margin: 0;
   font-size: 17px;
-  color: #ffd100;
+  color: var(--gold);
 }
 
 h2 {
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   font-size: 13px;
   color: #c79f40;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
-.lead,
+p {
+  margin: 0 0 8px;
+}
+
+.top p {
+  margin: 0;
+  font-size: 12px;
+}
+
 .dim {
-  color: #9e968a;
+  color: var(--dim);
 }
 
-section {
-  margin-top: 14px;
-  padding: 10px 12px;
-  background: #1a1a1c;
-  border: 1px solid #4d4030;
+/* The steps of the first-run setup */
+
+.steps {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
 }
 
-section p {
-  margin: 0 0 6px;
+.steps li {
+  flex: 1;
+  padding: 5px 0 0;
+  border-top: 3px solid var(--edge);
+  color: var(--dim);
 }
 
-.row {
+.steps li.done {
+  border-top-color: var(--bronze);
+}
+
+.steps li.current {
+  border-top-color: var(--gold);
+  color: var(--text);
+}
+
+main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.actions {
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+/* The headline and the checks */
+
+.headline {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-left: 4px solid var(--teal);
+  font-weight: 600;
+}
+
+.headline.warn {
+  border-left-color: var(--warn);
+}
+
+.headline.bad {
+  border-left-color: var(--bad);
+}
+
+.headline.busy {
+  border-left-color: var(--bronze);
+}
+
+.checks {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+}
+
+.check + .check {
+  border-top: 1px solid #2a2622;
+}
+
+.mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--dim);
+  position: relative;
+}
+
+.good .mark {
+  border-color: var(--teal);
+  background: var(--teal);
+}
+
+.good .mark::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--bg);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.warn .mark {
+  border-color: var(--warn);
+  background: var(--warn);
+}
+
+.bad .mark {
+  border-color: var(--bad);
+  background: var(--bad);
+}
+
+.busy .mark {
+  border-color: var(--bronze);
+  border-top-color: transparent;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy .mark {
+    animation: none;
+  }
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.detail {
+  color: var(--dim);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.warn .detail {
+  color: #f0c27a;
+}
+
+.bad .detail {
+  color: #f19a92;
+}
+
+/* Controls */
+
+.row,
+.actions {
   display: flex;
   gap: 8px;
   align-items: center;
 }
 
+.spacer {
+  flex: 1;
+}
+
+.volume {
+  margin-bottom: 12px;
+}
+
 button {
-  padding: 4px 10px;
-  color: #ede6d6;
+  flex: none;
+  padding: 5px 12px;
+  color: var(--text);
   background: #262423;
-  border: 1px solid #4d4030;
+  border: 1px solid var(--edge);
   font: inherit;
   cursor: pointer;
 }
 
 button:hover:not(:disabled) {
-  border-color: #9e7840;
+  border-color: var(--bronze);
   background: #36302b;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
 }
 
 button:disabled {
@@ -61,15 +271,42 @@ button:disabled {
   cursor: default;
 }
 
+button.primary {
+  color: #1a1408;
+  background: var(--gold);
+  border-color: var(--gold);
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: #ffe066;
+  border-color: #ffe066;
+}
+
+button.primary:disabled {
+  color: #5e5640;
+  background: #4a4128;
+  border-color: #4a4128;
+}
+
+button.quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--dim);
+}
+
+.option {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--dim);
+}
+
 input[type="range"] {
   flex: 1;
-  accent-color: #54ccd1;
+  accent-color: var(--teal);
 }
 
-.good {
-  color: #54ccd1;
-}
-
-.bad {
-  color: #eb5c52;
+input[type="checkbox"] {
+  accent-color: var(--teal);
 }

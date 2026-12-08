@@ -101,8 +101,14 @@ test('build settings hold no secret, and anything unreadable becomes the default
 });
 
 test('the player\'s own settings are checked and kept', () => {
-  assert.deepEqual(cleanUserSettings({ gameDir: 5, masterVolume: 'loud' }), { gameDir: '', masterVolume: 100 });
-  assert.deepEqual(cleanUserSettings({ gameDir: 'X:\\g', masterVolume: 250 }), { gameDir: 'X:\\g', masterVolume: 100 });
+  const defaults = { setupDone: false, startWithWindows: true };
+  assert.deepEqual(cleanUserSettings({ gameDir: 5, masterVolume: 'loud' }), { gameDir: '', masterVolume: 100, ...defaults });
+  assert.deepEqual(cleanUserSettings({ gameDir: 'X:\\g', masterVolume: 250 }), { gameDir: 'X:\\g', masterVolume: 100, ...defaults });
+  assert.deepEqual(
+    cleanUserSettings({ setupDone: true, startWithWindows: false }),
+    { gameDir: '', masterVolume: 100, setupDone: true, startWithWindows: false },
+  );
+  assert.equal(cleanUserSettings({ setupDone: 'yes' }).setupDone, false, 'only a real true counts');
   const dir = tempDir('settings');
   try {
     const file = path.join(dir, 'nested', 'settings.json');

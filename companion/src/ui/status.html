@@ -4,48 +4,84 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' glp-app://assets"
     />
     <title>Guild Listening Party</title>
     <link rel="stylesheet" href="status.css" />
   </head>
   <body>
-    <h1>Guild Listening Party</h1>
-    <p class="lead">Plays SoundCloud for the addon. Keep it running; closing this window leaves it in the tray.</p>
-
-    <section>
-      <h2>World of Warcraft</h2>
-      <p id="game">Looking for the game...</p>
-      <p id="helpers" class="dim"></p>
-      <div class="row">
-        <button id="choose">Choose game folder</button>
-        <button id="install">Install helper addons</button>
+    <header class="top">
+      <img src="glp-app://assets/icon.png" alt="" width="34" height="34" />
+      <div>
+        <h1>Guild Listening Party</h1>
+        <p class="dim" id="version"></p>
       </div>
-    </section>
+    </header>
 
-    <section>
-      <h2>In the game</h2>
-      <p id="link">Not connected yet. Log in to a character with the addon.</p>
-      <p id="playing" class="dim"></p>
-    </section>
+    <!-- First run: four steps -->
+    <main id="wizard" hidden>
+      <ol class="steps" aria-label="Setup steps">
+        <li data-step="1">Welcome</li>
+        <li data-step="2">Game and addon</li>
+        <li data-step="3">SoundCloud</li>
+        <li data-step="4">Ready</li>
+      </ol>
 
-    <section>
-      <h2>SoundCloud</h2>
-      <p id="account">Not signed in.</p>
-      <div class="row">
-        <button id="sign">Sign in</button>
+      <section class="step" data-step="1">
+        <h2>Welcome</h2>
+        <p>This app plays SoundCloud for the addon, in step with everyone in your guild, and keeps the addon up to date for you.</p>
+        <p>Setting up takes a minute: it finds the game, installs the addon, and you are ready.</p>
+      </section>
+
+      <section class="step" data-step="2">
+        <h2>Game and addon</h2>
+        <p class="dim">The app finds the game and installs everything it needs. If it cannot find the game, choose the folder yourself.</p>
+        <ul class="checks" data-checks="game addon helpers"></ul>
+      </section>
+
+      <section class="step" data-step="3">
+        <h2>SoundCloud (optional)</h2>
+        <p class="dim">Signing in lets you play your own likes, playlists and uploads from the game, and search SoundCloud there. Pasted links work without it.</p>
+        <ul class="checks" data-checks="soundcloud"></ul>
+      </section>
+
+      <section class="step" data-step="4">
+        <h2>Ready</h2>
+        <p id="readyText"></p>
+        <ul class="checks" data-checks="game addon helpers link soundcloud app"></ul>
+        <label class="option"><input type="checkbox" class="startWithWindows" /> Start with Windows, in the system tray</label>
+      </section>
+
+      <footer class="actions">
+        <span class="dim" id="stepText"></span>
+        <span class="spacer"></span>
+        <button id="later" class="quiet">Set up later</button>
+        <button id="back">Back</button>
+        <button id="next" class="primary">Next</button>
+      </footer>
+    </main>
+
+    <!-- Afterwards: the overview -->
+    <main id="overview" hidden>
+      <p id="headline" class="headline"></p>
+      <ul class="checks" data-checks="game addon helpers link soundcloud app"></ul>
+
+      <section class="volume">
+        <h2>Volume</h2>
+        <div class="row">
+          <input id="volume" type="range" min="0" max="100" step="5" aria-label="Volume" />
+          <span id="volumeText">100</span>
+        </div>
+        <p class="dim">On top of each player's own volume in the addon.</p>
+      </section>
+
+      <footer class="actions">
+        <label class="option"><input type="checkbox" class="startWithWindows" /> Start with Windows</label>
+        <span class="spacer"></span>
+        <button id="guide" class="quiet">Setup guide</button>
         <button id="player">Show player</button>
-      </div>
-    </section>
-
-    <section>
-      <h2>Volume</h2>
-      <div class="row">
-        <input id="volume" type="range" min="0" max="100" step="5" />
-        <span id="volumeText">100</span>
-      </div>
-      <p class="dim">On top of each player's own volume in the addon.</p>
-    </section>
+      </footer>
+    </main>
 
     <script src="status.js"></script>
   </body>

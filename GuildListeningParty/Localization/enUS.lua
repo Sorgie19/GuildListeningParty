@@ -441,7 +441,7 @@ L.WELCOME_STEP1_BODY =
     "When a DJ goes on air, everyone in the guild (or in your party or raid) who has the addon hears the same song at the same moment. You do not have to do anything to listen: it just plays.\n\nType /glp at any time to open the station."
 L.WELCOME_STEP2_TITLE = "SoundCloud needs the companion app"
 L.WELCOME_STEP2_BODY =
-    "Most sets play SoundCloud tracks. The game cannot stream music, so a small Windows app does it for you, in step with everyone else. Get it once from the website: it installs in a minute and sits in your system tray.\n\nAfter installing it, exit the game completely and start it again."
+    "Most sets play SoundCloud tracks. The game cannot stream music, so a small Windows app does it for you, in step with everyone else. Get it once from the website: it installs in a minute, sits in your system tray, and from then on keeps itself and this addon up to date.\n\nAfter installing it, exit the game completely and start it again."
 L.WELCOME_STEP3_TITLE = "Listening and DJing"
 L.WELCOME_STEP3_BODY =
     "Now Playing: what is on, your volume and Tune out, and the DJ booth.\nMusic: paste a SoundCloud link (a track, a playlist or someone's profile), browse your songs and playlists, and sign in to SoundCloud.\nWhile someone is on air, a small player bar shows the song; drag it anywhere.\n\nTo DJ: Go on air on Now Playing, then click a song on Music."
@@ -459,3 +459,9 @@ L.SET_GUIDE_TIP = "Shows the first-run guide again."
 L.HELP_APP = "where to download the companion app that plays SoundCloud"
 L.HELP_SETUP = "show the setup guide again"
 L.MSG_APP_NEEDED = "This set plays SoundCloud tracks. To hear them you need the companion app: type /glp app."
+
+-- The companion app's version --------------------------------------------------
+L.MSG_APP_OLD =
+    "Your companion app (%s) is an old one that cannot update itself. Get the new one, which keeps itself and this addon up to date: type /glp app."
+L.MSG_ADDON_WAITING =
+    "Guild Listening Party %s is installed, but the game is still running %s. Exit WoW completely and start it again to load it."

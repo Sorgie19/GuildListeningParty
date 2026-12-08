@@ -46,7 +46,7 @@ T.describe("Companion: hello and readiness", function()
         local ctx, app, Companion = setup()
         T.truthy(Companion:IsReady())
         local view = Companion:GetView()
-        T.same({ view.status, view.appVersion, view.signedIn }, { "ready", "0.1.0", false })
+        T.same({ view.status, view.appVersion, view.signedIn }, { "ready", "0.3.0", false })
         local pings = app:Received(0x02)
         T.truthy(#pings >= 3, "three time stamps right after the hello, got " .. #pings)
         -- The stamp is the realm time in milliseconds when it was written.
@@ -574,5 +574,45 @@ T.describe("Companion: pasted links", function()
         ctx.wow:Advance(2)
         T.equal(App.Unpack(app:Last(0x05), 2, 6), 293)
         T.falsy(Companion:Open(3), "a shipped song has no page")
+    end)
+end)
+
+T.describe("Companion: what the app's version means", function()
+    local function boot(major, minor, patch)
+        local ctx = H.Boot({ helpers = true })
+        local app = App.new(ctx.wow, { hello = string.char(0x81, 1, major, minor, patch, 2) })
+        app:Start()
+        ctx.wow:Advance(5)
+        T.truthy(ctx:Module("Companion"):IsReady())
+        return ctx
+    end
+
+    T.it("says nothing when the app matches the addon", function()
+        local ctx = boot(0, 3, 0)
+        T.falsy(ctx:Said("cannot update itself"))
+        T.falsy(ctx:Said("still running"))
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("points to the new app when the old one cannot update itself", function()
+        local ctx = boot(0, 2, 0)
+        T.truthy(ctx:Said("Your companion app (0.2.0) is an old one that cannot update itself"))
+        T.truthy(ctx:Said("type /glp app"))
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("says a newer addon is installed when the app is ahead, once", function()
+        local ctx = boot(9, 9, 9)
+        local text = "Guild Listening Party 9.9.9 is installed, but the game is still running " .. ctx.ns.VERSION
+        T.truthy(ctx:Said(text))
+        ctx.wow:Advance(120)
+        local count = 0
+        for _, line in ipairs(ctx.wow.chat) do
+            if line:find("is installed, but the game is still running", 1, true) then
+                count = count + 1
+            end
+        end
+        T.equal(count, 1, "only once")
+        ctx:AssertNoErrors()
     end)
 end)

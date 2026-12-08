@@ -6,6 +6,10 @@ codes = true
 exclude_files = {
     ".tools/**",
     "dist/**",
+    -- The companion app's build: a copy of the addon unpacked from the zip.
+    "companion/build/**",
+    "companion/dist/**",
+    "companion/node_modules/**",
     -- Generated from Blizzard's API documentation.
     "tests/fixtures/forever_api.lua",
 }

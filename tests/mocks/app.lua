@@ -143,7 +143,7 @@ function App.new(wow, options)
     }, App)
     if self.hello == nil then
         -- Protocol 1, app 0.1.0, signed out, sign-in set up.
-        self.hello = string.char(0x81, 1, 0, 1, 0, 2)
+        self.hello = string.char(0x81, 1, 0, 3, 0, 2) -- app 0.3.0, sign-in set up
     end
     if not options.manual then
         wow.addons.onSaved = function()

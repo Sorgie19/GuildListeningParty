@@ -377,6 +377,28 @@ local function readItem(line)
     return nil
 end
 
+-- From 0.3.0 on, the app and the addon share one version number, and the
+-- app installs the addon it carries into the game folder. So an app newer
+-- than this copy means a newer addon is waiting on disk (the game only
+-- loads it after a restart), and an app older than 0.3.0 is one that cannot
+-- update itself.
+local SELF_UPDATING_APP = "0.3.0"
+
+--- Says once per session what the app's version means for this player.
+local function noteAppVersion(self)
+    if self.versionNoted or not self.appVersion then
+        return
+    end
+    self.versionNoted = true
+    local old = Util.CompareVersions(self.appVersion, SELF_UPDATING_APP)
+    local ahead = Util.CompareVersions(self.appVersion, ns.VERSION)
+    if old and old < 0 then
+        ns.Logger:Print(ns.L.MSG_APP_OLD, self.appVersion)
+    elseif ahead and ahead > 0 then
+        ns.Logger:Print(ns.L.MSG_ADDON_WAITING, self.appVersion, ns.VERSION)
+    end
+end
+
 local handlers = {}
 
 handlers[MSG.APP_HELLO] = function(self, message)
@@ -390,6 +412,7 @@ handlers[MSG.APP_HELLO] = function(self, message)
     self.signInAvailable = byte(message, 6) % 4 >= 2
     self.helloAt = Compat.Uptime()
     noteReadiness(self)
+    noteAppVersion(self)
     if self.mismatch then
         Events:Publish("COMPANION_CHANGED", false)
         return

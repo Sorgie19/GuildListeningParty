@@ -3,13 +3,44 @@
 All notable changes to Guild Listening Party are recorded here: the addon and
 its companion app. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). The version is the
-addon's (`GuildListeningParty.toc`); the companion app has its own version
-(`companion/package.json`), named in an entry when it changes.
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). From 0.3.0 on the addon
+(`GuildListeningParty.toc`) and the companion app (`companion/package.json`)
+share one version number.
 
 The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
+
+## [0.3.0] - 2026-12-07
+
+One download sets up everything, and keeps it up to date.
+
+### Added
+
+- **The companion app installs the addon.** The installer now carries the
+  addon. The app puts it in the game's AddOns folder, and updates it when it
+  is older than the one the app carries. A newer copy (from CurseForge, for
+  example) is left alone.
+- **The app updates itself**, and the addon with it. It checks a few seconds
+  after starting and every six hours, downloads a new version in the
+  background, and installs it when you click "Restart to update", when the
+  app quits, or by itself once the game has been closed for ten minutes, so
+  music never stops in the middle of a set. This is the last time you need
+  to download the app by hand.
+- **A setup wizard** the first time the app opens: welcome, game and addon,
+  SoundCloud (optional), ready. After that, the app's window is an overview
+  that checks everything: the game folder, the addon, the helper addons,
+  the game connection, SoundCloud and the app's own updates, each with the
+  button that fixes it.
+- **Start with Windows**: the app starts in the system tray when you sign in
+  to Windows (on by default; untick it in the app).
+- In the game, the addon says when a newer version is installed and the game
+  needs a restart to load it, and when your companion app is too old to
+  update itself.
+
+### Changed
+
+- The app and the addon now share one version number.
 
 ## [0.2.0] - 2026-12-07
 
@@ -61,5 +92,6 @@ The first public release, with SoundCloud.
   DJ's queue and playlists, open decks for officers, and a list of who is
   listening.
 
+[0.3.0]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Sorgie19/GuildListeningParty/commits/main

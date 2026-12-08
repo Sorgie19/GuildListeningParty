@@ -10,10 +10,12 @@ Songs come from two places: the ones that ship inside the addon, and
 only tells the others "song 12 starts at 20:15:03", and each player's game
 (or companion app) plays it at that moment.
 
-**Players:** get the addon from CurseForge (or the zip on the
-[releases page](https://github.com/Sorgie19/GuildListeningParty/releases)),
-and the companion app and the setup steps from the website,
-<https://guildlisteningparty.vercel.app>. In the game, `/glp setup` shows a
+**Players:** download the companion app from the website,
+<https://guildlisteningparty.vercel.app> (setup steps there too). It installs
+the addon for you and keeps itself and the addon up to date. The addon alone
+is on CurseForge (once approved) and on the
+[releases page](https://github.com/Sorgie19/GuildListeningParty/releases); it
+plays the built-in songs without the app. In the game, `/glp setup` shows a
 short guide and `/glp app` the website's address to copy.
 
 > **Status: plays in the live game; most of the checklist is still open.**
@@ -170,8 +172,10 @@ playlists and likes.
 (download it from the website; source in [companion/](companion/README.md)),
 a small Windows program that sits in the
 system tray. The game cannot stream audio itself, so the app does, through
-SoundCloud's own player. The first time it runs it installs the addon's
-helper addons into the game folder; then **restart the game completely**.
+SoundCloud's own player. The first time it runs it walks through a short
+setup and installs the addon and its helper addons into the game folder;
+then **restart the game completely**. From 0.3.0 on it updates itself, and
+the addon with it (the two share one version number).
 A player without the app sees the song's name, and a note that they need
 the app to hear it.
 

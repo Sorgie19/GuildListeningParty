@@ -95,10 +95,25 @@ are best done with a character that is in no guild, or has no rank to DJ.
 | W7 | First login with this version (or `/glp setup`) | The guide opens after a few seconds; Next, Back and Skip work; step 2 shows the app's state; it does not open again at the next login |
 | W8 | `/glp app` (or **Get the app** in the guide, Music or Settings) | A box with the website's address, already selected: Ctrl+C, paste into a browser, the setup page opens. Typing in the box does not change the address |
 
+## 2a'. The companion app's setup and updates (ten minutes)
+
+Run the installer on a PC without the addon (or move `AddOns\GuildListeningParty`
+aside first).
+
+| # | Do | Expect | If not |
+| --- | --- | --- | --- |
+| A1 | Run `GuildListeningParty-Setup.exe` | SmartScreen may warn (More info, Run anyway); the app opens on "Welcome", step 1 of 4 | - |
+| A2 | Get started | "Game and addon": the game folder is found, the addon and the helper addons turn to ticks within seconds; Next becomes clickable | Choose folder; the error shown on the addon line |
+| A3 | Next, Next, Finish | The overview: "Ready. Start WoW and type /glp." | - |
+| A4 | Start WoW, log in | The addon loads (no "out of date" warning); the app's "In the game" line says Connected | Restart the game once more |
+| A5 | Close WoW, change the addon's TOC to `## Version: 0.0.1`, reopen the app from the tray (or restart it) | It updates the addon again and asks for a full game restart | - |
+| A6 | Restart Windows | The app is in the tray without opening its window (untick "Start with Windows" to stop that) | - |
+| A7 | After the next release: leave the app running with WoW closed | Within six hours (or "Check now") it says the new version is ready; ten minutes after that, or on "Restart to update", it restarts as the new version and updates the addon | The app line's message |
+
 ## 2b. SoundCloud with the companion app (fifteen minutes)
 
-Install the addon, run the companion app once (it installs the helper
-addons and says so in its window), then **restart the game completely**.
+Run the companion app once (it installs the addon and the helper addons and
+says so in its window), then **restart the game completely**.
 
 | # | Do | Expect | If not |
 | --- | --- | --- | --- |

@@ -5,10 +5,15 @@ Kissing Boys addon's release process, whose scripts this repository reuses.
 
 Where things stood on 2026-12-07:
 
-- 0.2.0 is the first public release. Pushing the tag `v0.2.0` creates the
-  GitHub release with the addon zip and the companion app's installer.
-- The CurseForge project does not exist yet. Its first file is uploaded by
-  hand (below); after that the release workflow uploads every tag.
+- 0.2.0 is the first public release (GitHub). 0.3.0 makes the companion app
+  install the addon and update itself; from then on the app and the addon
+  share one version number.
+- The CurseForge project exists: <https://www.curseforge.com/wow/addons/guild-listening-party>,
+  project id `1860004` (in the TOC as `## X-Curse-Project-ID`). Its first
+  file, 0.2.0, was filled in for a hand upload on 2026-12-07 and submitted by
+  the owner; check the Files tab for its moderation status.
+  The release workflow uploads later tags once the `CF_API_TOKEN` secret is
+  set (below).
 - The website (`D:\Versa\Projects\GuildListeningPartySite`, GitHub
   `VersaLaunch/GuildListeningPartySite`) is meant for Vercel at
   <https://guildlisteningparty.vercel.app>, the address the addon shows
@@ -34,11 +39,12 @@ Where things stood on 2026-12-07:
 
 ## Every release
 
-1. Bump the version in **both** `GuildListeningParty/GuildListeningParty.toc`
-   (`## Version:`) and `GuildListeningParty/Core/Namespace.lua`
-   (`ns.VERSION`). If the companion app changed, bump
-   `companion/package.json` too (and `Constants.LINK` / the bridge version if
-   the bridge changed: see `docs/BRIDGE.md`).
+1. Bump the version in **all three** places: `GuildListeningParty/GuildListeningParty.toc`
+   (`## Version:`), `GuildListeningParty/Core/Namespace.lua` (`ns.VERSION`)
+   and `companion/package.json` (`"version"`). The app carries the addon and
+   updates itself by this number, so they must agree: a test and the
+   installer build both stop otherwise. (Bump `Constants.LINK.PROTOCOL` only
+   when the bridge itself changes: see `docs/BRIDGE.md`.)
 2. Add `## [x.y.z] - YYYY-MM-DD` at the top of `CHANGELOG.md`, written for
    players. That section becomes the GitHub release notes, the CurseForge
    changelog and, through GitHub, the website's changelog page.
@@ -67,13 +73,16 @@ website's download button keeps serving the last full release.
 1. Lint and the addon tests, then checks the tag against the TOC version.
 2. Builds the addon zip (reproducibly) and validates it.
 3. Runs the companion app's tests and builds its installer as
-   `GuildListeningParty-Setup.exe`. That name never changes: the website's
-   download button links to
-   `releases/latest/download/GuildListeningParty-Setup.exe`.
+   `GuildListeningParty-Setup.exe`, carrying the zip from step 2. That name
+   never changes: the website's download button links to
+   `releases/latest/download/GuildListeningParty-Setup.exe`. Next to it come
+   `latest.yml` and the installer's `.blockmap`: installed apps (0.3.0 and
+   newer) read `latest.yml` of the newest full release to update themselves,
+   so a release without them strands everyone on the version before.
 4. Writes the release notes from the `CHANGELOG.md` section, plus a note
    about the unsigned installer.
-5. Creates the GitHub release with the zip, the installer and their
-   checksums.
+5. Creates the GitHub release with the zip, the installer, their checksums,
+   `latest.yml` and the blockmap.
 6. Uploads the zip to CurseForge, only if the `CF_API_TOKEN` secret and the
    project id (TOC `## X-Curse-Project-ID`) are both there; otherwise it says
    so and skips.
@@ -81,25 +90,22 @@ website's download button keeps serving the last full release.
 `ci.yml` runs the same checks, the app's and the sign-in server's tests on
 every push.
 
-## CurseForge, the first time
+## CurseForge
 
-1. Sign in at <https://www.curseforge.com/> and open the author console,
-   <https://authors.curseforge.com/>. "Create Project", World of Warcraft,
-   Addons.
-2. Fill it from [CURSEFORGE_LISTING.md](CURSEFORGE_LISTING.md): name,
-   summary, description, categories, logo (`assets/logo.png`), licence,
-   source and issues links.
-3. "Files", "Upload File": the zip from the GitHub release
-   (`GuildListeningParty-0.2.0.zip`, or `dist\` after `.\scripts\build.ps1`).
-   Game version: under WoW Forever, the current one (`1.60.1` when Kissing
-   Boys was released). Changelog: the 0.2.0 section of `CHANGELOG.md`,
-   Markdown. Submit; moderators review it.
-4. Once the project exists, add its id to the TOC as
-   `## X-Curse-Project-ID: <id>` and commit it. Set `curseForge` in the
-   site's `src/site.ts` to the project's real address.
-5. Create an API token (CurseForge account settings, API tokens) and add it
-   to the GitHub repository as the **secret** `CF_API_TOKEN` (Settings,
-   Secrets and variables, Actions). Never commit or paste it anywhere else.
+Done on 2026-12-07: the project was created in the author console from
+[CURSEFORGE_LISTING.md](CURSEFORGE_LISTING.md) (categories Audio & Video,
+Guild, Chat & Communication; licence All Rights Reserved; third-party
+distribution allowed; GitHub link), its id went into the TOC, and the
+0.2.0 zip was filled in for a hand upload (WoW Forever 1.60.1, Release) and
+submitted by the owner.
+
+Still to do, by the owner only: create an API token (CurseForge account
+settings, API tokens) and add it to the GitHub repository as the **secret**
+`CF_API_TOKEN` (Settings, Secrets and variables, Actions). Never commit or
+paste it anywhere else. Until then the workflow skips CurseForge and says
+so; a version released meanwhile can be uploaded by hand (Files, Add File).
+Once the project is approved, the website's CurseForge links can go live
+(`curseForgeLive` in the site's `src/site.ts`).
 
 Do not re-tag a version that was uploaded by hand: the workflow would upload
 it a second time. Do not add CurseForge's own packager webhook to the GitHub
@@ -128,4 +134,6 @@ the next release.
 | "Tag does not match the TOC version" | Delete the tag (`git push origin :refs/tags/vX`, `git tag -d vX`), fix the version, tag again. |
 | The release exists but CurseForge failed | Re-running fails at "Create GitHub release". Upload the zip by hand instead, then fix the cause. |
 | The website's download gives a 404 | No full (non-pre-release) GitHub release has the installer yet. |
+| Installed apps do not update | The newest full release lacks `latest.yml`, or its version is not higher than theirs. Pre-releases are never offered. |
+| "bundle-addon: the app is X but the addon is Y" | Set `companion/package.json` to the TOC version. |
 | The installer step fails | Run `npm ci; npm test; npm run dist` in `companion\` locally; electron-builder downloads its tools on first use. |

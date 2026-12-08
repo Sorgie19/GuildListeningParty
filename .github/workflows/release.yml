@@ -81,6 +81,9 @@ jobs:
       - name: Validate TOC and package contents
         run: .\scripts\validate-package.ps1
 
+      # The installer carries the addon zip built above (scripts/bundle-addon.mjs,
+      # which also stops if the app's version is not the addon's). latest.yml
+      # and the blockmap are what installed apps read to update themselves.
       - name: Companion app tests and installer
         working-directory: companion
         run: |
@@ -90,8 +93,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'companion tests failed' }
           npm run dist
           if ($LASTEXITCODE -ne 0) { throw 'the installer did not build' }
-          if (-not (Test-Path 'dist\GuildListeningParty-Setup.exe')) { throw 'dist\GuildListeningParty-Setup.exe is missing' }
-          Copy-Item 'dist\GuildListeningParty-Setup.exe' '..\dist\GuildListeningParty-Setup.exe'
+          foreach ($name in 'GuildListeningParty-Setup.exe', 'GuildListeningParty-Setup.exe.blockmap', 'latest.yml') {
+            if (-not (Test-Path "dist\$name")) { throw "dist\$name is missing" }
+            Copy-Item "dist\$name" "..\dist\$name"
+          }
           $hash = (Get-FileHash '..\dist\GuildListeningParty-Setup.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  GuildListeningParty-Setup.exe" | Out-File -FilePath '..\dist\GuildListeningParty-Setup.exe.sha256' -Encoding ascii
 
@@ -104,7 +109,7 @@ jobs:
           $match = [regex]::Match($text, $pattern)
           if (-not $match.Success) { throw "CHANGELOG.md has no section for $version." }
           $notes = $match.Groups[1].Value.Trim()
-          $notes += "`n`n---`n`n**Companion app:** download ``GuildListeningParty-Setup.exe`` below (Windows). It is not code-signed yet: if Windows says it protected your PC, choose More info, then Run anyway."
+          $notes += "`n`n---`n`n**Companion app:** download ``GuildListeningParty-Setup.exe`` below (Windows). It installs this version of the addon too, and from 0.3.0 on it keeps itself and the addon up to date. It is not code-signed yet: if Windows says it protected your PC, choose More info, then Run anyway."
           [System.IO.File]::WriteAllText((Join-Path $script:DistDir 'release-notes.md'), $notes, (New-Object System.Text.UTF8Encoding($false)))
           "ADDON_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
@@ -116,6 +121,8 @@ jobs:
             dist/*.zip
             dist/*.exe
             dist/*.sha256
+            dist/*.blockmap
+            dist/latest.yml
           if-no-files-found: error
 
       - name: Create GitHub release
@@ -126,7 +133,7 @@ jobs:
           $zip = "dist\GuildListeningParty-$($env:ADDON_VERSION).zip"
           $exe = 'dist\GuildListeningParty-Setup.exe'
           $arguments = @(
-            'release', 'create', $env:TAG_NAME, $zip, "$zip.sha256", $exe, "$exe.sha256",
+            'release', 'create', $env:TAG_NAME, $zip, "$zip.sha256", $exe, "$exe.sha256", "$exe.blockmap", 'dist\latest.yml',
             '--title', "Guild Listening Party $($env:ADDON_VERSION)",
             '--notes-file', 'dist\release-notes.md',
             '--verify-tag'

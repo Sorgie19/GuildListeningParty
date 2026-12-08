@@ -2,11 +2,12 @@
 ## Title: Guild Listening Party
 ## Notes: A guild radio station. When a DJ goes on air, everyone in the guild with the addon hears the same song at the same time.
 ## Author: Sorgie
-## Version: 0.2.0
+## Version: 0.3.0
 ## Category: Guild
 ## IconTexture: Interface\AddOns\GuildListeningParty\Media\Icon
 ## SavedVariables: GuildListeningPartyDB
 ## AddonCompartmentFunc: GuildListeningParty_OnAddonCompartmentClick
+## X-Curse-Project-ID: 1860004
 
 # Load order is significant: each file may only rely on files above it.
 

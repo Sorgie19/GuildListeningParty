@@ -225,7 +225,7 @@ T.describe("Link: finding the app", function()
         T.same({ hello:byte(1, 7) }, { 1, 1, 0, 1, 0, 128, hello:byte(7) })
         T.truthy(Link:IsPeerAlive())
         T.truthy(ctx:Module("Companion"):IsReady())
-        T.equal(ctx:Module("Companion"):GetView().appVersion, "0.1.0")
+        T.equal(ctx:Module("Companion"):GetView().appVersion, "0.3.0")
         ctx:AssertNoErrors()
     end)
 
