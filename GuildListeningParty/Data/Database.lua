@@ -54,6 +54,9 @@ end
 local SCHEMA = {
     -- Hear the station whenever a DJ is on air.
     tunedIn = { default = true, valid = isBoolean },
+    -- With nothing on air in the player's party and guild, the busiest
+    -- global station is picked for them (Modules/Global.lua, Auto).
+    autoGlobal = { default = true, valid = isBoolean },
     -- Let the guild see this player in the list of listeners.
     showListening = { default = true, valid = isBoolean },
     -- Sound channel the songs play on; its game volume slider sets loudness.

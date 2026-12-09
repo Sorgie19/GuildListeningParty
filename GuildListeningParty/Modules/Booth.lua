@@ -527,7 +527,6 @@ local function start(self, room)
     self.rev = 1
     self.onAirAt, self.lastBeatAt, self.stalledAt = Compat.Uptime(), Compat.Uptime(), nil
     clearProgramme(self)
-    self.queue = {}
     self.history = {}
     module("Scheduler"):StartTicker(HEARTBEAT_KEY, Constants.HEARTBEAT, function()
         self:Heartbeat()
@@ -542,6 +541,15 @@ local function start(self, room)
     end
     broadcast(self)
     module("Fight"):Answer()
+    -- The songs lined up before the station began (see lineUp): the first
+    -- goes on, the rest stay queued behind it.
+    while #self.queue > 0 do
+        local first = table.remove(self.queue, 1)
+        if module("Library"):Get(first) then
+            self:Play(first)
+            break
+        end
+    end
 end
 
 --- Whether the guild has as many stations on air as it may.
@@ -1154,11 +1162,31 @@ function Booth:CheckVotes()
     end
 end
 
+--- Off air, somebody who may DJ lines songs up for the station they are
+--- about to start: they wait in the queue, and when the station begins the
+--- first one goes on (see start). `first` puts the song at the head.
+--- Returns true and "waiting", or false and why not.
+local function lineUp(self, trackId, first)
+    if not self:CanDJ(self:GetRoom()) then
+        return false, "offair"
+    end
+    if not module("Library"):Get(trackId) then
+        return false, "unknown"
+    end
+    if #self.queue >= Constants.QUEUE_LIMIT then
+        return false, "full"
+    end
+    table.insert(self.queue, first and 1 or #self.queue + 1, trackId)
+    Events:Publish("BOOTH_CHANGED")
+    return true, "waiting"
+end
+
 --- Adds a song to the end of the queue. With nothing playing, the queue
---- starts right away.
+--- starts right away. Off air, the song waits for the station to start
+--- (true and "waiting").
 function Booth:Enqueue(trackId)
     if not self.onAir then
-        return false, "offair"
+        return lineUp(self, trackId, false)
     end
     if not module("Library"):Get(trackId) then
         return false, "unknown"
@@ -1181,9 +1209,10 @@ end
 
 --- Puts a song at the head of the queue, so that it plays next (a request
 --- the DJ answered with Play next). With nothing playing it starts at once.
+--- Off air, it is the song the station starts with.
 function Booth:PlayNext(trackId)
     if not self.onAir then
-        return false, "offair"
+        return lineUp(self, trackId, true)
     end
     if not module("Library"):Get(trackId) then
         return false, "unknown"

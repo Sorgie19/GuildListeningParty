@@ -368,7 +368,6 @@ T.describe("API usage: things the addon must never do", function()
         { "RunScript", "evaluating strings as code" },
         { "setfenv", "changing function environments" },
         { "getfenv", "reading function environments" },
-        { "SendChatMessage", "writing to chat channels" },
         { "TargetUnit", "targeting players" },
         { "TargetByName", "targeting players by name" },
         { "FocusUnit", "changing focus" },
@@ -397,6 +396,32 @@ T.describe("API usage: things the addon must never do", function()
             end
         end)
     end
+
+    -- The one thing the addon says in a chat channel is the invitation the
+    -- player posts by clicking Invite (Modules/Invite.lua).
+    T.it("writes to chat in one place only: the invitation, in guild, party or raid chat", function()
+        for relative, code in pairs(sources) do
+            if relative ~= COMPAT then
+                T.falsy(code:find("SendChatMessage", 1, true), relative .. " writes to chat")
+            end
+            if relative ~= COMPAT and relative ~= "Modules/Invite.lua" then
+                T.falsy(code:find("Compat%.SendChat%f[^%w_]"), relative .. " posts in chat")
+            end
+        end
+        local _, calls = sources[COMPAT]:gsub("SendChatMessage", "")
+        T.equal(calls, 2, "asked whether it exists, and called, once each")
+        local _, posts = sources["Modules/Invite.lua"]:gsub("Compat%.SendChat%f[^%w_]", "")
+        T.equal(posts, 1)
+        -- Never a public channel, never a whisper, whatever it is handed.
+        local ctx = H.Boot()
+        for _, chat in ipairs({ "SAY", "YELL", "CHANNEL", "WHISPER", "EMOTE", "OFFICER", "INSTANCE_CHAT", "" }) do
+            T.falsy(ctx.ns.Compat.SendChat("hello", chat), chat)
+        end
+        T.falsy(ctx.ns.Compat.SendChat("", "GUILD"))
+        T.same(ctx.wow.said, {})
+        T.truthy(ctx.ns.Compat.SendChat("hello", "GUILD"))
+        T.equal(#ctx.wow.said, 1)
+    end)
 
     T.it("sends addon messages from exactly one file, on the channel of a room", function()
         local callers = 0
@@ -546,7 +571,10 @@ T.describe("Text", function()
         for _, entry in ipairs(ctx.ns.Constants.CHANNELS) do
             T.truthy(defined("CHANNEL_" .. entry.value:upper()), entry.value)
         end
-        T.truthy(defined("TAB_NOW") and defined("TAB_MUSIC") and defined("TAB_SETTINGS"))
+        -- The sidebar's links and their tooltips.
+        for _, page in ipairs({ "NOW", "STATIONS", "DJ", "MUSIC", "SETTINGS" }) do
+            T.truthy(defined("TAB_" .. page) and defined("TAB_" .. page .. "_TIP"), page)
+        end
         local commands = sources["Core/SlashCommands.lua"]
         local helps = 0
         for key in commands:gmatch('define%("[%a]*", "(HELP_[A-Z_]+)"') do
@@ -557,8 +585,10 @@ T.describe("Text", function()
     end)
 
     T.it("has no unused strings", function()
-        local dynamic =
-            { TAB_NOW = true, TAB_MUSIC = true, TAB_STATIONS = true, TAB_GLOBAL = true, TAB_SETTINGS = true }
+        local dynamic = {}
+        for _, page in ipairs({ "NOW", "STATIONS", "DJ", "MUSIC", "SETTINGS" }) do
+            dynamic["TAB_" .. page], dynamic["TAB_" .. page .. "_TIP"] = true, true
+        end
         for _, entry in ipairs(ctx.ns.Constants.CHANNELS) do
             dynamic["CHANNEL_" .. entry.value:upper()] = true
         end

@@ -100,7 +100,7 @@ T.describe("Fight music: the host's word", function()
         net:AssertNoErrors()
     end)
 
-    T.it("is set with /glp fight and on the Settings page", function()
+    T.it("is set with /glp fight and on the My station page", function()
         local net = station("off", 0)
         local Settings = net.Olive.ns.Settings
         net.Olive:Slash("fight combat")
@@ -112,8 +112,8 @@ T.describe("Fight music: the host's word", function()
         T.truthy(net.Olive:Said("No such playlist"))
         net.Olive:Slash("fight off")
         T.equal(Settings:Get("fightMode"), "off")
-        net.Olive.ns.UI:ShowPage("settings")
-        local page = net.Olive.ns.UI.window.pages.settings
+        net.Olive.ns.UI:ShowPage("dj")
+        local page = net.Olive.ns.UI.window.pages.dj.booth
         local options = page.fightPlaylist.button:GetOptions()
         T.same({ options[1].text, options[2].text, options[3].text }, { "None", "Calm", "Fight night" })
         page.fightPlaylist:Choose(1)
@@ -219,18 +219,66 @@ T.describe("Fight music: in a fight", function()
         net:AssertNoErrors()
     end)
 
-    T.it("plays the fight songs in order, over and over", function()
-        local net = station("boss", 1) -- song 5 (31 s), then song 1 (101 s)
-        fire(net, "ENCOUNTER_START", "Mo")
-        local startAt = fight(net.Mo).active.startAt
+    T.it("plays the fight songs through in the fight's own order, over and over", function()
+        local net = station("boss", 1) -- songs 5 (31 s) and 1 (101 s)
+        fire(net, "ENCOUNTER_START", "Mo", "Pat")
+        local active = fight(net.Mo).active
+        local startAt = active.startAt
+        local first, second = active.songs[1], active.songs[2]
+        T.same({ math.min(first.track, second.track), math.max(first.track, second.track) }, { 1, 5 })
+        local pat = fight(net.Pat).active.songs
+        T.same({ pat[1].track, pat[2].track }, { first.track, second.track }, "one order for everyone in the pull")
         local function at(seconds)
             net:Advance(startAt + seconds - net.Mo:Module("Clock"):Now())
             return playing(net.Mo), current(net.Mo).key
         end
-        T.same({ at(1) }, { 5, "fight:5:" .. startAt })
-        T.same({ at(34) }, { 1, "fight:1:" .. (startAt + 32) })
-        T.same({ at(135) }, { 5, "fight:5:" .. (startAt + 134) }, "and round again")
+        local turn = first.duration + 1 -- a second of silence between two songs
+        T.same({ at(1) }, { first.track, "fight:" .. first.track .. ":" .. startAt })
+        T.same({ at(turn + 2) }, { second.track, "fight:" .. second.track .. ":" .. (startAt + turn) })
+        local round = turn + second.duration + 1
+        T.same({ at(round + 1) }, { first.track, "fight:" .. first.track .. ":" .. (startAt + round) }, "round again")
+        T.equal(current(net.Pat).key, current(net.Mo).key, "still together")
         T.truthy(view(net.Mo).fight)
+        net:AssertNoErrors()
+    end)
+
+    T.it("begins one fight with one song and the next with another", function()
+        local net = station("boss", 1) -- songs 5 and 1
+        local began = { [1] = 0, [5] = 0 }
+        for _ = 1, 16 do
+            fire(net, "ENCOUNTER_START", "Mo", "Pat")
+            local mo, pat = fight(net.Mo).active, fight(net.Pat).active
+            T.equal(mo.songs[1].track, pat.songs[1].track, "everyone in a pull hears the same song")
+            began[mo.songs[1].track] = began[mo.songs[1].track] + 1
+            fire(net, "ENCOUNTER_END", "Mo", "Pat")
+            net:Advance(45) -- the next pull, in another half minute
+        end
+        T.equal(began[1] + began[5], 16)
+        T.truthy(
+            began[1] >= 3 and began[5] >= 3,
+            string.format("song 1 began %d fights, song 5 %d", began[1], began[5])
+        )
+        net:AssertNoErrors()
+    end)
+
+    T.it("works the order out from the station and the time alone, so every copy agrees", function()
+        local net = station("boss", 1)
+        -- Mo's fight begins a moment later than Pat's, within the same second.
+        net.Pat.wow:Fire("ENCOUNTER_START")
+        net:Advance(0.01)
+        net.Mo.wow:Fire("ENCOUNTER_START")
+        local mo, pat = fight(net.Mo).active, fight(net.Pat).active
+        T.equal(mo.startAt, pat.startAt)
+        T.equal(mo.songs[1].track, pat.songs[1].track)
+        -- The game's own random numbers have no say in it.
+        local order = {}
+        for round = 1, 3 do
+            fire(net, "ENCOUNTER_END", "Mo")
+            net.Mo.wow.randomValue = round / 4
+            fire(net, "ENCOUNTER_START", "Mo")
+            order[round] = fight(net.Mo).active.songs[1].track
+        end
+        T.same(order, { mo.songs[1].track, mo.songs[1].track, mo.songs[1].track })
         net:AssertNoErrors()
     end)
 
@@ -262,6 +310,92 @@ T.describe("Fight music: in a fight", function()
         fire(net, "ENCOUNTER_END", "Mo")
         net:Advance(0.5)
         T.equal(page.now.status:GetText(), "On air: Olive's Station (Olive Officer)")
+        net:AssertNoErrors()
+    end)
+end)
+
+T.describe("Fight music: a long fight playlist", function()
+    --- Olive's fight playlist holds twelve saved SoundCloud tracks.
+    local function long()
+        local net = station("off", 0)
+        local Library = net.Olive:Module("Library")
+        local tracks = {}
+        for index = 1, 12 do
+            tracks[index] = assert(Library:AddRemote(200 + index, "Boss " .. index, "", 60 + index))
+        end
+        local playlist = assert(Library:SavePlaylist("Bosses", tracks))
+        net.Olive.ns.Settings:Set("fightPlaylist", playlist.id)
+        net.Olive.ns.Settings:Set("fightMode", "boss")
+        net:Advance(2)
+        return net
+    end
+
+    local function tracksOf(songs)
+        local out = {}
+        for index, song in ipairs(songs) do
+            out[index] = song.track
+        end
+        return out
+    end
+
+    T.it("draws eight songs from all of it, and keeps to them while the station is on air", function()
+        local net = long()
+        local Fight = fight(net.Olive)
+        local mode, songs = Fight:Own()
+        T.equal(mode, 1)
+        T.equal(#songs, 8)
+        local seen = {}
+        for _, song in ipairs(songs) do
+            T.truthy(song.track > BASE + 200 and song.track <= BASE + 212, "a song of the playlist")
+            T.falsy(seen[song.track], "each one once")
+            seen[song.track] = true
+        end
+        local drawn = tracksOf(songs)
+        net.Olive:ClearSent()
+        net:Advance(130)
+        T.same(tracksOf(select(2, Fight:Own())), drawn, "the same eight, heartbeat after heartbeat")
+        local sent = assert(net.Olive:LastSent("F"))
+        local told = {}
+        for track in sent.tracks:gmatch("(%d+):%d+") do
+            told[#told + 1] = tonumber(track)
+        end
+        T.same(told, drawn, "and the room is told those")
+        local _, heard = fight(net.Mo):Of(net.Mo:Module("Station"):GetSession())
+        T.same(tracksOf(heard), drawn)
+        net:AssertNoErrors()
+    end)
+
+    T.it("is not cut off at its first eight songs", function()
+        local net = long()
+        local Fight = fight(net.Olive)
+        local beyond = false
+        -- Every station draws anew: over a few, songs past the eighth come up.
+        for _ = 1, 6 do
+            for _, song in ipairs(select(2, Fight:Own())) do
+                beyond = beyond or song.track > BASE + 208
+            end
+            Fight:Reset()
+        end
+        T.truthy(beyond)
+        net:AssertNoErrors()
+    end)
+
+    T.it("draws again when the playlist changes", function()
+        local net = long()
+        local Fight = fight(net.Olive)
+        local Library = net.Olive:Module("Library")
+        Fight:Own()
+        local before = Fight.draw.key
+        local tracks = {}
+        for index = 1, 10 do
+            tracks[index] = assert(Library:Get(BASE + 200 + index))
+        end
+        assert(Library:SavePlaylist("Bosses", tracks))
+        local _, songs = Fight:Own()
+        T.truthy(Fight.draw.key ~= before)
+        for _, song in ipairs(songs) do
+            T.truthy(song.track <= BASE + 210, "none of the songs that left the playlist")
+        end
         net:AssertNoErrors()
     end)
 end)

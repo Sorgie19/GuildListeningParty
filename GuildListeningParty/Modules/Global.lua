@@ -26,8 +26,12 @@ local Global = ns:NewModule("Global")
 local ROOM = Constants.GLOBAL_ROOM
 local LIST_KEY = "global.list"
 local TUNE_KEY = "global.tune"
+local AUTO_KEY = "global.auto"
 -- A list younger than this is shown as it is when the player looks again.
 local LIST_FRESH = 15
+-- A station picked for the player that did not answer is passed over for
+-- this long.
+local AUTO_RETRY = 300
 
 local function module(name)
     return ns:GetModule(name)
@@ -40,7 +44,8 @@ function Global:Initialize()
     self.watching = false -- the player looks at the list: it is kept fresh
     self.following = nil -- the station the app was last told to follow (0: none)
     self.followHello = nil -- the app session it was told in
-    self.pending = nil -- { id, key, at }: picked, its programme on its way
+    self.pending = nil -- { id, key, at, auto }: picked (auto: for the player), its programme on its way
+    self.unanswered = {} -- station number -> uptime: picked for the player, and silent
     self.names = {} -- DJ key -> SoundCloud name
     self.status = nil -- { station, result, listeners }: the player's own station
     self.counters = { received = 0, listed = 0 }
@@ -175,6 +180,8 @@ function Global:Refresh(maxAge, done)
             self.listState = "failed"
         end
         Events:Publish("GLOBAL_CHANGED")
+        -- Whoever asked: a player who hears nothing gets the busiest one.
+        self:PickListed()
         if done then
             done(ok)
         end
@@ -325,9 +332,11 @@ end
 
 --- The player tunes in to the global station numbered `id`. Its programme
 --- comes from the app a moment later, and it is heard as soon as it does.
---- Returns true, or false and why: "noapp", "onair" (the player is on air),
---- "unknown".
-function Global:Tune(id)
+--- With `automatic` it was picked for the player (see Auto): it is not
+--- their pick, so a station of their party or guild takes over from it,
+--- and when it does not answer nothing is said. Returns true, or false and
+--- why: "noapp", "onair" (the player is on air), "unknown".
+function Global:Tune(id, automatic)
     if not self:IsAvailable() then
         return false, "noapp"
     end
@@ -339,19 +348,24 @@ function Global:Tune(id)
     end
     local Station = module("Station")
     local key = Station.KeyOf(ROOM, id)
-    if not ns.Settings:Get("tunedIn") then
+    if not automatic and not ns.Settings:Get("tunedIn") then
         ns.Settings:Set("tunedIn", true)
     end
-    if Station:Knows(ROOM, id) then
+    if Station:Knows(ROOM, id) and not automatic then
         self.pending = nil
         return Station:TuneTo(key)
     end
-    self.pending = { id = id, key = key, at = Compat.Uptime() }
+    self.pending = { id = id, key = key, at = Compat.Uptime(), auto = automatic == true }
     self:SyncFollow()
     module("Scheduler"):Debounce(TUNE_KEY, Constants.GLOBAL_TUNE_WAIT, function()
         if self.pending and self.pending.key == key then
             self.pending = nil
-            ns.Logger:Print(ns.L.GLOBAL_MSG_NO_ANSWER)
+            if automatic then
+                -- Not the player's doing: passed over quietly for a while.
+                self.unanswered[id] = Compat.Uptime()
+            else
+                ns.Logger:Print(ns.L.GLOBAL_MSG_NO_ANSWER)
+            end
             self:SyncFollow()
             Events:Publish("GLOBAL_CHANGED")
         end
@@ -360,10 +374,109 @@ function Global:Tune(id)
     return true
 end
 
---- Whether the player picked the station kept under `key` and waits for it
---- (Modules/Station.lua tunes in to it the moment its programme arrives).
+--- Whether the station kept under `key` is the one picked and waited for
+--- (Modules/Station.lua tunes in to it the moment its programme arrives),
+--- and whether it was picked for the player and not by them.
 function Global:Claims(key)
-    return self.pending ~= nil and self.pending.key == key
+    local pending = self.pending
+    if pending and pending.key == key then
+        return true, pending.auto
+    end
+    return false, false
+end
+
+--- The station picked for the player is not wanted after all (a station of
+--- their own rooms came on first): it is let go.
+function Global:Abandon(key)
+    if self.pending and self.pending.key == key then
+        self.pending = nil
+        module("Scheduler"):CancelDebounce(TUNE_KEY)
+        self:SyncFollow()
+        Events:Publish("GLOBAL_CHANGED")
+    end
+end
+
+-------------------------------------------------------------------------------
+-- Picking for the player
+--
+-- A player who is tuned in hears the busiest station of their party and
+-- guild (Modules/Station.lua). When neither has one on air, the same holds
+-- for the global room: its busiest station is picked for them, unless they
+-- switched that off (setting "autoGlobal"). The website lists the stations
+-- busiest first, so it is the first of the list. Nothing tells a copy that
+-- a global station has begun: the list is asked for when a choice is due
+-- (Station:Choose) and then every GLOBAL_LIST_REFRESH seconds for as long
+-- as the player hears nothing. A station picked this way is not the
+-- player's pick: one of their own rooms takes over the moment it starts.
+-------------------------------------------------------------------------------
+
+--- Whether a global station should be picked for the player now: the app
+--- carries the room, they are tuned in and want one picked, and they
+--- neither hear a station nor are about to (on air, picking, settling).
+function Global:WantsAuto()
+    if not self:IsAvailable() or self.pending then
+        return false
+    end
+    if not ns.Settings:Get("tunedIn") or not ns.Settings:Get("autoGlobal") then
+        return false
+    end
+    local Booth, Station = module("Booth"), module("Station")
+    if Booth:IsOnAir() or Booth.checking then
+        return false
+    end
+    return Station:GetSession() == nil and not Station:IsSettling()
+end
+
+--- With a list in hand: the busiest station of it becomes the one heard,
+--- for a player who wants one picked (see WantsAuto). Returns whether one
+--- was picked.
+function Global:PickListed()
+    if self.listState ~= "ok" or not self:WantsAuto() then
+        return false
+    end
+    local now = Compat.Uptime()
+    for _, item in ipairs(self.list) do -- busiest first, as the website lists them
+        local silentAt = self.unanswered[item.station]
+        if not silentAt or now - silentAt >= AUTO_RETRY then
+            self.unanswered[item.station] = nil
+            return (self:Tune(item.station, true))
+        end
+    end
+    return false
+end
+
+--- A choice is due and nothing of the player's own rooms is on air: the
+--- list is asked for (unless it is fresh) and its busiest station picked.
+--- Returns whether the player wants one picked.
+function Global:Auto()
+    if not self:WantsAuto() then
+        return false
+    end
+    if not self:Refresh(LIST_FRESH) then
+        self:PickListed() -- a fresh list, or one on its way (picked when it comes)
+    end
+    return true
+end
+
+function Global:Enable()
+    module("Scheduler"):StartTicker(AUTO_KEY, Constants.GLOBAL_LIST_REFRESH, function()
+        self:Auto()
+    end)
+end
+
+function Global:OnSettingChanged(key, value)
+    if key == "autoGlobal" then
+        if value then
+            self:Auto()
+        else
+            -- No station picked for them any more: not the one on its way,
+            -- and not the one heard.
+            if self.pending and self.pending.auto then
+                self:Abandon(self.pending.key)
+            end
+            module("Station"):LeaveAutoGlobal()
+        end
+    end
 end
 
 --- Whether the global station kept under `key` is one this copy wants to
@@ -409,6 +522,9 @@ function Global:OnCompanionChanged()
         if self.watching and self.listState == "none" then
             self:Refresh()
         end
+        -- The app is here (now): a player who hears nothing may get the
+        -- busiest global station.
+        self:Auto()
     else
         -- No app to carry the room: what was heard of it is over.
         self.following, self.followHello, self.pending = nil, nil, nil
@@ -423,6 +539,7 @@ end
 
 function Global:Shutdown()
     module("Scheduler"):StopTicker(LIST_KEY)
+    module("Scheduler"):StopTicker(AUTO_KEY)
 end
 
 --- For /glp status.
@@ -432,6 +549,7 @@ function Global:Describe()
         available = self:IsAvailable(),
         following = self.following,
         pending = self.pending and self.pending.id or nil,
+        auto = ns.Settings:Get("autoGlobal"),
         listed = #self.list,
         listState = self.listState,
         status = status

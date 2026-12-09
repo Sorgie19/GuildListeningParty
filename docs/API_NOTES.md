@@ -101,6 +101,7 @@ closely songs start together. That has not been measured.
 | --- | --- | --- | --- | --- |
 | `C_ChatInfo.RegisterAddonMessagePrefix`, `SendAddonMessage(prefix, text, "GUILD")`, event `CHAT_MSG_ADDON` | All communication | UI; in live use by KB | High | Yes (two computers) |
 | `C_ChatInfo.InChatMessagingLockdown`, `C_RestrictedActions.IsAddOnRestrictionActive`, event `ADDON_RESTRICTION_STATE_CHANGED` | Knowing when messages are blocked | UI | High | Yes |
+| `C_ChatInfo.SendChatMessage(text, "GUILD")`, and `"PARTY"`, `"RAID"` | The invitation: one line in guild chat or in the group's chat, as the player, on their click or `/glp invite` (see [Things the addon never does](#things-the-addon-never-does)) | UI: documented for this client, in `tests/fixtures/forever_api.lua` | High (exists) / **unknown: posting in guild, party or raid chat from an addon has not been tried in the live game yet** | **Yes** (checklist UX10 to UX14) |
 | `issecretvalue`, `canaccessvalue` | Never touching a restricted value | UI | High | Yes |
 | event `LOADING_SCREEN_DISABLED` | Checking on the song after a loading screen | UI `LoadingScreenDocumentation.lua` | High | Yes |
 
@@ -115,7 +116,21 @@ players as `Name-Realm`.
 
 ## Things the addon never does
 
-Checked by `tests/test_api_usage.lua`: it never writes to a chat channel,
-never targets or inspects players, never reads positions, never hooks or
-replaces game functions, never evaluates text as code, contains no web
-address, and sends addon messages only to the guild.
+Checked by `tests/test_api_usage.lua`: it never targets or inspects players,
+never reads positions, never hooks or replaces game functions, never
+evaluates text as code, contains no web address, and sends addon messages
+only to the guild.
+
+It writes to a chat channel in exactly one place: the invitation
+(`Modules/Invite.lua`), one line asking people to come and listen. The line
+goes through `Compat.SendChat` in `Core/Compatibility.lua`, which uses
+`C_ChatInfo.SendChatMessage` and refuses anything but `GUILD`, `PARTY` and
+`RAID`: never a public channel, never a whisper. It is posted only when the
+player clicks Invite or types `/glp invite`, never by itself, and at most
+once a minute per chat. `tests/test_api_usage.lua` checks that this is the
+only place.
+
+`C_ChatInfo.SendChatMessage` is documented for this client (it is in the
+generated manifest, `tests/fixtures/forever_api.lua`), but posting in guild,
+party or raid chat from an addon has **not been tried in the live game
+yet**.

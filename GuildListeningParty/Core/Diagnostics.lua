@@ -333,6 +333,17 @@ function Diagnostics:BuildReport()
     )
     add("  messages received: %d, own station: %s", global.received, global.status or "-")
 
+    add("[Invitation]")
+    local invite = ns:GetModule("Invite"):Describe()
+    add(
+        "  the game lets addons post: %s, guild chat: %s (wait %d s), group chat: %s (wait %d s)",
+        yesNo(Compat.CanChat()),
+        invite.guild,
+        invite.waitGuild,
+        invite.party,
+        invite.waitParty
+    )
+
     add("[Clock]")
     add(
         "  realm second: %.0f, precise: %s, second changes seen: %d",

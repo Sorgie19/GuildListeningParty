@@ -10,18 +10,25 @@
 -- seconds), and goes back to the station when it is over. The station plays
 -- on meanwhile, and is rejoined where it has got to.
 --
--- The fight programme is the fight songs in order, over and over, from the
--- next whole realm second after the fight began: players in one raid see
--- the same pull, so they hear the same song at the same moment. Built-in
--- songs play through the game, SoundCloud songs through the companion app;
--- without the app those are left out, and with nothing left to play the
--- station plays on.
+-- The fight programme is the fight songs in a random order, over and over,
+-- from the next whole realm second after the fight began. Nobody can say
+-- which order during a fight, so each listener's copy works it out from
+-- what all of them know: the station's number and the half minute the fight
+-- began in (fightOrder). Players in one raid see the same pull, so they
+-- hear the same song at the same moment, and the next pull begins with
+-- another. Built-in songs play through the game, SoundCloud songs through
+-- the companion app; without the app those are left out, and with nothing
+-- left to play the station plays on.
+--
+-- A fight playlist longer than FIGHT_LIMIT is not cut off at its first
+-- songs: the host draws that many from all of it, anew for every station.
 --
 -- Only that an event happened is used, never what it carries: the payloads
 -- may be secret values.
 
 local _, ns = ...
 
+local Compat = ns.Compat
 local Constants = ns.Constants
 
 local Fight = ns:NewModule("Fight")
@@ -40,6 +47,7 @@ function Fight:Initialize()
     -- The host's side.
     self.beats = 0
     self.lastSent = nil -- what the room last heard: "<mode>;<songs>"
+    self.draw = nil -- the songs drawn from a long fight playlist: { key, tracks }
     -- The player's own fights.
     self.encounter = false -- a boss encounter is running
     self.inCombat = false
@@ -71,6 +79,34 @@ end
 -- The host's side
 -------------------------------------------------------------------------------
 
+--- The songs of the fight playlist that the station shares: all of them,
+--- or FIGHT_LIMIT drawn at random when it has more. The draw holds while
+--- the playlist stays as it is and the station is on air, so that the room
+--- is not told another list with every heartbeat.
+local function drawn(self, playlist)
+    local tracks = playlist.tracks
+    if #tracks <= Constants.FIGHT_LIMIT then
+        return tracks
+    end
+    local ids = {}
+    for index, track in ipairs(tracks) do
+        ids[index] = track.id
+    end
+    local key = playlist.id .. ":" .. table.concat(ids, ",")
+    if not self.draw or self.draw.key ~= key then
+        local pool, picked = {}, {}
+        for index, track in ipairs(tracks) do
+            pool[index] = track
+        end
+        for _ = 1, Constants.FIGHT_LIMIT do
+            local place = math.min(#pool, math.floor(Compat.Random() * #pool) + 1)
+            picked[#picked + 1] = table.remove(pool, place)
+        end
+        self.draw = { key = key, tracks = picked }
+    end
+    return self.draw.tracks
+end
+
 --- The player's own fight music, as their station announces it: the mode
 --- (0 off, 1 boss fights, 2 any combat) and the songs, a list of { track,
 --- duration }. Off when the fight playlist is gone or empty.
@@ -79,10 +115,8 @@ function Fight:Own()
     local playlist = module("Library"):GetPlaylist(ns.Settings:Get("fightPlaylist"))
     local songs = {}
     if mode > 0 and playlist then
-        for _, track in ipairs(playlist.tracks) do
-            if #songs < Constants.FIGHT_LIMIT then
-                songs[#songs + 1] = { track = track.id, duration = track.seconds }
-            end
+        for _, track in ipairs(drawn(self, playlist)) do
+            songs[#songs + 1] = { track = track.id, duration = track.seconds }
         end
     end
     if #songs == 0 then
@@ -138,6 +172,7 @@ end
 function Fight:Reset()
     self.beats = 0
     self.lastSent = nil
+    self.draw = nil -- the next station draws from a long playlist anew
     module("Scheduler"):CancelDebounce(SEND_KEY)
 end
 
@@ -190,6 +225,49 @@ local function playable(songs)
     return out
 end
 
+-- The game's own random numbers would give every listener another order,
+-- so a fight's order comes from two small sums that give the same on every
+-- computer (their products stay inside what a number holds exactly).
+local SCRAMBLE_PRIME = 67108859 -- the largest prime below 2^26
+
+--- A number from 0 to SCRAMBLE_PRIME - 1 that has nothing visibly to do
+--- with `value`: squared and added to, four times over. Two values next
+--- to each other (one half minute and the next) come out far apart.
+local function scramble(value)
+    local x = value % SCRAMBLE_PRIME
+    for round = 1, 4 do
+        x = (x * x + 2654435 + round) % SCRAMBLE_PRIME
+    end
+    return x
+end
+
+--- The next number of a sequence (Lehmer's generator, modulus 2^31 - 1).
+local function follow(state)
+    return (state * 48271) % 2147483647
+end
+
+--- `songs` in the order of the fight that began at realm time
+--- `startAt` on the station numbered `stationId`: shuffled, and the
+--- same way by every copy that is given the same three (docs/PROTOCOL.md,
+--- Fight music).
+local function fightOrder(songs, stationId, startAt)
+    local order = {}
+    for index, song in ipairs(songs) do
+        order[index] = song
+    end
+    if #order < 2 then
+        return order
+    end
+    local window = math.floor(startAt / Constants.FIGHT_SHUFFLE_WINDOW)
+    local state = scramble(stationId * 31 + window) + 1
+    for index = #order, 2, -1 do
+        state = follow(state)
+        local pick = state % index + 1
+        order[index], order[pick] = order[pick], order[index]
+    end
+    return order
+end
+
 --- A fight of the kind `kind` began ("boss": an encounter; "combat": a
 --- while in combat): the fight music of the station heard here starts, when
 --- it has some for that kind of fight that this copy can play.
@@ -206,7 +284,11 @@ local function begin(self, kind)
     if wanted == "off" or (kind == "combat" and wanted ~= "combat") then
         return false
     end
-    songs = playable(songs)
+    -- The next whole realm second: the same for everyone in the pull.
+    local startAt = math.floor(module("Clock"):Now()) + 1
+    -- Shuffled before what cannot play here is left out, so that copies
+    -- with and without the companion app keep to the same order.
+    songs = playable(fightOrder(songs, session.id, startAt))
     if #songs == 0 then
         self.counters.nothing = self.counters.nothing + 1
         return false -- nothing this copy can play: the station plays on
@@ -219,8 +301,7 @@ local function begin(self, kind)
         station = session.key,
         mode = wanted,
         songs = songs,
-        -- The next whole realm second: the same for everyone in the pull.
-        startAt = math.floor(module("Clock"):Now()) + 1,
+        startAt = startAt,
         cycle = cycle,
     }
     self.counters.fights = self.counters.fights + 1

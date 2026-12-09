@@ -86,6 +86,7 @@ local GLYPHS = {
     minus = { { 4, 8, 12, 8 } },
     plus = { { 8, 3, 8, 13 }, { 3, 8, 13, 8 } },
     chevron = { { 4, 6, 8, 10 }, { 8, 10, 12, 6 } },
+    right = { { 6, 4, 10, 8 }, { 10, 8, 6, 12 } },
     up = { { 4, 10, 8, 6 }, { 8, 6, 12, 10 } },
     down = { { 4, 6, 8, 10 }, { 8, 10, 12, 6 } },
     check = { { 3.5, 8.5, 6.5, 11.5 }, { 6.5, 11.5, 12.5, 4.5 } },
@@ -103,6 +104,20 @@ local GLYPHS = {
         { 13, 8, 11, 12 },
     },
     sliders = { { 2, 5, 14, 5 }, { 2, 11, 14, 11 }, { 10, 3, 10, 7 }, { 5, 9, 5, 13 } },
+    -- A microphone: the player's own station.
+    mic = {
+        { 6, 2, 10, 2 },
+        { 10, 2, 10, 8 },
+        { 10, 8, 6, 8 },
+        { 6, 8, 6, 2 },
+        { 3.5, 7, 3.5, 9 },
+        { 3.5, 9, 6, 11 },
+        { 6, 11, 10, 11 },
+        { 10, 11, 12.5, 9 },
+        { 12.5, 9, 12.5, 7 },
+        { 8, 11, 8, 14 },
+        { 5, 14, 11, 14 },
+    },
     external = {
         { 9, 3, 13, 3 },
         { 13, 3, 13, 7 },
@@ -231,10 +246,19 @@ local BUTTON_STYLES = {
         hoverBorder = "red",
         text = "red",
     },
+    -- A quiet bordered button: one of many, as on the rows of a list.
+    outline = {
+        fill = false,
+        hoverFill = "panelRaised",
+        border = "border",
+        hoverBorder = "accent",
+        text = "textDim",
+        hoverText = "text",
+    },
 }
 
 --- A flat, square push button. Supports a style (SetStyle: "secondary",
---- the default, "primary", "ghost" or "danger"), a highlighted state
+--- the default, "primary", "ghost", "danger" or "outline"), a highlighted state
 --- (SetActive), a disabled state (SetUsable), a glyph instead of or before
 --- the text (SetGlyph) and an optional tooltip (SetTip).
 function UI.Button(parent, text, width, height, onClick)
@@ -790,7 +814,10 @@ function UI.List(parent, rowHeight, createRow, updateRow)
         if not height or height <= 0 then
             height = self.fallbackHeight or (rowHeight * 8)
         end
-        return math.max(1, math.floor(height / rowHeight)), height
+        -- The game reports a height a hair under what was asked for (39.99
+        -- for two rows of 20): without the pixel of slack, a list made to
+        -- fit its rows exactly shows one row fewer and a scroll bar.
+        return math.max(1, math.floor((height + 1) / rowHeight)), height
     end
 
     function list:Refresh()
@@ -993,7 +1020,8 @@ end
 
 --- A page link in a window's sidebar: a glyph, a label and a count on the
 --- right. The page showing has a raised fill, an accent bar on its left
---- edge and an accent glyph (SetActive).
+--- edge and an accent glyph (SetActive). SetTip gives it a tooltip that
+--- says what the page is for.
 function UI.NavButton(parent, glyph, text, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetHeight(28)
@@ -1024,9 +1052,11 @@ function UI.NavButton(parent, glyph, text, onClick)
     end
     button:SetScript("OnEnter", function(self)
         paint(self, true)
+        UI.ShowTooltip(self, self.tipTitle, self.tipText)
     end)
     button:SetScript("OnLeave", function(self)
         paint(self, false)
+        UI.HideTooltip()
     end)
     button:SetScript("OnClick", function(self)
         UI.ClickSound(true)
@@ -1034,6 +1064,9 @@ function UI.NavButton(parent, glyph, text, onClick)
             onClick(self)
         end
     end)
+    function button:SetTip(title, body)
+        self.tipTitle, self.tipText = title, body
+    end
     function button:SetActive(active)
         self.active = active and true or false
         paint(self, false)
@@ -1041,8 +1074,10 @@ function UI.NavButton(parent, glyph, text, onClick)
     function button:SetLabel(value)
         self.label:SetText(value)
     end
-    function button:SetBadge(value)
+    --- The text at the right: a count, or a word in `colorName`.
+    function button:SetBadge(value, colorName)
         self.badge:SetText(value or "")
+        self.badge:SetTextColor(Theme.Color(colorName or "textFaint"))
     end
     paint(button, false)
     return button

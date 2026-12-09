@@ -622,7 +622,7 @@ T.describe("Seek: slash commands", function()
         T.truthy(ctx:Said("No song is on."))
         ctx:Slash("dj")
         ctx:Slash("seek 0:30")
-        T.truthy(ctx:Said("Go on air first"))
+        T.truthy(ctx:Said("Start your station first"))
         ctx:AssertNoErrors()
     end)
 

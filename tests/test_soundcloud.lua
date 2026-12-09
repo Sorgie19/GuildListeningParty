@@ -608,13 +608,13 @@ T.describe("SoundCloud tracks: saved playlists and somebody's likes", function()
         ctx:AssertNoErrors()
     end)
 
-    T.it("lists saved playlists in the booth and the Music page, and deletes one from there", function()
+    T.it("lists saved playlists on My station and the Music page, and deletes one from there", function()
         local ctx = paste("https://soundcloud.com/forss", "save", 6, "Forss", LIKES, true)
         local id = ctx:DB().scPlaylists[1].id
-        ctx.ns.UI:ShowPage("now")
+        ctx.ns.UI:ShowPage("dj")
         ctx.wow:Advance(0.2)
         local names = {}
-        for _, option in ipairs(ctx.ns.UI.window.pages.now.booth.playlist.button:GetOptions()) do
+        for _, option in ipairs(ctx.ns.UI.window.pages.dj.booth.playlist.button:GetOptions()) do
             names[#names + 1] = option.text
         end
         T.contains(table.concat(names, ","), "Forss's Likes")

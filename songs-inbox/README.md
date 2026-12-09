@@ -27,7 +27,8 @@ node scripts/library.mjs playlist new "Calm" 1 2 3
 node scripts/library.mjs playlist
 ```
 
-The DJ picks a playlist in the booth; "After each song" then stays inside it.
+The DJ picks a playlist on the My station page; "After each song" then stays
+inside it.
 
 Only add music you are allowed to redistribute: shipping a song in the addon
 hands a copy of the file to everyone who installs it.

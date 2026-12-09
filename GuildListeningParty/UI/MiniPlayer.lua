@@ -85,6 +85,7 @@ local function build()
         end
     end)
     frame.tune:SetPoint("RIGHT", frame.open, "LEFT", -6, 0)
+    UI.TuneTip(frame.tune)
 
     frame.volumeControls = UI.VolumeControls(frame)
     frame.volumeControls.mute:SetPoint("RIGHT", frame.tune, "LEFT", -10, 0)

@@ -1,9 +1,12 @@
 -- Guild Listening Party: the Now Playing page of the main window.
 --
--- Top: what is on air, how far it has got, and the listener's own controls
--- (tune in or out, SoundCloud volume). Below, side by side: the DJ booth,
--- shown only to somebody who may DJ, and what comes next (for the DJ, the
--- song requests to answer and the queue, which they can reorder).
+-- The page for listening. Top: what is on air, how far it has got, and the
+-- listener's own controls (tune in or out, vote to skip, SoundCloud
+-- volume). Under the progress bar, one line says why the player hears what
+-- they hear, or nothing, after the button that puts it right. Below: what
+-- comes next, and who else listens to this station.
+--
+-- Everything a DJ sets is on the My station page (UI/MyStation.lua).
 
 local _, ns = ...
 
@@ -15,13 +18,122 @@ local L = ns.L
 -- The SoundCloud volume: a slider from 0 to 100, five a notch of the mouse wheel.
 local VOLUME_WIDTH = 90
 local VOLUME_WHEEL_STEP = 5
-local BOOTH_WIDTH = 290
 -- The cover tile beside the song, and the space around the page.
 local COVER = 112
 local PAD = 16
+-- The button that puts the sound right, before the line under the bar.
+local FIX_WIDTH = 104
+local LISTENER_ROW = 24
+local GLOBAL = "global"
 
 local function module(name)
     return ns:GetModule(name)
+end
+
+-------------------------------------------------------------------------------
+-- Why it is quiet, and what puts it right
+-------------------------------------------------------------------------------
+
+-- The buttons that clear what stands between the player and the sound.
+-- ("tune" has none of its own: the Tune in button is right below the line,
+-- and is drawn as the main action instead.)
+local FIXES = {
+    unmute = {
+        label = "FIX_UNMUTE",
+        tip = "FIX_UNMUTE_TIP",
+        run = function()
+            ns.Settings:Set("muted", false)
+        end,
+    },
+    volume = {
+        label = "FIX_VOLUME",
+        tip = "FIX_VOLUME_TIP",
+        run = function()
+            ns.Settings:Set("volume", ns.Constants.DEFAULT_VOLUME)
+        end,
+    },
+    app = {
+        label = "WELCOME_GET_APP",
+        tip = "WELCOME_GET_APP_TIP",
+        style = "primary",
+        run = function()
+            UI:ShowAppLink()
+        end,
+    },
+    stations = {
+        label = "FIX_STATIONS",
+        tip = "FIX_STATIONS_TIP",
+        run = function()
+            UI:ShowPage("stations")
+        end,
+    },
+    start = {
+        label = "FIX_START",
+        tip = "FIX_START_TIP",
+        run = function()
+            UI:ShowPage("dj")
+        end,
+    },
+}
+
+--- The line under the bar: why the player hears what they hear, or
+--- nothing. Returns the text, the key of what puts it right when a click
+--- can (a key of FIXES, or "tune"), and whether it is a warning: something
+--- is on and the player does not hear it.
+function UI.QuietFor(view, booth)
+    local status = view.status
+    if status == "playing" then
+        -- The SoundCloud volume is the player's own, and easy to forget.
+        if view.remote and ns.Settings:Get("muted") then
+            return L.HINT_MUTED, "unmute", true
+        elseif view.remote and (ns.Settings:Get("volume") or 0) <= 0 then
+            return L.HINT_VOLUME_ZERO, "volume", true
+        elseif view.behind then
+            return L.HINT_BEHIND
+        end
+        return booth.canSeek and L.HINT_SEEK or ""
+    elseif status == "refused" then
+        if view.note == "nocompanion" then
+            return L.HINT_NO_COMPANION, "app", true
+        elseif view.note == "unavailable" then
+            return L.HINT_UNAVAILABLE, nil, true
+        end
+        return string.format(L.HINT_REFUSED, ns.Settings:Get("channel")), nil, true
+    elseif status == "joining" then
+        return string.format(L.HINT_JOINING, math.max(1, math.ceil(view.joinIn or 0)))
+    elseif status == "waiting" then
+        if view.nextIn then
+            return string.format(L.HINT_WAITING_NEXT, Util.FormatDuration(math.ceil(view.nextIn)))
+        end
+        return L.HINT_WAITING
+    elseif status == "missing" then
+        return L.HINT_MISSING, nil, true
+    elseif status == "starting" then
+        local wait = math.max(1, math.ceil(view.startsIn or 0))
+        if view.startsAt then
+            return string.format(L.HINT_STARTING_AT, Util.FormatDuration(view.startsAt), wait)
+        end
+        return string.format(L.HINT_STARTING, wait)
+    elseif status == "tunedout" then
+        return L.HINT_TUNED_OUT, "tune", true
+    elseif status == "idle" then
+        return L.HINT_IDLE
+    end
+    -- Nobody is on air here.
+    if not view.tunedIn then
+        return L.HINT_TUNED_OUT_OFF_AIR, "tune"
+    elseif view.choosing then
+        return L.HINT_OFF_AIR
+    elseif module("Global"):IsAvailable() then
+        -- There may be a global station to hear: the Stations page lists them.
+        return L.HINT_OFF_AIR, "stations"
+    end
+    return L.HINT_OFF_AIR, booth.canDJ and "start" or nil
+end
+
+--- The line alone.
+function UI.HintFor(view, booth)
+    return (UI.QuietFor(view, booth))
 end
 
 -------------------------------------------------------------------------------
@@ -44,7 +156,7 @@ local function buildCard(page)
     card.dot:SetPoint("TOPLEFT", card.cover, "TOPRIGHT", PAD, -4)
     card.status = UI.Label(card, "button", "", "textDim")
     card.status:SetPoint("LEFT", card.dot, "RIGHT", 7, 0)
-    card.status:SetPoint("RIGHT", card, "RIGHT", -110, 0)
+    card.status:SetPoint("RIGHT", card, "RIGHT", -120, 0)
     card.status:SetWordWrap(false)
 
     -- A SoundCloud track links to its page there: the uploader gets the
@@ -59,13 +171,6 @@ local function buildCard(page)
     card.open:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, 3)
     card.open:SetTip(L.NOW_OPEN, L.NOW_OPEN_TIP)
     card.open:Hide()
-    card.getApp = UI.Button(card, L.WELCOME_GET_APP, 120, 20, function()
-        UI:ShowAppLink()
-    end)
-    card.getApp:SetStyle("primary")
-    card.getApp:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, 3)
-    card.getApp:SetTip(L.WELCOME_GET_APP, L.WELCOME_GET_APP_TIP)
-    card.getApp:Hide()
 
     card.title = UI.Label(card, "display", "")
     card.title:SetPoint("TOPLEFT", card.dot, "BOTTOMLEFT", 0, -9)
@@ -114,49 +219,22 @@ local function buildCard(page)
     card.time:SetPoint("TOPRIGHT", card.bar, "BOTTOMRIGHT", 0, -6)
     card.time:SetJustifyH("RIGHT")
 
+    -- What puts the sound right, before the line that says what is wrong
+    -- (clear of the zone around the bar that the DJ clicks to jump).
+    card.fix = UI.Button(card, "", FIX_WIDTH, 16, function()
+        local fix = FIXES[card.fixKey or ""]
+        if fix then
+            fix.run()
+        end
+    end)
+    card.fix:SetPoint("TOPLEFT", card.bar, "BOTTOMLEFT", 0, -5)
+    card.fix:Hide()
+
     card.hint = UI.Label(card, "small", "", "textFaint")
     card.hint:SetPoint("TOPLEFT", card.bar, "BOTTOMLEFT", 0, -6)
     card.hint:SetPoint("RIGHT", card.time, "LEFT", -8, 0)
     card.hint:SetWordWrap(false)
     return card
-end
-
---- The line under the bar: why the player hears what they hear, or nothing.
-function UI.HintFor(view, booth)
-    local status = view.status
-    if status == "playing" then
-        if view.behind then
-            return L.HINT_BEHIND
-        end
-        return booth.canSeek and L.HINT_SEEK or ""
-    elseif status == "refused" then
-        if view.note == "nocompanion" then
-            return L.HINT_NO_COMPANION
-        elseif view.note == "unavailable" then
-            return L.HINT_UNAVAILABLE
-        end
-        return string.format(L.HINT_REFUSED, ns.Settings:Get("channel"))
-    elseif status == "joining" then
-        return string.format(L.HINT_JOINING, math.max(1, math.ceil(view.joinIn or 0)))
-    elseif status == "waiting" then
-        if view.nextIn then
-            return string.format(L.HINT_WAITING_NEXT, Util.FormatDuration(math.ceil(view.nextIn)))
-        end
-        return L.HINT_WAITING
-    elseif status == "missing" then
-        return L.HINT_MISSING
-    elseif status == "starting" then
-        local wait = math.max(1, math.ceil(view.startsIn or 0))
-        if view.startsAt then
-            return string.format(L.HINT_STARTING_AT, Util.FormatDuration(view.startsAt), wait)
-        end
-        return string.format(L.HINT_STARTING, wait)
-    elseif status == "tunedout" then
-        return L.HINT_TUNED_OUT
-    elseif status == "idle" then
-        return L.HINT_IDLE
-    end
-    return L.HINT_OFF_AIR
 end
 
 --- Which station is heard, and who is on air, in a few words.
@@ -231,21 +309,50 @@ local function refreshCard(card, view, booth)
         card.bar:SetProgress(0)
         card.time:SetText("")
     end
-    card.hint:SetText(UI.HintFor(view, booth))
+
+    -- The line under the bar, and the button that puts things right.
+    local hint, fixKey, warning = UI.QuietFor(view, booth)
+    card.hint:SetText(hint)
+    card.hint:SetTextColor(Theme.Color(warning and "warn" or "textFaint"))
+    card.quiet = fixKey
+    local fix = FIXES[fixKey or ""]
+    local key = fix and fixKey or nil
+    if card.fixKey ~= key then
+        card.fixKey = key
+        card.fix:SetShown(fix ~= nil)
+        if fix then
+            card.fix:SetLabel(L[fix.label])
+            card.fix:SetStyle(fix.style or "secondary")
+            card.fix:SetTip(L[fix.label], L[fix.tip])
+        end
+        -- The line starts after the button, when there is one.
+        card.hint:ClearAllPoints()
+        card.hint:SetPoint("TOPLEFT", card.bar, "BOTTOMLEFT", fix and FIX_WIDTH + 8 or 0, -6)
+        card.hint:SetPoint("RIGHT", card.time, "LEFT", -8, 0)
+    end
+
     card.seek.duration = view.duration
     card.seek.remote = view.remote
     card.seek:SetShown(booth.canSeek and view.duration ~= nil)
-    local ready = module("Companion"):IsReady()
-    card.open:SetShown(view.remote == true and ready)
-    card.getApp:SetShown(view.remote == true and not ready)
+    card.open:SetShown(view.remote == true and module("Companion"):IsReady())
 end
 
 -------------------------------------------------------------------------------
 -- The listener's controls
 -------------------------------------------------------------------------------
 
---- Tune in/out and the SoundCloud volume, for any frame: the page and the
---- mini player share them. Returns the controls.
+--- Gives a Tune in / Tune out button its tooltip: what a click would do
+--- now. The page and the mini player share it.
+function UI.TuneTip(button)
+    button:SetTip(function()
+        return module("Station"):IsTunedIn() and L.TUNE_OUT or L.TUNE_IN
+    end, function()
+        return module("Station"):IsTunedIn() and L.TUNE_OUT_TIP or L.TUNE_IN_TIP
+    end)
+end
+
+--- The SoundCloud volume, for any frame: the page and the mini player
+--- share it. Returns the controls.
 function UI.VolumeControls(parent)
     local Settings = ns.Settings
     local controls = {}
@@ -316,444 +423,32 @@ function UI.RefreshVolume(controls)
 end
 
 -------------------------------------------------------------------------------
--- The DJ booth
--------------------------------------------------------------------------------
-
---- The rooms the player could play for: their guild, the party they are
---- in, and the global room while the companion app carries it (and the one
---- picked, whatever it is).
-local function roomOptions()
-    local Booth = module("Booth")
-    local picked = Booth:GetRoom()
-    local options = {}
-    if Booth:GetTier("guild") > 0 or picked == "guild" then
-        options[#options + 1] = { value = "guild", text = L.ROOM_GUILD }
-    end
-    if Booth:GetTier("party") > 0 or picked == "party" then
-        options[#options + 1] = { value = "party", text = L.ROOM_PARTY }
-    end
-    if module("Global"):IsAvailable() or picked == "global" then
-        options[#options + 1] = { value = "global", text = L.ROOM_GLOBAL }
-    end
-    return options
-end
-
-local function skipOptions()
-    return {
-        { value = "off", text = L.SKIP_OFF },
-        { value = "half", text = L.SKIP_HALF },
-        { value = "twothirds", text = L.SKIP_TWOTHIRDS },
-    }
-end
-
-local function autoplayOptions()
-    return {
-        { value = "order", text = L.AUTOPLAY_ORDER },
-        { value = "shuffle", text = L.AUTOPLAY_SHUFFLE },
-        { value = "off", text = L.AUTOPLAY_OFF },
-    }
-end
-
---- "All songs", then every playlist: the song list's, then those saved from
---- SoundCloud.
-function UI.PlaylistOptions()
-    local options = { { value = 0, text = L.PLAYLIST_ALL } }
-    for _, playlist in ipairs(module("Library"):GetPlaylists()) do
-        options[#options + 1] = { value = playlist.id, text = playlist.name }
-    end
-    return options
-end
-
-local function buildBooth(page, anchor)
-    local box = UI.Box(page)
-    box:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -14)
-    box:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", PAD, 14)
-    box:SetWidth(BOOTH_WIDTH)
-
-    box.header = UI.Section(box, L.BOOTH_TITLE, BOOTH_WIDTH - 20)
-    box.header:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -10)
-
-    box.hint = UI.Label(box, "small", "", "textDim")
-    box.hint:SetPoint("TOPLEFT", box.header, "BOTTOMLEFT", 0, -12)
-    box.hint:SetPoint("RIGHT", box, "RIGHT", -10, 0)
-    box.hint:SetWordWrap(true)
-    box.hint:SetJustifyV("TOP")
-
-    box.air = UI.Button(box, "", 106, 22, function()
-        -- A name still being typed goes on air with the station.
-        if box.name:IsShown() then
-            box.name.keep()
-        end
-        ns.SlashCommands.ToggleAir()
-    end)
-    box.air:SetPoint("TOPLEFT", box.header, "BOTTOMLEFT", 0, -12)
-
-    box.skip = UI.Button(box, L.BOOTH_SKIP, 76, 22, function()
-        ns.SlashCommands.BoothResult(module("Booth"):Skip())
-    end)
-    box.skip:SetPoint("LEFT", box.air, "RIGHT", 6, 0)
-    box.skip:SetTip(L.BOOTH_SKIP, L.BOOTH_SKIP_TIP)
-
-    box.stop = UI.Button(box, L.BOOTH_STOP, 76, 22, function()
-        ns.SlashCommands.BoothResult(module("Booth"):Stop())
-    end)
-    box.stop:SetPoint("LEFT", box.skip, "RIGHT", 6, 0)
-    box.stop:SetTip(L.BOOTH_STOP, L.BOOTH_STOP_TIP)
-
-    local rowWidth = BOOTH_WIDTH - 20
-    -- Shown only to somebody who could play for either: their guild or the
-    -- party they are in.
-    box.room = UI.LabeledDropdown(box, L.BOOTH_ROOM, roomOptions, function()
-        return module("Booth"):GetRoom()
-    end, function(value)
-        ns.Settings:Set("djRoom", value)
-    end, rowWidth, 150)
-    box.room:SetTip(L.BOOTH_ROOM, L.BOOTH_ROOM_TIP)
-    box.room:Hide()
-    box.roomShown = false
-
-    -- A guild station has a name, which its DJ may change at any time (a
-    -- party's station plays as it always did).
-    box.name = CreateFrame("Frame", nil, box)
-    box.name:SetSize(rowWidth, 22)
-    box.name.label = UI.Label(box.name, "small", L.BOOTH_NAME)
-    box.name.label:SetPoint("LEFT", box.name, "LEFT", 0, 0)
-    box.name.box = UI.TextBox(box.name, 150, ns.Constants.STATION_NAME_BYTES, "")
-    box.name.box:SetPoint("RIGHT", box.name, "RIGHT", 0, 0)
-    -- What was typed is kept however the player leaves the box: Enter,
-    -- clicking elsewhere, or clicking "Start my station" straight away
-    -- (players rarely press Enter first). Escape puts the saved name back.
-    local function keepName(self)
-        if self.cancelled then
-            self.cancelled = nil
-        else
-            local typed = self:GetText() or ""
-            if typed ~= ns.Settings:Get("stationName") then
-                module("Booth"):SetStationName(typed)
-            end
-        end
-        self:SetText(ns.Settings:Get("stationName"))
-    end
-    box.name.keep = function()
-        local field = box.name.box
-        if field:HasFocus() then
-            field:ClearFocus() -- keeps it, through OnEditFocusLost
-        else
-            keepName(field)
-        end
-    end
-    box.name.box:SetScript("OnEnterPressed", function(self)
-        keepName(self)
-        self:ClearFocus()
-    end)
-    box.name.box:SetScript("OnEscapePressed", function(self)
-        self.cancelled = self:HasFocus()
-        self:ClearFocus()
-    end)
-    -- After the text box's own handling (its border and hint).
-    local focusLost = box.name.box:GetScript("OnEditFocusLost")
-    box.name.box:SetScript("OnEditFocusLost", function(self)
-        if focusLost then
-            focusLost(self)
-        end
-        keepName(self)
-    end)
-    box.name.box:SetScript("OnEnter", function(self)
-        UI.ShowTooltip(self, L.BOOTH_NAME, L.BOOTH_NAME_TIP)
-    end)
-    box.name.box:SetScript("OnLeave", function()
-        UI.HideTooltip()
-    end)
-    box.name:Hide()
-
-    box.playlist = UI.LabeledDropdown(box, L.BOOTH_PLAYLIST, UI.PlaylistOptions, function()
-        local playlist = module("Library"):GetPlaylist(ns.Settings:Get("playlist"))
-        return playlist and playlist.id or 0
-    end, function(value)
-        ns.Settings:Set("playlist", value)
-    end, rowWidth, 150)
-    box.playlist:SetPoint("TOPLEFT", box.air, "BOTTOMLEFT", 0, -10)
-    box.playlist:SetTip(L.BOOTH_PLAYLIST, L.BOOTH_PLAYLIST_TIP)
-
-    box.autoplay = UI.LabeledDropdown(box, L.BOOTH_AUTOPLAY, autoplayOptions(), function()
-        return ns.Settings:Get("autoplay")
-    end, function(value)
-        ns.Settings:Set("autoplay", value)
-    end, rowWidth, 150)
-    box.autoplay:SetPoint("TOPLEFT", box.playlist, "BOTTOMLEFT", 0, -6)
-    box.autoplay:SetTip(L.BOOTH_AUTOPLAY, L.BOOTH_AUTOPLAY_TIP)
-
-    box.skipVotes = UI.LabeledDropdown(box, L.BOOTH_SKIP_VOTES, skipOptions(), function()
-        return ns.Settings:Get("skipVotes")
-    end, function(value)
-        ns.Settings:Set("skipVotes", value)
-    end, rowWidth, 150)
-    box.skipVotes:SetPoint("TOPLEFT", box.autoplay, "BOTTOMLEFT", 0, -6)
-    box.skipVotes:SetTip(L.BOOTH_SKIP_VOTES, L.BOOTH_SKIP_VOTES_TIP)
-
-    box.next = UI.Label(box, "small", "", "textDim")
-    box.next:SetPoint("TOPLEFT", box.skipVotes, "BOTTOMLEFT", 0, -10)
-    box.next:SetPoint("RIGHT", box, "RIGHT", -10, 0)
-    box.next:SetWordWrap(true)
-    box.next:SetJustifyV("TOP")
-    return box
-end
-
-local function refreshBooth(box, booth)
-    local shown = booth.canDJ or booth.onAir
-    local guild = booth.room == "guild"
-    local global = booth.room == "global"
-    -- The "Play for" row comes and goes with the choice it offers (also for
-    -- a player who picked the global room but cannot go on air there yet:
-    -- they may pick another), and the name with the guild and global rooms.
-    local offered = 0
-    for _, open in pairs(booth.rooms) do
-        offered = offered + (open and 1 or 0)
-    end
-    local pickRoom = (shown or global) and offered >= 2
-    local naming = shown and (guild or global)
-    local layout = tostring(pickRoom) .. tostring(naming)
-    if box.layout ~= layout then
-        box.layout = layout
-        box.roomShown = pickRoom
-        box.room:SetShown(pickRoom)
-        box.name:SetShown(naming)
-        local above, gap = box.air, -10
-        for _, row in ipairs({ pickRoom and box.room or false, naming and box.name or false, box.playlist }) do
-            if row then
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, gap)
-                above, gap = row, -6
-            end
-        end
-    end
-    for _, control in ipairs({ box.air, box.stop, box.skip, box.playlist, box.autoplay, box.next }) do
-        control:SetShown(shown)
-    end
-    -- A global station takes no votes.
-    box.skipVotes:SetShown(shown and not global)
-    box.hint:SetShown(not shown)
-    if not shown then
-        local hint = L.BOOTH_HINT_NO_RANK
-        if booth.reason == "signin" then
-            hint = L.BOOTH_HINT_GLOBAL_SIGNIN
-        elseif booth.reason == "noapp" then
-            hint = L.BOOTH_HINT_GLOBAL_NOAPP
-        elseif booth.reason == "noguild" then
-            hint = L.BOOTH_HINT_NOWHERE
-        end
-        box.hint:SetText(hint)
-        if pickRoom then
-            box.room:Refresh()
-            box.room.button:SetUsable(true)
-        end
-        return
-    end
-    if pickRoom then
-        box.room:Refresh()
-        -- A station stays with the room it began in.
-        box.room.button:SetUsable(not booth.onAir and not booth.checking)
-    end
-    if naming then
-        local field = box.name.box
-        field.hint:SetText(booth.defaultName)
-        if not field:HasFocus() then
-            field:SetText(ns.Settings:Get("stationName"))
-        end
-    end
-    if booth.onAir then
-        box.air:SetLabel(global and L.BOOTH_END_GLOBAL or guild and L.BOOTH_END_STATION or L.BOOTH_GO_OFF_AIR)
-    elseif booth.checking then
-        box.air:SetLabel(L.BOOTH_CHECKING)
-    else
-        box.air:SetLabel(global and L.BOOTH_START_GLOBAL or guild and L.BOOTH_START_STATION or L.BOOTH_GO_ON_AIR)
-    end
-    -- Going on air is the main action; ending the station is a red one.
-    box.air:SetStyle(booth.onAir and "danger" or "primary")
-    box.air:SetUsable(not booth.checking and not booth.full)
-    box.stop:SetUsable(booth.onAir and booth.trackId ~= 0)
-    box.skip:SetUsable(booth.onAir)
-    box.playlist:Refresh()
-    box.autoplay:Refresh()
-    box.skipVotes:Refresh()
-
-    local text
-    if booth.onAir and global then
-        text = string.format(L.BOOTH_ON_AIR_GLOBAL_HINT, booth.listeners or 0)
-    elseif booth.onAir then
-        text = L.BOOTH_ON_AIR_HINT
-        if booth.votes and booth.votes > 0 then
-            text = string.format(L.BOOTH_VOTES, booth.votes, booth.voteOf)
-        end
-    elseif global then
-        text = L.BOOTH_NEXT_OFF_AIR_GLOBAL
-    elseif not guild then
-        text = L.BOOTH_NEXT_OFF_AIR_PARTY
-    elseif booth.full then
-        text = L.BOOTH_NEXT_FULL
-    else
-        text = booth.tier == 1 and L.BOOTH_NEXT_OPEN_DECKS or L.BOOTH_NEXT_OFF_AIR
-    end
-    box.next:SetText(text)
-end
-
--------------------------------------------------------------------------------
 -- Up next
 -------------------------------------------------------------------------------
 
---- The songs listeners asked for, with the DJ's three answers.
-local function createRequestRow(list)
-    local row = CreateFrame("Frame", nil, list)
-    local function answer(outcome)
-        return function()
-            if row.item then
-                ns.SlashCommands.AnswerRequest(row.item.key, outcome)
-            end
-        end
-    end
-    row.decline = UI.Button(row, L.REQUEST_DECLINE, 50, 16, answer("declined"))
-    row.decline:SetStyle("ghost")
-    row.decline:SetPoint("RIGHT", row, "RIGHT", -2, 0)
-    row.decline:SetTip(L.REQUEST_DECLINE, L.REQUEST_DECLINE_TIP)
-    row.playNext = UI.Button(row, L.REQUEST_NEXT, 38, 16, answer("next"))
-    row.playNext:SetStyle("primary")
-    row.playNext:SetPoint("RIGHT", row.decline, "LEFT", -3, 0)
-    row.playNext:SetTip(L.REQUEST_NEXT, L.REQUEST_NEXT_TIP)
-    row.add = UI.Button(row, L.REQUEST_ADD, 44, 16, answer("queued"))
-    row.add:SetPoint("RIGHT", row.playNext, "LEFT", -3, 0)
-    row.add:SetTip(L.REQUEST_ADD, L.REQUEST_ADD_TIP)
-
-    row.title = UI.Label(row, "small", "")
-    row.title:SetPoint("LEFT", row, "LEFT", 4, 0)
-    row.title:SetPoint("RIGHT", row.add, "LEFT", -6, 0)
-    row.title:SetWordWrap(false)
-    return row
-end
-
-local function updateRequestRow(row, request)
-    row.item = request
-    local text = request.title
-    if request.artist ~= "" then
-        text = text .. "  " .. Theme.Colorize(request.artist, "textDim")
-    end
-    row.title:SetText(text .. "  " .. Theme.Colorize(string.format(L.REQUEST_FROM, request.name), "textFaint"))
-end
-
-local function createQueueRow(list)
-    local row = CreateFrame("Frame", nil, list)
-    row.list = list
-    row.index = UI.Label(row, "small", "", "textDim")
-    row.index:SetPoint("LEFT", row, "LEFT", 4, 0)
-    row.index:SetWidth(20)
-    row.index:SetJustifyH("RIGHT")
-
-    row.remove = UI.Button(row, "", 18, 16, function()
-        if row.place then
-            module("Booth"):RemoveQueued(row.place)
-        end
-    end)
-    row.remove:SetStyle("ghost"):SetGlyph("close", 10)
-    row.remove:SetPoint("RIGHT", row, "RIGHT", -2, 0)
-    row.remove:SetTip(L.QUEUE_REMOVE_TIP)
-    row.down = UI.Button(row, "", 18, 16, function()
-        if row.place then
-            module("Booth"):MoveQueued(row.place, 1)
-        end
-    end)
-    row.down:SetStyle("ghost"):SetGlyph("down", 10)
-    row.down:SetPoint("RIGHT", row.remove, "LEFT", -1, 0)
-    row.down:SetTip(L.QUEUE_DOWN_TIP)
-    row.up = UI.Button(row, "", 18, 16, function()
-        if row.place then
-            module("Booth"):MoveQueued(row.place, -1)
-        end
-    end)
-    row.up:SetStyle("ghost"):SetGlyph("up", 10)
-    row.up:SetPoint("RIGHT", row.down, "LEFT", -1, 0)
-    row.up:SetTip(L.QUEUE_UP_TIP)
-
-    row.duration = UI.Label(row, "small", "", "textDim")
-    row.duration:SetPoint("RIGHT", row.up, "LEFT", -6, 0)
-    row.duration:SetJustifyH("RIGHT")
-
-    row.title = UI.Label(row, "small", "")
-    row.title:SetPoint("LEFT", row.index, "RIGHT", 6, 0)
-    row.title:SetPoint("RIGHT", row.duration, "LEFT", -6, 0)
-    row.title:SetWordWrap(false)
-    return row
-end
-
-local function updateQueueRow(row, track, index)
-    row.place = index
-    row.index:SetText(index .. ".")
-    local text = track.title
-    if track.artist ~= "" then
-        text = text .. "  " .. Theme.Colorize(track.artist, "textDim")
-    end
-    local by = row.list.queueBy and row.list.queueBy[index]
-    if by then
-        text = text .. "  " .. Theme.Colorize(string.format(L.UPNEXT_REQUESTED_BY, by), "textFaint")
-    end
-    row.title:SetText(text)
-    -- Only the host reorders the queue.
-    for _, button in ipairs({ row.up, row.down, row.remove }) do
-        button:SetShown(not row.list.readOnly)
-    end
-    row.duration:SetText(Util.FormatDuration(track.duration))
-end
-
-local function buildUpNext(page, booth)
+--- One line: the song that follows. For the DJ and their co-DJs, a way to
+--- the page where the queue is.
+local function buildUpNext(page, anchor)
     local box = UI.Box(page)
-    box:SetPoint("TOPLEFT", booth, "TOPRIGHT", 12, 0)
-    box:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -PAD, 14)
+    box:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -14)
+    box:SetPoint("RIGHT", page, "RIGHT", -PAD, 0)
+    box:SetHeight(30)
 
-    box.header = UI.Section(box, L.UPNEXT_TITLE, 280)
-    box.header:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -10)
-    box.header:SetPoint("RIGHT", box, "RIGHT", -10, 0)
+    box.label = UI.Label(box, "header", L.UPNEXT_TITLE, "textDim")
+    box.label:SetPoint("LEFT", box, "LEFT", 10, 0)
+
+    box.manage = UI.Button(box, L.TAB_DJ, 100, 20, function()
+        UI:ShowPage("dj")
+    end)
+    box.manage:SetStyle("ghost"):SetGlyph("mic", 11)
+    box.manage:SetPoint("RIGHT", box, "RIGHT", -5, 0)
+    box.manage:SetTip(L.TAB_DJ, L.NOW_MANAGE_TIP)
+    box.manage:Hide()
 
     box.next = UI.Label(box, "body", "")
-    box.next:SetPoint("TOPLEFT", box.header, "BOTTOMLEFT", 0, -12)
-    box.next:SetPoint("RIGHT", box, "RIGHT", -10, 0)
+    box.next:SetPoint("LEFT", box.label, "RIGHT", 12, 0)
+    box.next:SetPoint("RIGHT", box.manage, "LEFT", -8, 0)
     box.next:SetWordWrap(false)
-
-    -- The DJ's song requests: who asked for what, and the answers.
-    box.requestsHeader = UI.Label(box, "header", "", "heading")
-    box.requestsHeader:SetPoint("TOPLEFT", box.next, "BOTTOMLEFT", 0, -12)
-    box.take = UI.Checkbox(box, L.UPNEXT_TAKE_REQUESTS, function()
-        return ns.Settings:Get("takeRequests")
-    end, function(value)
-        ns.Settings:Set("takeRequests", value)
-    end)
-    box.take:SetSize(110, 16)
-    box.take:SetPoint("RIGHT", box, "RIGHT", -10, 0)
-    box.take:SetPoint("TOP", box.requestsHeader, "TOP", 0, 2)
-    box.take:SetTip(L.UPNEXT_TAKE_REQUESTS, L.UPNEXT_TAKE_REQUESTS_TIP)
-    box.requests = UI.List(box, 18, createRequestRow, updateRequestRow)
-    box.requests.fallbackHeight = 54
-    box.requests:SetPoint("TOPLEFT", box.requestsHeader, "BOTTOMLEFT", -4, -4)
-    box.requests:SetPoint("RIGHT", box, "RIGHT", -4, 0)
-    box.requests:SetHeight(54)
-    box.requestsEmpty = UI.Label(box, "small", L.UPNEXT_REQUESTS_NONE, "textDim")
-    box.requestsEmpty:SetPoint("TOPLEFT", box.requestsHeader, "BOTTOMLEFT", 0, -6)
-
-    box.queueHeader = UI.Label(box, "header", "", "heading")
-    box.queueHeader:SetPoint("TOPLEFT", box.requestsHeader, "BOTTOMLEFT", 0, -64)
-
-    box.clear = UI.Button(box, L.BOOTH_CLEAR_QUEUE, 84, 18, function()
-        module("Booth"):ClearQueue()
-    end)
-    box.clear:SetPoint("RIGHT", box, "RIGHT", -10, 0)
-    box.clear:SetPoint("TOP", box.queueHeader, "TOP", 0, 3)
-
-    box.list = UI.List(box, 20, createQueueRow, updateQueueRow)
-    box.list.fallbackHeight = 160
-    box.list:SetPoint("TOPLEFT", box.queueHeader, "BOTTOMLEFT", -4, -6)
-    box.list:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -4, 24)
-
-    box.hint = UI.Label(box, "small", "", "textDim")
-    box.hint:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 10, 8)
-    box.hint:SetPoint("RIGHT", box, "RIGHT", -10, 0)
-    box.hint:SetWordWrap(false)
     return box
 end
 
@@ -776,49 +471,123 @@ local function refreshUpNext(box, view, booth)
     end
     box.next:SetText(text or (view.onAir and L.UPNEXT_NOTHING or L.UPNEXT_OFF_AIR))
     box.next:SetTextColor(Theme.Color(text and "text" or "textDim"))
-    -- A co-DJ sees the station's requests and queue too; the queue is the
-    -- host's to reorder, and taking requests is the host's to decide.
-    local crew = not dj and view.crew
-    box.queueHeader:SetShown(dj or crew)
-    box.clear:SetShown(dj and #booth.queue > 0)
-    box.list:SetShown(dj or crew)
-    box.take:SetShown(dj)
-    local requests = (dj or crew) and module("Requests"):GetPending() or {}
-    for _, control in ipairs({ box.requestsHeader, box.requests }) do
-        control:SetShown(dj or crew)
-    end
-    box.requestsEmpty:SetShown((dj or crew) and #requests == 0)
-    box.requests:SetItems(requests)
-    box.list.readOnly = crew
-    if crew then
-        local Library = module("Library")
-        local queue = {}
-        for index, entry in ipairs(view.upnext or {}) do
-            local known = Library:Describe(entry.track)
-            queue[index] = {
-                title = known and known.title
-                    or (Library.IsRemoteId(entry.track) and L.TRACK_UNNAMED or L.NOW_UNKNOWN_SONG),
-                artist = known and known.artist or "",
-                duration = entry.duration,
-            }
+    box.manage:SetShown(dj or view.crew == true)
+end
+
+-------------------------------------------------------------------------------
+-- Who listens to the station heard here
+-------------------------------------------------------------------------------
+
+local function createListenerRow(list)
+    local row = CreateFrame("Frame", nil, list)
+    row.line = row:CreateTexture(nil, "BORDER")
+    row.line:SetColorTexture(Theme.Color("borderDim"))
+    row.line:SetHeight(1)
+    row.line:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+    row.line:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+    -- A square of colour before each name: the accent for you and the crew.
+    row.dot = row:CreateTexture(nil, "ARTWORK")
+    row.dot:SetSize(8, 8)
+    row.dot:SetPoint("LEFT", row, "LEFT", 8, 0)
+    -- The host makes a listener a co-DJ, or no longer one.
+    row.codj = UI.Button(row, "", 64, 20, function()
+        local item = row.item
+        if item then
+            ns.SlashCommands.SetCoDJ(item.key, item.crew ~= nil)
         end
-        box.requestsHeader:SetText(string.format(L.UPNEXT_REQUESTS, #requests))
-        box.requestsEmpty:SetText(L.UPNEXT_REQUESTS_NONE)
-        box.queueHeader:SetText(string.format(L.UPNEXT_STATION_QUEUE, #queue))
-        box.list.queueBy = nil
-        box.list:SetItems(queue)
-        box.hint:SetText(L.NOW_CODJ)
-    elseif dj then
-        box.requestsHeader:SetText(string.format(L.UPNEXT_REQUESTS, #requests))
-        box.requestsEmpty:SetText(booth.takeRequests and L.UPNEXT_REQUESTS_NONE or L.CMD_MSG_REQUESTS_OFF)
-        box.take:Refresh()
-        box.queueHeader:SetText(string.format(L.UPNEXT_QUEUE, #booth.queue))
-        box.list.queueBy = booth.queueBy
-        box.list:SetItems(booth.queue)
-        box.hint:SetText(#booth.queue == 0 and L.UPNEXT_HINT_EMPTY or L.UPNEXT_HINT_DJ)
+    end)
+    row.codj:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+    row.name = UI.Label(row, "small", "")
+    row.name:SetPoint("LEFT", row.dot, "RIGHT", 10, 0)
+    row.name:SetPoint("RIGHT", row.codj, "LEFT", -6, 0)
+    row.name:SetWordWrap(false)
+    return row
+end
+
+local function updateListenerRow(row, listener)
+    row.item = listener
+    local name = listener.me and string.format(L.WHO_YOU, listener.name) or listener.name
+    if listener.crew then
+        name = string.format(L.LISTENER_CODJ, name, listener.crew)
+    end
+    row.name:SetText(name)
+    local marked = listener.me or listener.crew
+    row.name:SetTextColor(Theme.Color(marked and "accent" or "text"))
+    row.dot:SetColorTexture(Theme.Color(marked and "accent" or "borderHover"))
+    row.codj:SetShown(listener.hosting == true and not listener.me)
+    if listener.crew then
+        row.codj:SetLabel(L.STATIONS_CODJ_REMOVE)
+        row.codj:SetTip(L.STATIONS_CODJ_REMOVE, L.STATIONS_CODJ_REMOVE_TIP)
     else
-        box.list:SetItems({})
-        box.hint:SetText("")
+        row.codj:SetLabel(L.STATIONS_CODJ_ADD)
+        row.codj:SetTip(L.STATIONS_CODJ_ADD, L.STATIONS_CODJ_ADD_TIP)
+    end
+end
+
+local function buildListeners(page, anchor)
+    page.listHeader = UI.Section(page, "", 596)
+    page.listHeader:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -14)
+
+    page.empty = UI.Label(page, "small", "", "textDim")
+    page.empty:SetPoint("TOPLEFT", page.listHeader, "BOTTOMLEFT", 0, -12)
+    page.empty:SetPoint("RIGHT", page, "RIGHT", -PAD, 0)
+    page.empty:SetWordWrap(true)
+
+    page.hint = UI.Label(page, "small", "", "textFaint")
+    page.hint:SetSize(596, 30)
+    page.hint:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", PAD, 8)
+    page.hint:SetWordWrap(true)
+    page.hint:SetJustifyV("TOP")
+
+    page.list = UI.List(page, LISTENER_ROW, createListenerRow, updateListenerRow)
+    page.list.fallbackHeight = LISTENER_ROW * 6
+    page.list:SetPoint("TOPLEFT", page.listHeader, "BOTTOMLEFT", 0, -8)
+    page.list:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -PAD + 8, 42)
+end
+
+--- `audience` is Audience:GetView(): who listens to the station heard here.
+local function refreshListeners(page, audience)
+    -- A global station's listeners are counted by the website, not named.
+    local session = module("Station"):GetSession()
+    local global = audience.onAir and session ~= nil and session.room == GLOBAL
+    if global then
+        local count = 0
+        for _, station in ipairs(module("Station"):GetStations(true)) do
+            if station.key == session.key then
+                count = station.listeners
+            end
+        end
+        page.listHeader:SetText(string.format(L.LISTENERS_HEADER, audience.stationName, count))
+    elseif audience.onAir then
+        page.listHeader:SetText(string.format(L.LISTENERS_HEADER, audience.stationName, #audience.listeners))
+    else
+        page.listHeader:SetText(L.LISTENERS_HEADER_NONE)
+    end
+    -- Who is on the crew: the host's own list, or the one its host said.
+    local crew = audience.mine and module("Crew"):GetList() or (session or {}).crew or {}
+    for _, listener in ipairs(audience.listeners) do
+        listener.hosting = audience.mine
+        for index, key in ipairs(crew) do
+            if key == listener.key then
+                listener.crew = index
+            end
+        end
+    end
+    -- No names for a global station: the line below says why.
+    page.list:SetItems(global and {} or audience.listeners)
+    if not audience.onAir then
+        page.empty:SetText(L.LISTENERS_EMPTY_OFF_AIR)
+    elseif global then
+        page.empty:SetText(L.LISTENERS_GLOBAL)
+    elseif #audience.listeners == 0 then
+        page.empty:SetText(L.LISTENERS_EMPTY)
+    else
+        page.empty:SetText("")
+    end
+    if audience.hidden then
+        page.hint:SetText(L.LISTENERS_HINT_HIDDEN)
+    else
+        page.hint:SetText(audience.onAir and not global and L.LISTENERS_HINT or "")
     end
 end
 
@@ -839,6 +608,7 @@ function UI.BuildNowPlaying(page)
         end
     end)
     page.tune:SetPoint("BOTTOMLEFT", page.now.cover, "BOTTOMRIGHT", PAD, 0)
+    UI.TuneTip(page.tune)
 
     local volume = UI.VolumeControls(page)
     volume.mute:SetPoint("BOTTOMRIGHT", page.now, "BOTTOMRIGHT", 0, 1)
@@ -853,8 +623,8 @@ function UI.BuildNowPlaying(page)
     page.tuneHint:SetPoint("RIGHT", volume.left, "LEFT", -8, 0)
     page.tuneHint:SetWordWrap(false)
 
-    page.booth = buildBooth(page, page.now)
-    page.upnext = buildUpNext(page, page.booth)
+    page.upnext = buildUpNext(page, page.now)
+    buildListeners(page, page.upnext)
     return page
 end
 
@@ -863,9 +633,12 @@ function UI.RefreshNowCard(page, view, booth)
     refreshCard(page.now, view, booth)
 end
 
-function UI.RefreshNowPlaying(page, view, booth)
+--- `audience` is who listens to the station heard here (Audience:GetView()).
+function UI.RefreshNowPlaying(page, view, booth, audience)
     refreshCard(page.now, view, booth)
     page.tune:SetLabel(view.tunedIn and L.TUNE_OUT or L.TUNE_IN)
+    -- Tuned out, Tune in is the thing to do: it is drawn as the main action.
+    page.tune:SetStyle(view.tunedIn and "secondary" or "primary")
     page.tune:SetActive(view.tunedIn)
     -- The vote button, when there is a vote to cast, pushes the hint along.
     local voting = page.vote:Update(view)
@@ -880,10 +653,9 @@ function UI.RefreshNowPlaying(page, view, booth)
         local also = view.elsewhere.room == "party" and L.NOW_ELSEWHERE_PARTY or L.NOW_ELSEWHERE_GUILD
         page.tuneHint:SetText(string.format(also, view.elsewhere.djName))
     else
-        local hint = view.tunedIn and L.TUNE_HINT_IN or L.TUNE_HINT_OUT
-        page.tuneHint:SetText(view.crew and L.NOW_CODJ or hint)
+        page.tuneHint:SetText(view.crew and L.NOW_CODJ or "")
     end
     UI.RefreshVolume(page.volumeControls)
-    refreshBooth(page.booth, booth)
     refreshUpNext(page.upnext, view, booth)
+    refreshListeners(page, audience or module("Audience"):GetView())
 end

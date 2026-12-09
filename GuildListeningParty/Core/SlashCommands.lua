@@ -72,18 +72,131 @@ function SlashCommands.PlaySong(trackId, position)
     return SlashCommands.BoothResult(Booth:Play(trackId, position))
 end
 
---- Queues a song (the DJ), or asks the host to queue it (a co-DJ).
+--- Queues a song (the DJ), or asks the host to queue it (a co-DJ). Off
+--- air, somebody who may DJ lines it up: it waits for their station to
+--- start.
 function SlashCommands.QueueSong(trackId)
     local Booth, Crew = module("Booth"), module("Crew")
     if not Booth:IsOnAir() and Crew:IsCoDJ() then
         return SlashCommands.CrewAsk(trackId, false)
     end
     local track = module("Library"):Get(trackId)
-    if SlashCommands.BoothResult(Booth:Enqueue(trackId)) then
-        say(ns.L.CMD_MSG_QUEUED, track and track.title or "?")
+    local ok, how = Booth:Enqueue(trackId)
+    if SlashCommands.BoothResult(ok, how) then
+        say(how == "waiting" and ns.L.CMD_MSG_LINED_UP or ns.L.CMD_MSG_QUEUED, track and track.title or "?")
         return true
     end
     return false
+end
+
+--- Who a station would be played for, in words ("My guild").
+local function roomName(room)
+    if room == ns.Constants.GLOBAL_ROOM then
+        return ns.L.ROOM_GLOBAL
+    end
+    return room == "party" and ns.L.ROOM_PARTY or ns.L.ROOM_GUILD
+end
+
+--- Play, for somebody off air who may DJ: asks whether to start their
+--- station with the song `trackId` and, on a yes, does. The song waits
+--- at the head of the queue and goes on when the station begins. With
+--- `playlistId` (0 for all songs) the station plays on from that
+--- playlist; the songs of `rest` are queued behind. On air it simply
+--- plays. Returns whether it played or asked.
+function SlashCommands.StartWith(trackId, playlistId, rest)
+    local Booth = module("Booth")
+    local track = module("Library"):Get(trackId)
+    if not track then
+        return SlashCommands.BoothResult(false, "unknown")
+    end
+    local function go()
+        if playlistId then
+            ns.Settings:Set("playlist", playlistId)
+            -- "Stop after each song" would end a playlist after its first.
+            if ns.Settings:Get("autoplay") == "off" then
+                ns.Settings:Set("autoplay", "order")
+            end
+        end
+        local live = Booth:IsOnAir()
+        local ok
+        if live then
+            ok = SlashCommands.BoothResult(Booth:Play(trackId))
+        else
+            ok = SlashCommands.BoothResult(Booth:PlayNext(trackId))
+        end
+        if ok and rest and #rest > 0 then
+            SlashCommands.QueueAll(rest, not live)
+        end
+        if ok and not live then
+            SlashCommands.ToggleAir()
+        end
+        return ok
+    end
+    local view = Booth:GetView()
+    if view.onAir then
+        return go()
+    end
+    if not view.canDJ then
+        return SlashCommands.BoothResult(false, "offair")
+    end
+    ns.UI.Confirm(string.format(ns.L.BOOTH_CONFIRM_START_WITH, roomName(view.room), track.title), go)
+    return true
+end
+
+--- Queues every song of `entries` (library entries) behind what is
+--- queued, as far as the queue has room, and says how many (unless
+--- `quiet`). Off air they are lined up for the station to come.
+function SlashCommands.QueueAll(entries, quiet)
+    local L = ns.L
+    local Booth = module("Booth")
+    local queued, waiting = 0, false
+    for _, entry in ipairs(entries) do
+        local ok, how = Booth:Enqueue(entry.id)
+        if not ok then
+            if queued == 0 then
+                return SlashCommands.BoothResult(false, how)
+            end
+            break
+        end
+        queued, waiting = queued + 1, how == "waiting"
+    end
+    if queued == 0 then
+        return false
+    end
+    if not quiet then
+        local message = waiting and L.CMD_MSG_LINED_UP_COUNT or L.SC_MSG_QUEUED_COUNT
+        if queued < #entries then
+            message = message .. " " .. L.BOOTH_MSG_QUEUE_FULL
+        end
+        say(message, queued)
+    end
+    return true
+end
+
+--- Plays a list of the library through: its first song now, the rest
+--- after what is queued. A playlist (`playlistId`, 0 for all songs) is
+--- not queued: it becomes the one the station plays from, however long it
+--- is. Off air, the player is asked whether to start their station with it.
+function SlashCommands.PlayAll(entries, playlistId)
+    if #entries == 0 then
+        return false
+    end
+    local rest
+    if not playlistId then
+        rest = {}
+        for index = 2, #entries do
+            rest[#rest + 1] = entries[index]
+        end
+    end
+    local live = module("Booth"):IsOnAir()
+    if not SlashCommands.StartWith(entries[1].id, playlistId, rest) then
+        return false
+    end
+    if live and playlistId then
+        local playlist = module("Library"):GetPlaylist(playlistId)
+        say(ns.L.SC_MSG_LIST_PLAYING, playlist and playlist.name or ns.L.PLAYLIST_ALL)
+    end
+    return true
 end
 
 --- A co-DJ sends a song to the host: queued, or (`playNext`) next.
@@ -142,8 +255,19 @@ function SlashCommands.UseTracks(entries, action)
             end
             return true
         end
-        say(ns.L.SC_MSG_SAVED_OFF_AIR)
-        return false
+        if not Booth:GetView().canDJ then
+            say(ns.L.SC_MSG_SAVED_OFF_AIR)
+            return false
+        end
+        -- Somebody who may DJ: Queue lines them up for the station to
+        -- come, Play asks whether to start it with the first.
+        if action == "play" then
+            return SlashCommands.PlayAll(entries)
+        end
+        if #entries == 1 then
+            return SlashCommands.QueueSong(entries[1].id)
+        end
+        return SlashCommands.QueueAll(entries)
     end
     local first = 1
     if action == "play" then
@@ -237,27 +361,21 @@ function SlashCommands.UseList(name, entries, action, source)
     end
     local Booth = module("Booth")
     if not Booth:IsOnAir() then
-        say(L.SC_MSG_LIST_OFF_AIR)
-        return false
-    end
-    if action == "play" then
-        ns.Settings:Set("playlist", playlist.id)
-        if not SlashCommands.BoothResult(Booth:Play(playlist.tracks[1].id)) then
+        if module("Crew"):IsCoDJ() then
+            say(L.SC_MSG_LIST_CODJ)
             return false
         end
-        say(L.SC_MSG_LIST_PLAYING, playlist.name)
-        return true
-    end
-    local queued = 0
-    for _, track in ipairs(playlist.tracks) do
-        local ok = Booth:Enqueue(track.id)
-        if not ok then
-            break -- the queue is full
+        if not Booth:GetView().canDJ then
+            say(L.SC_MSG_LIST_OFF_AIR)
+            return false
         end
-        queued = queued + 1
     end
-    say(L.SC_MSG_QUEUED_COUNT, queued)
-    return queued > 0
+    -- On air it plays, or is queued. Off air, Queue lines its tracks up and
+    -- Play asks whether to start the station with it.
+    if action == "play" then
+        return SlashCommands.PlayAll(playlist.tracks, playlist.id)
+    end
+    return SlashCommands.QueueAll(playlist.tracks)
 end
 
 --- Jumps to `position` seconds into the song that is on, for everyone.
@@ -446,6 +564,20 @@ function SlashCommands.Request(text, done)
         end
         done(ok)
     end)
+end
+
+--- Asks the DJ of the station heard here for a SoundCloud track that is
+--- already known (a row of the Music page: see Requests:AskTrack), and
+--- says how it went.
+function SlashCommands.RequestTrack(track)
+    local L = ns.L
+    local ok, result, asked = module("Requests"):AskTrack(track)
+    if ok then
+        say(L.REQUEST_MSG_SENT, asked.title, result.djName)
+    else
+        say(L[REQUEST_ERRORS[result] or "REQUEST_ERR_NOTATRACK"])
+    end
+    return ok
 end
 
 --- Why a vote to skip could not be cast, in words.
@@ -756,6 +888,62 @@ define("dj", "HELP_DJ", function(argument)
     end
 end)
 
+--- Asks the companion app to open SoundCloud's sign-in page, and says how
+--- it went. Shared by `/glp sc signin` and every Sign in button. Returns
+--- whether the app was asked.
+function SlashCommands.SignIn()
+    local L = ns.L
+    local asked, why = module("Companion"):SignIn()
+    if asked then
+        say(L.SC_MSG_SIGNING_IN)
+    else
+        say(why == "unavailable" and L.SC_SIGNIN_UNAVAILABLE or L.SC_ERR_NOCOMPANION)
+    end
+    return asked
+end
+
+--- Posts the invitation to listen in the player's guild chat ("guild") or
+--- their group's ("party"), and says how it went. With no target, the chat
+--- of the room their station plays for, else the guild's, else the group's.
+--- Shared by `/glp invite` and the My station page's buttons.
+function SlashCommands.Invite(target)
+    local L = ns.L
+    local Invite = module("Invite")
+    target = target or Invite:DefaultTarget()
+    if not target then
+        say(L.INVITE_ERR_NOWHERE)
+        return false
+    end
+    local ok, why, wait = Invite:Post(target)
+    if ok then
+        say(target == "guild" and L.INVITE_MSG_POSTED_GUILD or L.INVITE_MSG_POSTED_PARTY)
+        return true
+    end
+    if why == "noguild" then
+        say(L.BOOTH_MSG_NO_GUILD)
+    elseif why == "nogroup" then
+        say(L.BOOTH_MSG_NO_GROUP)
+    elseif why == "wait" then
+        say(L.INVITE_ERR_WAIT, wait)
+    elseif why == "lockdown" then
+        say(L.INVITE_ERR_LOCKDOWN)
+    else
+        say(L.INVITE_ERR_FAILED)
+    end
+    return false
+end
+
+define("invite", "HELP_INVITE", function(argument)
+    local target = argument:lower()
+    if target == "" then
+        SlashCommands.Invite()
+    elseif target == "guild" or target == "party" or target == "raid" or target == "group" then
+        SlashCommands.Invite(target == "guild" and "guild" or "party")
+    else
+        say(ns.L.CMD_MSG_INVITE_USAGE)
+    end
+end)
+
 --- Prints the list of global stations.
 local function sayGlobal()
     local L = ns.L
@@ -798,6 +986,19 @@ define("global", "HELP_GLOBAL", function(argument)
             say(L.GLOBAL_EMPTY_LOADING)
         else
             sayGlobal() -- a list is on its way already: what is known now
+        end
+        return
+    end
+    if first == "auto" then
+        -- Whether the busiest global station is picked for the player when
+        -- nothing is on air in their party and guild.
+        local word = rest:lower()
+        if word == "on" or word == "off" then
+            ns.Settings:Set("autoGlobal", word == "on")
+        end
+        say(ns.Settings:Get("autoGlobal") and L.CMD_MSG_GLOBAL_AUTO_ON or L.CMD_MSG_GLOBAL_AUTO_OFF)
+        if word ~= "on" and word ~= "off" then
+            say(L.CMD_MSG_GLOBAL_AUTO_USAGE)
         end
         return
     end
@@ -996,12 +1197,7 @@ define("sc", "HELP_SC", function(argument)
     local first, rest = argument:match("^(%S*)%s*(.-)$")
     first = (first or ""):lower()
     if first == "signin" then
-        local asked, why = Companion:SignIn()
-        if asked then
-            say(L.SC_MSG_SIGNING_IN)
-        else
-            say(why == "unavailable" and L.SC_SIGNIN_UNAVAILABLE or L.SC_ERR_NOCOMPANION)
-        end
+        SlashCommands.SignIn()
         return
     elseif first == "signout" then
         if not Companion:SignOut() then

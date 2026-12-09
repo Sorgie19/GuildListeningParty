@@ -51,6 +51,7 @@ local files = {
     "test_companion",
     "test_soundcloud",
     "test_global",
+    "test_invite",
     "test_commands",
     "test_ui",
     "test_api_usage",

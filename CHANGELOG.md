@@ -13,13 +13,127 @@ for players: what changed for them, in plain words.
 
 ## [Unreleased]
 
+### Added
+
+- **My station: one page for DJing.** Everything a DJ sets now has its own
+  page in the sidebar: who can listen (your guild, your party, or everyone),
+  the station's name, **Start my station**, **Next song** and **Stop
+  music**, the playlist, votes to skip, fight music, the song requests and
+  the queue. Before you start, it shows how to DJ in four steps. While your
+  station is on air, the sidebar says "on air" beside it.
+- **Invite your guild or your party.** **Invite guild** and **Invite party**
+  on My station (or `/glp invite`) post one line in chat, as you, asking
+  people to come and listen: the station's name and where to get the addon.
+  Hover the button to read the line before you post it. It is posted only
+  when you click, at most once a minute per chat, and never in a public
+  channel or a whisper. It is the only thing the addon ever says in chat.
+- **Why is it quiet?** One line under the progress bar on Now Playing says
+  why you hear nothing, beside the button that puts it right: **Unmute**,
+  **Turn it up**, **Get the app**, **Find a station** or **Start a
+  station**. When you are tuned out, **Tune in** lights up.
+- **Buttons where there were directions.** An empty Stations list offers
+  **Start a station** (or **Get the app**, or **Try again**). A global
+  station that needs your SoundCloud sign-in has the **Sign in** button
+  right there. The Music page has **Start my station** while you are off
+  air.
+- **More tooltips.** The sidebar's links, Tune in and Tune out, Start and
+  End my station, Clear queue, every button of the Music page, and more of
+  the Settings now say what they do when you hover them.
+- **Line songs up before you go on air.** Off air, click songs on the Music
+  page (or type `/glp queue`): they wait in your queue, and My station
+  lists them under "Lined up". **Start my station** then plays the first
+  and the rest follow. **Play** on a song while you are off air asks
+  whether to start your station with it.
+- **Play all, Queue all and Save all** in the heading of every list on the
+  Music page. Play all on a playlist makes it the one your station plays
+  from and puts its first song on, so you no longer pick it on My station
+  first. On any other list the first song goes on and the rest is queued.
+- **Request a song with one click.** Listening to a station that takes
+  requests, click a SoundCloud track in any list on the Music page (your
+  likes, a search, your saved songs) to ask the DJ for it. Pasting a link
+  still works.
+
 ### Changed
 
+- **The Music page is rebuilt around one box.** The box along the top does
+  what three things did before. Type words and the list below narrows as
+  you type; press Enter (or **Search SoundCloud**) and SoundCloud is
+  searched for them; paste a SoundCloud link and the buttons beside the box
+  become **Play**, **Queue** and **Save** (or **Request**, for a listener).
+  The small filter box and the "Search SoundCloud" entry in the list on the
+  left are gone, and search results get a place there to come back to.
+- **Every song has its buttons, with words**: **Queue** and **Play** for a
+  DJ, **Request** for a listener, **Save** on a SoundCloud track you do not
+  have yet. They replace the small arrow and +. Rows say when a song is "on
+  now", "queued" or "requested".
+- **A click on a song queues it** instead of playing it at once, so a stray
+  click no longer cuts off the song everyone is hearing. With nothing
+  playing, the song you click starts right away, as before. **Play** puts a
+  song on now.
+- **What a click did is shown on the page.** A strip along the foot of the
+  Music page says where your station stands (what is on, what is next, how
+  many are queued), shows "Queued", "Saved" and what went wrong with a
+  link, which used to appear only in chat, and has the one button that
+  leads on: **Start my station**, **My station** or **Get the app**.
+- **The busiest global station is picked for you.** The rule of your guild
+  and party now holds for global stations too: when you are tuned in and
+  nobody in your party or guild is on air, you hear the busiest global
+  station (it needs the companion app, as before). A station of your party
+  or guild takes over as soon as one starts, and a station you picked
+  yourself stays. To hear a global station only when you pick it, untick
+  **Pick the busiest global station for me** under Settings, Listening, or
+  type `/glp global auto off`. Before, a global station was never picked
+  for you.
+- **Fight music plays in a random order.** It used to begin every fight
+  with the playlist's first song. Now every fight begins with another of
+  its songs, and everyone in one pull still hears the same one at the same
+  moment. A fight playlist of more than eight songs is no longer cut off at
+  its first eight: eight are in play at a time, and another eight each time
+  your station starts.
+- **Shorter names on the Music page**: "Saved from SoundCloud" is **From
+  SoundCloud** and "New from people you follow" is **Following**, so that
+  they fit.
 - **Global stations are on the Stations page.** The separate Global page is
   gone: the Stations page lists every station you can hear, your party's,
   your guild's and the global ones, each marked with its room. The buttons
   at the top (**All**, **Guild**, **Party**, **Global**) show one room at a
   time. `/glp global` still lists the global ones in chat.
+- **Now Playing is for listening.** The DJ's controls moved to My station.
+  In their place: what is up next, and who else listens to the station you
+  hear (the list that was at the foot of the Stations page; a host makes a
+  listener a co-DJ there).
+- **Fight music is on My station**, with the station's other music choices,
+  instead of in Settings. It tells you when fight music is on but has no
+  playlist to play.
+- **Settings no longer scrolls.** It has five sections, picked along the
+  top: Listening, DJ, SoundCloud, Tools and Built-in songs. DJ has the
+  timing choices (crossfade and the two waits) and Open decks. Each tool
+  says beside it what it does.
+- **"Advanced" is now "Built-in songs"**, and says what it is: the choices
+  there (the game volume slider a song follows, playing in the background,
+  joining mid-song) only affect the songs that come with the addon.
+  SoundCloud tracks play through the companion app and have their own
+  volume slider on Now Playing. "Switch the game's own music off while a
+  song plays" moved to Listening, because it is for SoundCloud tracks too.
+- **The Stations page shows more stations** at once (seven, not four), and
+  says at its foot how the station you hear is picked.
+- **One name for one button.** Going on air is **Start my station** and
+  **End my station** whoever the station is for, and "Play for" is now
+  **Who can listen**, with **Everyone (global)** for a global station.
+
+### Fixed
+
+- **A SoundCloud track that only plays as a preview could be saved and
+  played by clicking its row.** It has no buttons, and a click now says
+  why.
+- **Typing in the Music page's filter did nothing on your SoundCloud
+  lists.** The box narrows your likes, uploads and playlists too.
+- **Drop-down menus showed one choice fewer than they had.** A menu of two
+  choices showed one and had to be scrolled to reach the other. Every menu
+  and list now shows all the rows it has room for.
+- **Your name over a line of text.** Listening to a global station, your
+  own name was drawn on top of the line that says a global station's
+  listeners are counted, not named.
 
 ## [0.6.0] - 2026-12-08
 

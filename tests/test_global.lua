@@ -14,11 +14,19 @@ local HELLO_GLOBAL = string.char(0x81, 1, 0, 6, 0, 7)
 local HELLO_SIGNED_OUT = string.char(0x81, 1, 0, 6, 0, 6)
 local HELLO_OLD = string.char(0x81, 1, 0, 5, 0, 3)
 
+--- A player with the companion app. Unless `options.auto`, no global
+--- station is picked for them (the setting "autoGlobal" is off), so that a
+--- test says itself what is asked of the app.
 local function setup(options)
     options = options or {}
     options.helpers = true
     if options.player == nil then
         options.player = { name = "Dj", realm = "Tester", rankIndex = 0 }
+    end
+    if not options.auto then
+        options.saved = options.saved or { schema = 2 }
+        options.saved.settings = options.saved.settings or {}
+        options.saved.settings.autoGlobal = false
     end
     local ctx = H.Boot(options)
     local app = App.new(ctx.wow, { hello = options.hello or HELLO_GLOBAL })
@@ -337,6 +345,221 @@ T.describe("Global stations: the list", function()
         local now = #app:Received(0x16)
         ctx.wow:Advance(130)
         T.equal(#app:Received(0x16), now)
+        ctx:AssertNoErrors()
+    end)
+end)
+
+T.describe("Global stations: picked for the player", function()
+    local function line(id, listeners, dj, name)
+        return table.concat({ "G", id, listeners, BASE + 293, 1796000000, 200, "sc" .. id, dj, name, "", "" }, "\t")
+            .. "\n"
+    end
+
+    --- Answers the list the app was last asked for.
+    local function answerList(ctx, app, body)
+        local ask = assert(app:Last(0x16), "the list was asked for")
+        app:Send(string.char(0x86, ask:byte(2), 0) .. body)
+        ctx.wow:Advance(3)
+    end
+
+    --- The station numbered `id` says its programme.
+    local function speak(ctx, app, id, name)
+        app:Send(grecv("sc" .. id, "Night Owl", programme(ctx, id, { name = name or "Late Night" })))
+        ctx.wow:Advance(3)
+    end
+
+    --- Lets time pass until the app is asked for the list again (the
+    --- addon asks once a minute while the player hears nothing).
+    local function untilAsked(ctx, app)
+        local asked = #app:Received(0x16)
+        for _ = 1, 70 do
+            if #app:Received(0x16) > asked then
+                return
+            end
+            ctx.wow:Advance(1)
+        end
+        error("the list was not asked for again", 2)
+    end
+
+    local function guildStation(ctx)
+        local officer = { name = "Dee", realm = "Jay" }
+        ctx.wow:AddGuildMember(officer, 1)
+        ctx:Module("Roster"):ScanRoster()
+        local id = math.floor(ctx.wow.time)
+        ctx:AddonMessage(officer, ctx:StateText({ station = id, track = 1, startAt = id + 2, duration = 100 }))
+        ctx.wow:Advance(3)
+        return id
+    end
+
+    T.it("the busiest global station is heard when nothing is on air in the player's own rooms", function()
+        local ctx, app = setup({ auto = true })
+        T.truthy(app:Last(0x16), "the list is asked for without the player doing anything")
+        answerList(ctx, app, line(500, 9, "Night Owl", "Late Night") .. line(400, 2, "Early Bird", "Morning"))
+        T.equal(following(app), 500, "the first of the list: the website lists the busiest first")
+        speak(ctx, app, 500)
+        local Station = ctx:Module("Station")
+        local view = Station:GetView()
+        T.same({ view.room, view.stationName, view.status }, { "global", "Late Night", "playing" })
+        T.falsy(view.chosen, "picked for the player, not by them")
+        T.truthy(ctx:Said("Night Owl is on air"))
+        -- While it plays, nothing else is asked for or picked.
+        local asked = #app:Received(0x16)
+        app:Send(grecv("sc500", "Night Owl", programme(ctx, 500)))
+        ctx.wow:Advance(130)
+        T.equal(#app:Received(0x16), asked)
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("a station of the player's guild takes over from it, and it comes back after", function()
+        local ctx, app = setup({ auto = true })
+        answerList(ctx, app, line(500, 9, "Night Owl", "Late Night"))
+        speak(ctx, app, 500)
+        local Station = ctx:Module("Station")
+        T.equal(Station:GetView().room, "global")
+        local id = guildStation(ctx)
+        T.equal(Station:GetView().room, "guild", "the player's own rooms come first")
+        T.equal(following(app), 0)
+        T.falsy(Station:Knows("global", 500))
+        -- The guild's station ends: back to the busiest global station.
+        ctx:AddonMessage({ name = "Dee", realm = "Jay" }, ctx:Module("Comm").Encode("E", { station = id, rev = 9 }))
+        ctx.wow:Advance(3)
+        T.equal(following(app), 500)
+        speak(ctx, app, 500)
+        T.equal(Station:GetView().room, "global")
+        -- And when that ends, with a list too old to go by, it is asked for anew.
+        ctx.wow:Advance(20)
+        local asked = #app:Received(0x16)
+        app:Send(grecv("sc500", "Night Owl", "2;E;500;9;off"))
+        ctx.wow:Advance(3)
+        T.isNil(Station:GetSession())
+        T.equal(#app:Received(0x16), asked + 1)
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("a global station the player picked themselves stays when their guild goes on air", function()
+        local ctx, app = setup({ auto = true })
+        answerList(ctx, app, line(500, 9, "Night Owl", "Late Night") .. line(400, 2, "Early Bird", "Morning"))
+        speak(ctx, app, 500)
+        T.truthy(ctx:Module("Global"):Tune(400))
+        ctx.wow:Advance(2)
+        speak(ctx, app, 400, "Morning")
+        local Station = ctx:Module("Station")
+        T.same({ Station:GetView().stationName, Station:GetView().chosen }, { "Morning", true })
+        guildStation(ctx)
+        T.equal(Station:GetView().stationName, "Morning", "a pick holds until that station ends")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("a guild station that is on air already is heard instead", function()
+        local ctx, app = setup({ auto = true })
+        answerList(ctx, app, "")
+        guildStation(ctx)
+        local asked = #app:Received(0x16)
+        ctx.wow:Advance(130)
+        T.equal(ctx:Module("Station"):GetView().room, "guild")
+        T.equal(#app:Received(0x16), asked, "the list is not asked for while a station is heard")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("a guild station that comes on while the global one is on its way wins", function()
+        local ctx, app = setup({ auto = true })
+        answerList(ctx, app, line(500, 9, "Night Owl", "Late Night"))
+        T.equal(following(app), 500)
+        guildStation(ctx)
+        speak(ctx, app, 500)
+        local Station = ctx:Module("Station")
+        T.equal(Station:GetView().room, "guild")
+        T.equal(following(app), 0)
+        T.falsy(Station:Knows("global", 500))
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("asks again every minute while nothing is heard, and passes over a station that stays silent", function()
+        local ctx, app = setup({ auto = true })
+        answerList(ctx, app, "")
+        T.equal(following(app) or 0, 0, "an empty list: nothing to hear")
+        untilAsked(ctx, app)
+        answerList(ctx, app, line(500, 9, "Night Owl", "Late Night") .. line(400, 2, "Early Bird", "Morning"))
+        T.equal(following(app), 500)
+        ctx.wow:Advance(25) -- it never says its programme
+        T.falsy(ctx:Said("did not answer"), "nothing the player did: nothing is said")
+        T.equal(following(app), 0)
+        untilAsked(ctx, app)
+        answerList(ctx, app, line(500, 9, "Night Owl", "Late Night") .. line(400, 2, "Early Bird", "Morning"))
+        T.equal(following(app), 400, "the next busiest")
+        speak(ctx, app, 400, "Morning")
+        T.equal(ctx:Module("Station"):GetView().stationName, "Morning")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("picks nothing for somebody tuned out, on air, or who switched it off", function()
+        local ctx, app = setup({ auto = true })
+        answerList(ctx, app, "")
+        local asked = #app:Received(0x16)
+        ctx.ns.Settings:Set("tunedIn", false)
+        ctx.wow:Advance(130)
+        T.equal(#app:Received(0x16), asked, "tuned out")
+        ctx.ns.Settings:Set("autoGlobal", false)
+        ctx.ns.Settings:Set("tunedIn", true)
+        ctx.wow:Advance(130)
+        T.equal(#app:Received(0x16), asked, "switched off")
+        ctx.ns.Settings:Set("autoGlobal", true)
+        ctx.wow:Advance(2)
+        T.equal(#app:Received(0x16), asked + 1, "switched on: asked at once")
+        answerList(ctx, app, "")
+        T.equal(ctx:Module("Booth"):Request(), "checking")
+        ctx.wow:Advance(5)
+        T.truthy(ctx:Module("Booth"):IsOnAir())
+        asked = #app:Received(0x16)
+        ctx.wow:Advance(130)
+        T.equal(#app:Received(0x16), asked, "on air: the player hears their own station")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("switching it off leaves the station that was picked for the player", function()
+        local ctx, app = setup({ auto = true })
+        answerList(ctx, app, line(500, 9, "Night Owl", "Late Night"))
+        speak(ctx, app, 500)
+        local Station = ctx:Module("Station")
+        T.equal(Station:GetView().room, "global")
+        ctx:Slash("global auto off")
+        T.truthy(ctx:Said("No global station is picked for you any more"))
+        ctx.wow:Advance(2)
+        T.isNil(Station:GetSession())
+        T.equal(following(app), 0)
+        local asked = #app:Received(0x16)
+        ctx.wow:Advance(130)
+        T.equal(#app:Received(0x16), asked)
+        -- One they picked themselves is theirs to keep.
+        T.truthy(ctx:Module("Global"):Tune(500))
+        ctx.wow:Advance(2)
+        speak(ctx, app, 500)
+        T.equal(Station:GetView().room, "global")
+        ctx:Slash("global auto on")
+        T.truthy(ctx:Said("the busiest global station is picked for you"))
+        ctx:Slash("global auto off")
+        T.equal(Station:GetView().room, "global", "a station the player picked stays")
+        ctx:Slash("global auto")
+        T.truthy(ctx:Said("/glp global auto on"))
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("has its switch under Settings, Listening", function()
+        local ctx = setup({ auto = true })
+        ctx.ns.UI:ShowPage("settings")
+        ctx.wow:Advance(0.2)
+        local page = ctx.ns.UI.window.pages.settings
+        local found
+        for _, entry in ipairs(page.controls) do
+            if entry.label and entry.label:GetText() == "Pick the busiest global station for me" then
+                found = entry
+            end
+        end
+        T.truthy(found and found:IsVisible())
+        found:GetScript("OnEnter")(found)
+        found:GetScript("OnLeave")(found)
+        found:Click()
+        T.equal(ctx.ns.Settings:Get("autoGlobal"), false)
         ctx:AssertNoErrors()
     end)
 end)
@@ -660,14 +883,160 @@ T.describe("Global stations: the window", function()
         ctx:AssertNoErrors()
     end)
 
-    T.it("the booth offers Global, and its station's name and label", function()
+    T.it("an empty list offers the button that fills it", function()
+        -- Nothing on the global list: start one, with everyone already chosen.
+        local ctx, app = setup()
+        local UI = ctx.ns.UI
+        UI:ShowPage("stations")
+        local page = UI:GetWindow().pages.stations
+        T.equal(page.stationsEmpty:GetText(), "No station is on air.")
+        T.equal(page.action.label:GetText(), "Start a station")
+        page.filters.global:Click()
+        ctx.wow:Advance(2)
+        T.falsy(page.action:IsShown(), "nothing to click while the list is on its way")
+        local ask = app:Last(0x16)
+        app:Send(string.char(0x86, ask:byte(2), 0))
+        ctx.wow:Advance(3)
+        T.truthy(page.action:IsShown())
+        T.equal(page.action.label:GetText(), "Start a station")
+        T.contains(page.hint:GetText(), "Global stations are for everybody")
+        T.falsy(page.signIn:IsShown())
+        page.action:GetScript("OnEnter")(page.action)
+        page.action:GetScript("OnLeave")(page.action)
+        page.action:Click()
+        ctx.wow:Advance(0.5)
+        local station = UI:GetWindow().pages.dj
+        T.truthy(station:IsShown())
+        T.equal(ctx.ns.Settings:Get("djRoom"), "global")
+        T.equal(station.booth.room.button.label:GetText(), "Everyone (global)")
+
+        -- The website does not answer: try again.
+        UI:ShowPage("stations")
+        ctx.wow:Advance(20)
+        page.filters.global:Click()
+        ctx.wow:Advance(1)
+        local again = app:Last(0x16)
+        app:Send(string.char(0x86, again:byte(2), 5))
+        ctx.wow:Advance(3)
+        T.equal(page.stationsEmpty:GetText(), ctx.ns.L.GLOBAL_EMPTY_FAILED)
+        T.equal(page.action.label:GetText(), "Try again")
+        local asked = #app:Received(0x16)
+        page.action:Click()
+        ctx.wow:Advance(2)
+        T.equal(#app:Received(0x16), asked + 1)
+
+        -- No app at all: get it. And nothing to offer a member who may not
+        -- DJ under an empty guild list.
+        local plain = H.Boot()
+        plain.ns.UI:ShowPage("stations")
+        local plainPage = plain.ns.UI:GetWindow().pages.stations
+        T.falsy(plainPage.action:IsShown())
+        plainPage.filters.global:Click()
+        plain.wow:Advance(1)
+        T.equal(plainPage.stationsEmpty:GetText(), plain.ns.L.GLOBAL_EMPTY_NO_APP)
+        T.equal(plainPage.action.label:GetText(), "Get the app")
+        plainPage.action:Click()
+        T.truthy(plain.ns.UI.linkWindow:IsShown())
+        plainPage.filters.guild:Click()
+        plain.wow:Advance(0.5)
+        T.falsy(plainPage.action:IsShown())
+        ctx:AssertNoErrors()
+        plain:AssertNoErrors()
+    end)
+
+    T.it("somebody signed out is given the Sign in button where they are told to sign in", function()
+        local ctx, app = setup({ hello = HELLO_SIGNED_OUT })
+        local UI = ctx.ns.UI
+        -- On the Stations page, under Global.
+        UI:ShowPage("stations")
+        local stations = UI:GetWindow().pages.stations
+        stations.filters.global:Click()
+        ctx.wow:Advance(1)
+        T.truthy(stations.signIn:IsShown())
+        T.equal(stations.hint:GetText(), "To play your own global station, sign in to SoundCloud first.")
+        stations.signIn:Click()
+        ctx.wow:Advance(2)
+        T.equal(#app:Received(0x10), 1, "the app was asked to open the sign-in page")
+        T.truthy(ctx:Said("Finish signing in in your browser"))
+
+        -- On My station, with the global room picked.
+        ctx.ns.Settings:Set("djRoom", "global")
+        UI:ShowPage("dj")
+        ctx.wow:Advance(0.5)
+        local booth = UI:GetWindow().pages.dj.booth
+        T.falsy(booth.air:IsShown())
+        T.truthy(booth.fix:IsShown())
+        T.equal(booth.fix.label:GetText(), "Sign in to SoundCloud")
+        T.contains(booth.hint:GetText(), "sign in to SoundCloud")
+        T.falsy(booth.hint:GetText():find("Settings", 1, true), "the button is here: no directions")
+        T.truthy(booth.room:IsShown(), "and another room can be picked")
+        booth.fix:GetScript("OnEnter")(booth.fix)
+        booth.fix:GetScript("OnLeave")(booth.fix)
+        booth.fix:Click()
+        ctx.wow:Advance(2)
+        T.equal(#app:Received(0x10), 2)
+        -- Signed in: the station can start.
+        app:Send(account("NightOwl"))
+        ctx.wow:Advance(3)
+        T.falsy(booth.fix:IsShown())
+        T.truthy(booth.air:IsShown())
+        T.equal(booth.air.label:GetText(), "Start my station")
+        T.falsy(booth.skipVotes:IsShown(), "a global station takes no votes")
+        T.truthy(booth.fightMode:IsShown(), "but it has fight music")
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("says when the player's own SoundCloud volume is why it is quiet", function()
+        local ctx, app = setup()
+        tuneIn(ctx, app, 500)
+        local UI = ctx.ns.UI
+        UI:ShowPage("now")
+        ctx.wow:Advance(0.5)
+        local card = UI:GetWindow().pages.now.now
+        T.falsy(card.fix:IsShown())
+        ctx.ns.Settings:Set("muted", true)
+        ctx.wow:Advance(0.5)
+        T.equal(card.hint:GetText(), "You muted SoundCloud, so you hear nothing.")
+        T.equal(card.fix.label:GetText(), "Unmute")
+        card.fix:Click()
+        ctx.wow:Advance(0.5)
+        T.falsy(ctx.ns.Settings:Get("muted"))
+        T.falsy(card.fix:IsShown())
+        ctx.ns.Settings:Set("volume", 0)
+        ctx.wow:Advance(0.5)
+        T.equal(card.hint:GetText(), "Your SoundCloud volume is at 0, so you hear nothing.")
+        T.equal(card.fix.label:GetText(), "Turn it up")
+        card.fix:GetScript("OnEnter")(card.fix)
+        card.fix:GetScript("OnLeave")(card.fix)
+        card.fix:Click()
+        ctx.wow:Advance(0.5)
+        T.equal(ctx.ns.Settings:Get("volume"), ctx.ns.Constants.DEFAULT_VOLUME)
+        T.falsy(card.fix:IsShown())
+        -- The listeners of a global station are counted, not named: no
+        -- row is drawn over the line that says so, not even the player's own.
+        local page = UI:GetWindow().pages.now
+        T.equal(page.listHeader:GetText(), "Listening to Late Night (4)")
+        T.equal(page.empty:GetText(), ctx.ns.L.LISTENERS_GLOBAL)
+        T.truthy(#ctx:Module("Audience"):GetView().listeners > 0, "the player themselves would be on the list")
+        T.equal(#page.list.items, 0)
+        for _, row in ipairs(page.list.rows) do
+            T.falsy(row:IsShown())
+        end
+        ctx:AssertNoErrors()
+    end)
+
+    T.it("My station offers the global room, and its station's name and label", function()
         local ctx, app = setup()
         app:Send(account("NightOwl"))
         ctx.wow:Advance(3)
         ctx.ns.Settings:Set("djRoom", "global")
         local UI = ctx.ns.UI
-        UI:ShowPage("now")
+        UI:ShowPage("dj")
         ctx.wow:Advance(1)
+        local booth = UI:GetWindow().pages.dj.booth
+        T.equal(booth.room.button.label:GetText(), "Everyone (global)")
+        T.equal(booth.name.box.hint:GetText(), "NightOwl's Station")
+        T.contains(booth.next:GetText(), "Anybody with the addon and the app can listen")
         local view = ctx:Module("Booth"):GetView()
         T.truthy(view.global)
         T.equal(view.defaultName, "NightOwl's Station")

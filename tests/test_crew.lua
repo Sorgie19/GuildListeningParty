@@ -427,11 +427,11 @@ T.describe("Co-DJs: taking over", function()
 end)
 
 T.describe("Co-DJs: the window", function()
-    T.it("lets the host make listeners co-DJs on the Stations page, and shows a co-DJ what they can do", function()
+    T.it("lets the host make listeners co-DJs on Now Playing, and shows a co-DJ what they can do", function()
         local net = guild()
-        net.Olive.ns.UI:ShowPage("stations")
+        net.Olive.ns.UI:ShowPage("now")
         net:Advance(0.5)
-        local page = net.Olive.ns.UI.window.pages.stations
+        local page = net.Olive.ns.UI.window.pages.now
         local row
         for _, candidate in ipairs(page.list.rows) do
             if candidate:IsShown() and candidate.item and candidate.item.key == "Mo-Member" then
@@ -449,27 +449,47 @@ T.describe("Co-DJs: the window", function()
 
         net.Mo.ns.UI:ShowPage("stations")
         net:Advance(0.5)
-        local mine = net.Mo.ns.UI.window.pages.stations
-        T.contains(mine.stations.rows[1].name:GetText(), "(co-DJ)")
-        T.falsy(mine.list.rows[1].codj:IsShown(), "only the host names co-DJs")
+        T.contains(net.Mo.ns.UI.window.pages.stations.stations.rows[1].name:GetText(), "(co-DJ)")
         net.Olive:Module("Booth"):Enqueue(2)
         net.Olive:Module("Booth"):Enqueue(5)
         net.Mo.ns.UI:ShowPage("now")
         net:Advance(2)
         local now = net.Mo.ns.UI.window.pages.now
+        T.falsy(now.list.rows[1].codj:IsShown(), "only the host names co-DJs")
         T.truthy(now.vote:IsShown())
         T.equal(now.vote.label:GetText(), "Skip (co-DJ)")
         T.equal(now.tuneHint:GetText(), "You are a co-DJ here: queue songs on Music, skip, answer requests.")
-        T.truthy(now.upnext.list:IsShown())
-        T.equal(now.upnext.queueHeader:GetText(), "The station's queue (1)")
-        T.contains(now.upnext.list.rows[1].title:GetText(), "Song Five")
-        T.falsy(now.upnext.list.rows[1].up:IsShown(), "only the host reorders it")
-        T.truthy(now.upnext.requestsHeader:IsShown())
+        -- The station's requests and queue are a click away, on My station.
+        T.truthy(now.upnext.manage:IsShown())
+        now.upnext.manage:Click()
+        net:Advance(0.5)
+        local station = net.Mo.ns.UI.window.pages.dj
+        T.truthy(station:IsShown())
+        T.equal(station.band.status:GetText(), "You are a co-DJ of Olive's Station")
+        T.falsy(station.upnext.guide:IsShown())
+        T.truthy(station.upnext.list:IsShown())
+        T.equal(station.upnext.queueHeader:GetText(), "The station's queue (1)")
+        T.contains(station.upnext.list.rows[1].title:GetText(), "Song Five")
+        T.falsy(station.upnext.list.rows[1].up:IsShown(), "only the host reorders it")
+        T.truthy(station.upnext.requestsHeader:IsShown())
+        T.falsy(station.upnext.take:IsShown(), "taking requests is the host's to decide")
         net.Mo.ns.UI:ShowPage("music")
         net:Advance(0.5)
         local music = net.Mo.ns.UI.window.pages.music
-        T.truthy(music.play:IsShown(), "Play and Queue, as for the DJ")
+        local song = music.list.rows[1]
+        T.truthy(song.buttons.queue:IsShown(), "Queue and Play, as for the DJ")
+        T.truthy(song.buttons.play:IsShown())
+        T.falsy(song.buttons.request:IsShown())
+        T.contains(music.strip.text:GetText(), "You are a co-DJ of")
+        T.falsy(music.playAll:IsShown(), "a co-DJ sends one song at a time")
+        music.find:SetText("https://soundcloud.com/forss/flickermood")
+        T.truthy(music.play:IsShown(), "and a pasted link can be played or queued")
         T.falsy(music.request:IsShown())
+        music.find:SetText("")
+        -- A click sends the song to the host's queue.
+        song:Click()
+        net:Advance(3)
+        T.truthy(net.Mo:Said("Sent to"))
         net:AssertNoErrors()
     end)
 end)

@@ -167,9 +167,9 @@ T.describe("Stations: several at once", function()
         ctx.wow.chat = {}
         ctx:Slash("dj")
         T.truthy(ctx:Said("The guild already has 8 stations on air"))
-        ctx.ns.UI:ShowPage("now")
+        ctx.ns.UI:ShowPage("dj")
         ctx.wow:Advance(0.2)
-        local booth = ctx.ns.UI.window.pages.now.booth
+        local booth = ctx.ns.UI.window.pages.dj.booth
         T.falsy(booth.air:IsEnabled(), "the button cannot start a ninth")
         T.contains(booth.next:GetText(), "as many stations on air as it may")
         -- One ends: there is room again.
@@ -534,12 +534,11 @@ T.describe("Stations: names", function()
         ctx:AssertNoErrors()
     end)
 
-    T.it("names the station in the booth's box, on Now Playing, in the mini player and the minimap tooltip", function()
+    T.it("names the station in My station's box, on Now Playing, in the mini player and the minimap tooltip", function()
         local ctx = listener({ player = { name = "Olive", realm = "Officer", rankIndex = 1 } })
-        ctx.ns.UI:ShowPage("now")
+        ctx.ns.UI:ShowPage("dj")
         ctx.wow:Advance(0.2)
-        local page = ctx.ns.UI.window.pages.now
-        local box = page.booth.name.box
+        local box = ctx.ns.UI.window.pages.dj.booth.name.box
         T.equal(box.hint:GetText(), "Olive's Station")
         box:SetText("Raid Night")
         box:GetScript("OnEnterPressed")(box)
@@ -547,6 +546,8 @@ T.describe("Stations: names", function()
         box:GetScript("OnEnter")(box)
         box:GetScript("OnLeave")(box)
 
+        ctx.ns.UI:ShowPage("now")
+        local page = ctx.ns.UI.window.pages.now
         local t = now(ctx)
         ctx:AddonMessage(
             DJ,
@@ -565,9 +566,9 @@ end)
 
 T.describe("Stations: the booth's name box", function()
     local function booth(ctx)
-        ctx.ns.UI:ShowPage("now")
+        ctx.ns.UI:ShowPage("dj")
         ctx.wow:Advance(0.2)
-        return ctx.ns.UI.window.pages.now.booth
+        return ctx.ns.UI.window.pages.dj.booth
     end
 
     T.it("keeps a name typed and not confirmed when Start my station is clicked", function()
@@ -757,6 +758,16 @@ T.describe("Stations: the Stations page", function()
         return ctx.ns.UI.window.pages.stations
     end
 
+    --- The heading of the listeners' list, which is on Now Playing; then
+    --- back to the Stations page.
+    local function listeners(ctx)
+        ctx.ns.UI:ShowPage("now")
+        ctx.wow:Advance(0.2)
+        local heading = ctx.ns.UI.window.pages.now.listHeader:GetText()
+        open(ctx)
+        return heading
+    end
+
     T.it("lists the stations with their DJ, song and listeners, and tunes in and ends them", function()
         local ctx = listener({ player = { name = "Olive", realm = "Officer", rankIndex = 1 } })
         local page = open(ctx)
@@ -779,13 +790,14 @@ T.describe("Stations: the Stations page", function()
         T.falsy(dee.tune:IsShown(), "no Tune in for the one already heard")
         T.truthy(rita.tune:IsShown())
         T.truthy(dee.close:IsShown() and rita.close:IsShown(), "an officer may end them")
-        T.equal(page.listHeader:GetText(), "Listening to Dee's Station (2)")
+        T.equal(listeners(ctx), "Listening to Dee's Station (2)")
+        T.contains(page.hint:GetText(), "You hear the busiest station")
 
         rita.tune:Click()
         ctx.wow:Advance(0.5)
         T.truthy(ctx:Said("Tuned in to Late Show (Rita Rival)."))
         T.truthy(page.stations.rows[2].marker:IsShown())
-        T.equal(page.listHeader:GetText(), "Listening to Late Show (3)")
+        T.equal(listeners(ctx), "Listening to Late Show (3)")
 
         ctx:ClearSent()
         page.stations.rows[1].close:Click()

@@ -172,9 +172,11 @@ the tuned station.
 
 - The **Listeners** tab becomes **Stations**: a row per station (name, DJ,
   song, listener count; **Tune in**; for officers **End**), the tuned one
-  marked; below it, who listens to the tuned station.
-- The booth: **Start my station**, with the name box, instead of Go on air
-  (party: as today).
+  marked. Who listens to the tuned station was listed below it; that list
+  is on Now Playing now.
+- **Start my station**, with the name box, instead of Go on air (party: as
+  today). Both are on the My station page now, and the button reads Start
+  my station for a party too.
 - Now Playing, the mini player and the minimap tooltip show the station's
   name.
 
@@ -200,9 +202,8 @@ the tuned station.
 - **Buttons**: the Music tab shows **Request** in place of Play and Queue
   while the player is not on air. The DJ's answers are labelled **Queue**,
   **Next** and **Decline** (tooltips: Add to queue, Play next). "Take
-  requests" is a tick beside the Requests list on Now Playing, not in the
-  booth, which has no room left; `/glp requests on|off` sets it too, and
-  `/glp requests` lists what waits.
+  requests" is a tick beside the Requests list on the My station page;
+  `/glp requests on|off` sets it too, and `/glp requests` lists what waits.
 - **DECISIONs are never merged** in the send queue (several answers in a row
   must all go out); everything else keeps one waiting message per type.
 - There are no co-DJs yet (phase E): only the host answers.
@@ -211,8 +212,8 @@ the tuned station.
   on the Music tab and clicks **Request** (or `/glp request <link>`). Their
   companion app looks it up; the copy sends `R` to the room. One pending
   request per listener per station; a new one replaces it.
-- The host (and co-DJs) list pending requests on Now Playing with **Add to
-  queue**, **Play next**, **Decline**. The host answers with `D`; the
+- The host (and co-DJs) list pending requests on the My station page with
+  **Add to queue**, **Play next**, **Decline**. The host answers with `D`; the
   requester is told in chat. Up next shows "requested by Name".
 - Requests are dropped after 15 minutes, when the station ends, or when the
   DJ closes requests (a DJ setting, open by default).
@@ -235,7 +236,8 @@ tests in `tests/test_votes.lua`). Settled or different from the plan below:
 - **Where**: **Vote to skip (n of m)** next to Tune out on Now Playing, and a
   short "Skip? n/m" in the mini player (the volume moves along for it);
   `/glp vote` does the same. The DJ's setting is a "Vote to skip:" drop-down
-  in the booth, and the booth's hint shows the count to the DJ.
+  on the My station page, and the line beside that page's buttons shows the
+  count to the DJ.
 - On skipping, only the DJ is told in chat; listeners simply hear the next
   song.
 
@@ -274,9 +276,9 @@ Settled or different from the plan below:
   every 250 ms tick. A deck that has to seek into place stays silent until
   it is there, as before. With no overlap nothing changes: the slot that
   began last has the air.
-- **Where**: Settings, When you DJ, "Crossfade SoundCloud tracks" (None, 1 to
-  12 s), and `/glp crossfade <0-12>`. Not in the booth, which has no room
-  left.
+- **Where**: Settings, DJ, "Crossfade SoundCloud tracks" (None, 1 to 12 s),
+  and `/glp crossfade <0-12>`. The Timing button on the My station page
+  opens that section.
 
 - The DJ's setting `crossfade`: 0 (default) to 12 s, in STATE.
 - The host schedules the next song to start `crossfade` seconds before the
@@ -295,9 +297,9 @@ change: a takeover keeps the same slots, so it plays on. Settled or
 different from the plan below:
 
 - **Who**: a listener of the station (fresh L) who may DJ in its room. The
-  host names them on the Stations page (a Co-DJ / Remove button on each
-  listener's row) or with `/glp codj <name>`, `/glp codj remove <name>`;
-  `/glp codj` lists them.
+  host names them in the list of listeners on Now Playing (a Co-DJ / Remove
+  button on each listener's row) or with `/glp codj <name>`,
+  `/glp codj remove <name>`; `/glp codj` lists them.
 - **Play next**: REQUEST gets an appended field, `playNext`. The host takes
   a co-DJ's REQUEST without approval (also while it takes no requests, and
   for a built-in song it has) and answers with DECISION as for any request,
@@ -326,9 +328,9 @@ different from the plan below:
   saves the SoundCloud songs from the last U to their own song list (titles
   as heard, else "SoundCloud track").
 
-- The host adds up to 3 co-DJs from the station's listeners (the Stations
-  tab, or `/glp codj <name>`); `C` lists them in takeover order and is sent
-  on change and with every 4th heartbeat.
+- The host adds up to 3 co-DJs from the station's listeners (the list of
+  listeners on Now Playing, or `/glp codj <name>`); `C` lists them in
+  takeover order and is sent on change and with every 4th heartbeat.
 - Co-DJs see the queue (`U`, the next 8) and the requests, and can queue,
   play next, skip and answer requests: they send their action to the room
   as the matching message (`R` from a co-DJ is queued without approval; skip
@@ -347,14 +349,23 @@ is on; tests in `tests/test_fight.lua`; PROTOCOL.md, Fight music). The
 companion app did not change: it is handed the fight programme's slots as
 if they were the station's. Settled or different from the plan below:
 
-- **Settings**: When you DJ, "Fight music" (Off, Boss fights, Any combat)
-  and "Fight playlist" (any of the DJ's playlists, shipped or saved from
-  SoundCloud; its first 8 songs); `/glp fight off|boss|combat`,
-  `/glp fight playlist <name or number>`. Listening, "Play the station's
-  fight music when I fight" (on by default).
+- **Settings**: on the My station page, under Fight music, "Plays during"
+  (Off, Boss fights, Any combat) and "Fight playlist" (any of the DJ's
+  playlists, shipped or saved from SoundCloud; up to 8 of its songs, in a
+  random order);
+  `/glp fight off|boss|combat`, `/glp fight playlist <name or number>`. The
+  page says when fight music is on but has no playlist. For the listener:
+  Settings, Listening, "Play the station's fight music when I fight" (on by
+  default).
 - **FIGHT** has no `rev`: it comes from the host only and is the whole list
   each time.
 - **Looping**: the fight songs with a 1 s pause between them, over and over.
+- **Random order** (0.7.0): a fight no longer always begins with the
+  playlist's first song. Each copy shuffles the songs the same way from the
+  station's number and the half minute the fight began in (PROTOCOL.md,
+  Fight music), so one pull hears one song and the next pull another. A
+  playlist of more than 8 songs is no longer cut off at its first 8: the host
+  draws 8 from all of it, anew for every station.
 - **The end** also comes with a loading screen, and in combat mode an
   encounter's end out of combat waits the same 10 s.
 - **The DJ** hears their own fight music in their own fight; their station

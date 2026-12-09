@@ -1,13 +1,14 @@
 -- Guild Listening Party: the main window.
 --
--- Four pages:
---   Now Playing  what is on air, the listener's controls, the DJ booth and
---                what comes next (UI/NowPlaying.lua)
+-- Five pages:
+--   Now Playing  for listening: what is on air, the listener's controls,
+--                what comes next and who else listens (UI/NowPlaying.lua)
+--   Stations     every station on air: the party's, the guild's and the
+--                global ones (UI/Stations.lua)
+--   My station   for DJing: starting and ending a station, its choices,
+--                the song requests and the queue (UI/MyStation.lua)
 --   Music        every song: the library, playlists, the player's own
 --                SoundCloud, and a box to paste a link (UI/Music.lua)
---   Stations     every station on air: the party's, the guild's and the
---                global ones, and who listens to the one heard here
---                (UI/Stations.lua)
 --   Settings     the player's choices (UI/Settings.lua)
 -- A second small window shows the status report as copyable text, and the
 -- mini player (UI/MiniPlayer.lua) shows what is on while the window is shut.
@@ -20,9 +21,16 @@ local Events = ns.Events
 local L = ns.L
 
 local PROGRESS_KEY = "ui.progress"
-local PAGES = { "now", "music", "stations", "settings" }
+local PAGES = { "now", "stations", "dj", "music", "settings" }
 -- Older page names, still accepted.
-local ALIASES = { station = "now", soundcloud = "music", listeners = "stations", global = "stations" }
+local ALIASES = {
+    station = "now",
+    soundcloud = "music",
+    listeners = "now",
+    global = "stations",
+    booth = "dj",
+    mystation = "dj",
+}
 
 local function module(name)
     return ns:GetModule(name)
@@ -33,7 +41,7 @@ end
 -------------------------------------------------------------------------------
 
 local SIDEBAR_WIDTH = 140
-local NAV_GLYPHS = { now = "play", music = "list", stations = "station", settings = "sliders" }
+local NAV_GLYPHS = { now = "play", stations = "station", dj = "mic", music = "list", settings = "sliders" }
 
 local function build()
     local window = UI.Window("GuildListeningPartyWindow", {
@@ -64,6 +72,7 @@ local function build()
         local tab = UI.NavButton(sidebar, NAV_GLYPHS[name], L["TAB_" .. name:upper()], function()
             UI:ShowPage(name)
         end)
+        tab:SetTip(L["TAB_" .. name:upper()], L["TAB_" .. name:upper() .. "_TIP"])
         if previous then
             tab:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -2)
             tab:SetPoint("TOPRIGHT", previous, "BOTTOMRIGHT", 0, -2)
@@ -90,8 +99,9 @@ local function build()
     end
 
     UI.BuildNowPlaying(window.pages.now)
-    UI.BuildMusic(window.pages.music)
     UI.BuildStations(window.pages.stations)
+    UI.BuildMyStation(window.pages.dj)
+    UI.BuildMusic(window.pages.music)
     UI.BuildSettings(window.pages.settings)
 
     function window:Refresh()
@@ -140,6 +150,9 @@ function UI:Refresh()
     -- The sidebar says how many stations are on air, whichever page is showing.
     local stations = module("Station"):GetStations()
     window.tabs.stations:SetBadge(#stations > 0 and tostring(#stations) or "")
+    -- And whether the player's own station is on air.
+    local booth = module("Booth"):GetView()
+    window.tabs.dj:SetBadge(booth.onAir and L.TAB_DJ_ON_AIR or "", "accent")
 
     -- The list of global stations is kept fresh while the Stations page is
     -- open.
@@ -150,11 +163,13 @@ function UI:Refresh()
     if self.page == "settings" then
         UI.RefreshSettings(window.pages.settings)
     elseif self.page == "stations" then
-        UI.RefreshStations(window.pages.stations, module("Audience"):GetView())
+        UI.RefreshStations(window.pages.stations)
+    elseif self.page == "dj" then
+        UI.RefreshMyStation(window.pages.dj, view, booth)
     elseif self.page == "music" then
         UI.RefreshMusic(window.pages.music)
     else
-        UI.RefreshNowPlaying(window.pages.now, view, module("Booth"):GetView())
+        UI.RefreshNowPlaying(window.pages.now, view, booth, module("Audience"):GetView())
     end
 end
 

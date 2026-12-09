@@ -66,6 +66,7 @@ function Mock.new(options)
         uptime = options.uptime or 1000,
         timers = {},
         sent = {}, -- addon messages the client sent
+        said = {}, -- lines the client said in a chat channel
         chat = {}, -- lines printed to the chat frame
         played = {}, -- every PlaySoundFile call: { path, channel, handle, at, stopped, fade }
         kits = {}, -- interface sounds played by kit id
@@ -721,6 +722,21 @@ function Mock.new(options)
         end,
         InChatMessagingLockdown = function()
             return wow.chatLockdown
+        end,
+        SendChatMessage = function(text, chatType, languageID, target)
+            assert(realType(text) == "string" and realType(chatType) == "string", "SendChatMessage(text, chatType)")
+            assert(not isSecret(text), "secret passed to SendChatMessage")
+            assert(#text > 0 and #text <= 255, "a chat line is 1 to 255 bytes")
+            assert(not text:find("[%c|]"), "a chat line with a control character or an escape")
+            assert(not wow.chatLockdown, "chat is blocked for addons here")
+            assert(languageID == nil and target == nil, "the addon speaks to a chat, not to a player")
+            if chatType == "GUILD" and not wow.guild then
+                return
+            end
+            if (chatType == "PARTY" or chatType == "RAID") and not wow.group then
+                return
+            end
+            wow.said[#wow.said + 1] = { text = text, chat = chatType, at = wow.uptime }
         end,
     }
     env.DEFAULT_CHAT_FRAME = {

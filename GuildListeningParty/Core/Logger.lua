@@ -11,6 +11,7 @@ local MAX_ERRORS = ns.Constants.MAX_ERROR_LOG
 Logger.debugEnabled = false
 Logger.recentErrors = {}
 Logger.sink = nil -- function(text); set by the bootstrap and by tests
+Logger.echo = nil -- function(text); the window, to show a chat line where the player is looking
 
 local PREFIX = "|cffe6b422Listening Party|r: "
 
@@ -37,7 +38,11 @@ end
 
 --- User-facing chat output (always shown).
 function Logger:Print(fmt, ...)
-    self:Output(safeFormat(fmt, ...))
+    local text = safeFormat(fmt, ...)
+    self:Output(text)
+    if self.echo then
+        self.echo(text)
+    end
 end
 
 function Logger:Debug(fmt, ...)

@@ -190,7 +190,8 @@ after 75 s the addon takes the DJ for gone, as it would in the guild.
 
 - `Modules/Global.lua` keeps the global room: whether the app carries it,
   the list (asked for when the Stations page opens, every 60 s while it is
-  open, when its All or Global button is clicked, and by `/glp global`), the station followed, the DJ names of the
+  open, when its All or Global button is clicked, by `/glp global`, and
+  for a player who hears nothing: see "Picked for the player" below), the station followed, the DJ names of the
   senders (`@sc123456` is the key of `sc123456`), and how publishing goes.
   It tells the app what to follow whenever what is heard changes, and again
   after every app HELLO (a new app session follows nothing).
@@ -199,24 +200,52 @@ after 75 s the addon takes the DJ for gone, as it would in the guild.
   limit. A GRECV is read like an addon message from the global room; only
   `S`, `E`, `T`, `U` and `F` are taken.
 - `Modules/Station.lua`: a global station is kept like any other, under
-  `global:<number>`. Its DJ may DJ (tier 1: the site checked). It is never
-  picked automatically: only by the player (and then it is heard as soon as
-  its programme arrives, or given up after 20 s). A global station the
-  player did not pick, or no longer follows, is not kept. The Stations page
-  and the Stations page (`UI/Stations.lua`) lists global stations with the
-  guild's and the party's, each marked with its room; its buttons (All,
-  Guild, Party, Global) show one room at a time. The sidebar's count is the
-  guild's and the party's stations only.
+  `global:<number>`. Its DJ may DJ (tier 1: the site checked). It is heard
+  when the player picks it (as soon as its programme arrives, or given up
+  after 20 s), or when it is picked for them (next point). A global station
+  that is neither followed nor on its way is not kept.
+- **Picked for the player** (0.7.0; before, a global station was only ever
+  heard when the player picked it). The rule of the guild and the party
+  holds for the global room too: a player who is tuned in hears the busiest
+  station. Their own rooms come first. When a choice is due
+  (`Station:Choose`) and no station of their party or guild is on air,
+  `Global:Auto` asks for the list (unless it is younger than 15 s) and
+  follows its first station: the site lists the busiest first, then the
+  oldest. Nothing tells a copy that a global station has begun, so the list
+  is asked for again every 60 s for as long as the player hears nothing.
+  Not while they hear a station, are on air, are tuned out, or have the
+  setting `autoGlobal` off ("Pick the busiest global station for me",
+  Settings, Listening; `/glp global auto on|off`; on by default). A
+  station picked this way is not the player's pick: a station of their party
+  or guild takes over the moment it starts (also one that starts while the
+  global one is still on its way), and nothing is said when it does not
+  answer (it is passed over for 5 minutes). Like any station it is not left
+  for a busier one while it plays. Switching the setting off leaves a
+  station that was picked for the player, not one they picked. The Stations page
+  (`UI/Stations.lua`) lists global stations with the guild's and the
+  party's, each marked with its room; its buttons (All, Guild, Party,
+  Global) show one room at a time. Under Global an empty list says why,
+  with a button: Start a station (it opens the My station page with
+  "Who can listen" set to Everyone (global)), Get the app (no companion
+  app) or Try again (the website did not answer). The sidebar's count is
+  the guild's and the party's stations only.
 - A DJ whose number turned out taken (GSTATUS 3) goes on under a new one;
   the site ends the old one, so its listeners hear it end and have to tune
   in again. Two DJs starting in the same second is the only way to get
   there.
-- `Modules/Booth.lua`: "Play for: Global" (setting `djRoom`). Possible when
-  the app carries the global room and is signed in to SoundCloud; it starts
-  at once (there is no air to check). Requests, vote to skip and co-DJs are
-  off. GSTATUS 3 renumbers the station; 1, 4 and 6 take it off air; 2 puts
-  the default name back (and takes it off air when it was the default name
+- `Modules/Booth.lua`: "Who can listen: Everyone (global)" on the My
+  station page (setting `djRoom`), where all the DJ's controls are; the
+  button is Start my station, as for any station. Possible when the app
+  carries the global room and is signed in to SoundCloud; it starts at once
+  (there is no air to check). Requests, vote to skip and co-DJs are off.
+  GSTATUS 3 renumbers the station; 1, 4 and 6 take it off air; 2 puts the
+  default name back (and takes it off air when it was the default name
   already). The app gone, or the player signed out, takes it off air too.
+- A player who picked the global room but is not signed in gets no Start my
+  station button: the My station page says why, beside a Sign in to
+  SoundCloud button. The same button is at the foot of the Stations page
+  under Global. Without the app, the My station page has Get the app
+  instead.
 - The station's default name is "<SoundCloud name>'s Station". The site
   does not judge the DJ's own SoundCloud name inside a station name, only
   what is written around it.

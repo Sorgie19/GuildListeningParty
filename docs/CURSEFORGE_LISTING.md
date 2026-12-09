@@ -38,7 +38,7 @@ drops `<link>` as if it were HTML.
 
 # Guild Listening Party
 
-Radio stations for your guild. Anyone can start a station, up to eight at once, and everyone tuned in to it (in the guild, or in your party or raid) hears the same song, at the same moment, in step. New players join the busiest station automatically; the Stations tab shows what is on and who is listening.
+Radio stations for your guild. Anyone can start a station, up to eight at once, and everyone tuned in to it (in the guild, or in your party or raid) hears the same song, at the same moment, in step. New players join the busiest station automatically; the Stations page shows what is on, and Now Playing who is listening with you.
 
 ## Play SoundCloud for your whole guild
 
@@ -48,21 +48,24 @@ SoundCloud needs the free **companion app** for Windows, which plays the music f
 
 ## Features
 
-- **Stations**: start your own, named as you like; tune in to any station on the Stations tab; officers can end one.
-- **Global stations**: play a station for everybody with the addon and the companion app, whatever their guild or realm, or tune in to one on the Stations page. DJs need to be signed in to SoundCloud.
-- **Song requests**: listeners paste a SoundCloud link and click Request; the DJ queues it, plays it next or declines.
+- **Stations**: start your own, named as you like; tune in to any station on the Stations page; officers can end one.
+- **My station**: one page for DJing. Start and end your station, choose who can listen, set its playlist, and run the requests and the queue.
+- **Invite**: Invite guild and Invite party (or /glp invite) post one line in chat, as you, asking people to come and listen. Only when you click, at most once a minute.
+- **Global stations**: play a station for everybody with the addon and the companion app, whatever their guild or realm. When your party and guild are quiet you hear the busiest one, or pick one on the Stations page. DJs need to be signed in to SoundCloud.
+- **Song requests**: listeners click a SoundCloud track, or paste its link and click Request; the DJ queues it, plays it next or declines.
 - **Co-DJs**: up to three per station; they queue, skip and answer requests, and take the station over when the DJ leaves.
 - **Vote to skip**: the DJ decides whether listeners can vote a song off (half or two-thirds).
 - **Crossfade**: SoundCloud songs blend into each other over up to twelve seconds.
 - **Fight music**: the DJ picks a fight playlist; when you pull a boss (or any fight), your game switches to it and back to the station afterwards.
-- **Now Playing**: the song, a progress bar the DJ can click to jump anywhere, your own volume slider and mute, and what is up next.
-- **Music**: every song, playlist and SoundCloud list in one place, with a filter.
+- **Now Playing**: the song, a progress bar the DJ can click to jump anywhere, your own volume slider and mute, what is up next and who else is listening. When you hear nothing, one line says why, with the button that fixes it.
+- **Music**: one box to search your songs and SoundCloud or paste a link; Queue or Play on every song's row.
+- **Settings**: five short sections (Listening, DJ, SoundCloud, Tools, Built-in songs), with nothing to scroll.
 - **Mini player**: a small bar showing the station and the song. Drag it anywhere.
 - **A first-run guide** (/glp setup), and six built-in demo songs that play without the app.
 
 ## Safe
 
-The addon sends other players only what a station needs (song numbers, start times, titles, station names, requests, votes and co-DJ lists), through the game's own addon messages. The companion app never touches the game's process, memory or input: it only writes the addon's own folders in the AddOns folder (this addon and its small helper addons) and the game's addon list file. The addon and the app are open source on [GitHub](https://github.com/Sorgie19/GuildListeningParty).
+The addon sends other players only what a station needs (song numbers, start times, titles, station names, requests, votes and co-DJ lists), through the game's own addon messages. The only thing it ever says in chat is the invitation, in guild, party or raid chat, and only when you click Invite. The companion app never touches the game's process, memory or input: it only writes the addon's own folders in the AddOns folder (this addon and its small helper addons) and the game's addon list file. The addon and the app are open source on [GitHub](https://github.com/Sorgie19/GuildListeningParty).
 
 ## Commands
 

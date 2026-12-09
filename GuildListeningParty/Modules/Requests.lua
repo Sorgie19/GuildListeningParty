@@ -23,6 +23,7 @@ local _, ns = ...
 local Compat = ns.Compat
 local Constants = ns.Constants
 local Events = ns.Events
+local Util = ns.Util
 
 local Requests = ns:NewModule("Requests")
 
@@ -106,33 +107,46 @@ function Requests:Ask(text, done)
             return
         end
         -- The app took a moment: is the station still there to ask?
-        local station, late = self:Target()
-        if not station then
-            done(false, late)
-            return
-        end
-        self.lastReq = self.lastReq % 9999999 + 1
-        local track = module("Library").RemoteId(result.scId)
-        local asked = {
-            req = self.lastReq,
-            track = track,
-            title = result.title ~= "" and result.title or ns.L.TRACK_UNNAMED,
-            at = Compat.Uptime(),
-        }
-        self.asked[station.key] = asked
-        self.counters.asked = self.counters.asked + 1
-        module("Library"):NoteHeard(track, result.title, result.artist)
-        module("Comm"):SendRequest({
-            station = station.id,
-            req = self.lastReq,
-            track = track,
-            duration = result.duration,
-            title = result.title,
-            artist = result.artist,
-        }, station.room)
-        Events:Publish("REQUESTS_CHANGED")
-        done(true, station, asked)
+        done(self:AskTrack(result))
     end)
+end
+
+--- Asks the DJ of the station heard here for a SoundCloud track that is
+--- already known: `track` has scId, title, artist and duration (a row of
+--- a SoundCloud list, a saved track, or what a link turned out to be).
+--- Returns true, the station and what was asked, or false and why not:
+--- "onair", "nostation", "closed" or "notatrack".
+function Requests:AskTrack(track)
+    local station, why = self:Target()
+    if not station then
+        return false, why
+    end
+    local Library = module("Library")
+    local id = type(track) == "table" and Util.IsCount(track.scId) and Library.RemoteId(track.scId) or nil
+    if not id or not Library.IsRemoteId(id) or not Util.IsCount(track.duration) or track.duration < 1 then
+        return false, "notatrack"
+    end
+    local title, artist = track.title or "", track.artist or ""
+    self.lastReq = self.lastReq % 9999999 + 1
+    local asked = {
+        req = self.lastReq,
+        track = id,
+        title = title ~= "" and title or ns.L.TRACK_UNNAMED,
+        at = Compat.Uptime(),
+    }
+    self.asked[station.key] = asked
+    self.counters.asked = self.counters.asked + 1
+    Library:NoteHeard(id, title, artist)
+    module("Comm"):SendRequest({
+        station = station.id,
+        req = self.lastReq,
+        track = id,
+        duration = track.duration,
+        title = title,
+        artist = artist,
+    }, station.room)
+    Events:Publish("REQUESTS_CHANGED")
+    return true, station, asked
 end
 
 --- The request this player made of the station heard here, waiting for an

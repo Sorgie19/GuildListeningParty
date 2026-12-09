@@ -88,6 +88,10 @@ Constants.FIGHT_COMBAT_DELAY = 5
 Constants.FIGHT_AFTER_COMBAT = 10
 -- Seconds of silence between two fight songs.
 Constants.FIGHT_GAP = 1
+-- A fight's songs play in a random order that every listener's copy works
+-- out for itself: fights that begin within the same stretch of so many
+-- seconds of realm time get the same order (see Modules/Fight.lua).
+Constants.FIGHT_SHUFFLE_WINDOW = 30
 
 -- Vote to skip, the DJ's setting "skipVotes", in the order of the STATE's
 -- `skip` field (0, 1, 2): off, more than half of the listeners, at least
@@ -409,3 +413,9 @@ Constants.URL_MAX_BYTES = 300
 Constants.WEBSITE = "https://guildlisteningparty.com"
 Constants.WEBSITE_SETUP = Constants.WEBSITE .. "/setup"
 Constants.DEFAULT_VOLUME = 70
+
+-- The invitation a player posts in guild or group chat (Modules/Invite.lua):
+-- one line of at most CHAT_MAX_BYTES bytes, and no more than one per chat
+-- every INVITE_COOLDOWN seconds.
+Constants.INVITE_COOLDOWN = 60
+Constants.CHAT_MAX_BYTES = 255

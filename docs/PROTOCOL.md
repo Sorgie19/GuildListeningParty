@@ -562,7 +562,9 @@ station says beforehand what its fight music is, and each listener's own
 game starts it when that listener's fight begins.
 
 - **FIGHT**: `station`, `mode` (`0` off, `1` boss fights, `2` any combat)
-  and `tracks`, up to 8 songs of the DJ's fight playlist in playing order,
+  and `tracks`, up to 8 songs of the DJ's fight playlist (all of it, or 8
+  drawn at random from a longer one: the same 8 for as long as the station is
+  on air and the playlist does not change),
   as `<track>:<duration>` separated by `,` (empty for none; with no songs
   the mode counts as `0`). A copy believes it only from the station's host.
   A station that never had fight music sends none; one whose DJ switches it
@@ -575,13 +577,27 @@ game starts it when that listener's fight begins.
   5 s in combat (mode `2`). Only that an event fired is used, never what it
   carries (the values may be secret).
 - **The fight programme** is the songs this copy can play (built-in songs it
-  has; SoundCloud tracks only while its companion app is there), in order,
-  with a 1 s pause between them, over and over, from the next whole realm
-  second after the trigger: everyone in one pull hears the same song at the
-  same moment. Built-in songs play through the game, SoundCloud tracks
+  has; SoundCloud tracks only while its companion app is there), in the
+  fight's order (below), with a 1 s pause between them, over and over, from
+  the next whole realm second after the trigger: everyone in one pull hears
+  the same song at the same moment. Built-in songs play through the game, SoundCloud tracks
   through the companion app, which is given the fight programme's slots
   instead of the station's ([BRIDGE.md](BRIDGE.md) does not change). With
   nothing playable the station plays on.
+- **The fight's order** (from 0.7.0; before, the order of `tracks`) is a
+  shuffle of `tracks` that every copy works out for itself, since nothing
+  can be said during a fight. With `startAt` the fight programme's first
+  second and `station` the station's number:
+  `x = (station * 31 + floor(startAt / 30)) mod 67108859`; four times
+  `x = (x * x + 2654435 + round) mod 67108859` (round 1 to 4);
+  `state = x + 1`. Then, for `i` from the number of tracks down to 2:
+  `state = (state * 48271) mod 2147483647`, and track `i` changes places
+  with track `(state mod i) + 1`. The whole list is shuffled before the
+  songs a copy cannot play are left out, so that copies with and without the
+  companion app keep to the same order. Two listeners whose fights begin in
+  different half minutes hear different orders (in one pull that happens
+  only across a boundary; with "any combat" each listener's fight begins
+  when their own does).
 - **The end**: `ENCOUNTER_END` (mode `1`); 10 s after `PLAYER_REGEN_ENABLED`
   with no encounter running (mode `2`, and for an encounter in mode `2`, 10 s
   after it ended out of combat); a loading screen; tuning out; hearing

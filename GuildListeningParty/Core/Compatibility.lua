@@ -429,6 +429,24 @@ end
 -- Addon messaging
 -------------------------------------------------------------------------------
 
+-- The chats of the player's own the addon may speak in, for the invitation
+-- (Modules/Invite.lua): never a public channel, never a whisper.
+local OWN_CHATS = { GUILD = true, PARTY = true, RAID = true }
+
+function Compat.CanChat()
+    return hasNamespace("C_ChatInfo", "SendChatMessage")
+end
+
+--- Says `text` as the player in their guild's, party's or raid's chat
+--- (`chat`: "GUILD", "PARTY" or "RAID"; anything else is refused). Returns
+--- whether the game took the line.
+function Compat.SendChat(text, chat)
+    if not OWN_CHATS[chat] or type(text) ~= "string" or text == "" or not Compat.CanChat() then
+        return false
+    end
+    return (pcall(_G.C_ChatInfo.SendChatMessage, text, chat))
+end
+
 function Compat.CanMessage()
     return hasNamespace("C_ChatInfo", "SendAddonMessage") and hasNamespace("C_ChatInfo", "RegisterAddonMessagePrefix")
 end

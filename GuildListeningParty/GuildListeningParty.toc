@@ -47,6 +47,7 @@ Modules\Crew.lua
 Modules\Fight.lua
 Modules\Companion.lua
 Modules\Global.lua
+Modules\Invite.lua
 
 # Commands and diagnostics
 Core\Diagnostics.lua
@@ -56,9 +57,10 @@ Core\SlashCommands.lua
 UI\Theme.lua
 UI\Components.lua
 UI\NowPlaying.lua
+UI\Stations.lua
+UI\MyStation.lua
 UI\Music.lua
 UI\Settings.lua
-UI\Stations.lua
 UI\MainFrame.lua
 UI\MiniPlayer.lua
 UI\Welcome.lua

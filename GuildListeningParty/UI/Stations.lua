@@ -3,8 +3,9 @@
 -- Every station the player can hear, in one list: their party's, their
 -- guild's, and the global ones (for everybody with the addon and the
 -- companion app; docs/GLOBAL.md). Each row says which room it is for;
--- buttons at the top show all of them or one room only. Below the list:
--- who listens to the station heard here.
+-- buttons at the top show all of them or one room only. An empty list says
+-- why, with the button that changes it (start a station, get the app).
+-- Who listens to the station heard here is on the Now Playing page.
 --
 -- The guild's and the party's stations are the ones this copy hears
 -- (Modules/Station.lua). The global ones come from a list the companion
@@ -17,9 +18,9 @@ local Theme = UI.Theme
 local L = ns.L
 
 local STATION_ROW = 44
-local STATION_ROWS = 4
-local LISTENER_ROW = 24
+local STATION_ROWS = 7
 local PAD = 16
+local SIGN_IN_WIDTH = 150
 local GLOBAL = "global"
 -- The list's order: the party's station, the guild's, the global ones.
 local ROOM_ORDER = { party = 1, guild = 2, global = 3 }
@@ -229,56 +230,6 @@ local function updateStationRow(row, station)
 end
 
 -------------------------------------------------------------------------------
--- Who listens to the station heard here
--------------------------------------------------------------------------------
-
-local function createListenerRow(list)
-    local row = CreateFrame("Frame", nil, list)
-    row.line = row:CreateTexture(nil, "BORDER")
-    row.line:SetColorTexture(Theme.Color("borderDim"))
-    row.line:SetHeight(1)
-    row.line:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
-    row.line:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
-    -- A square of colour before each name: the accent for you and the crew.
-    row.dot = row:CreateTexture(nil, "ARTWORK")
-    row.dot:SetSize(8, 8)
-    row.dot:SetPoint("LEFT", row, "LEFT", 8, 0)
-    -- The host makes a listener a co-DJ, or no longer one.
-    row.codj = UI.Button(row, "", 64, 20, function()
-        local item = row.item
-        if item then
-            ns.SlashCommands.SetCoDJ(item.key, item.crew ~= nil)
-        end
-    end)
-    row.codj:SetPoint("RIGHT", row, "RIGHT", -2, 0)
-    row.name = UI.Label(row, "small", "")
-    row.name:SetPoint("LEFT", row.dot, "RIGHT", 10, 0)
-    row.name:SetPoint("RIGHT", row.codj, "LEFT", -6, 0)
-    row.name:SetWordWrap(false)
-    return row
-end
-
-local function updateListenerRow(row, listener)
-    row.item = listener
-    local name = listener.me and string.format(L.WHO_YOU, listener.name) or listener.name
-    if listener.crew then
-        name = string.format(L.LISTENER_CODJ, name, listener.crew)
-    end
-    row.name:SetText(name)
-    local marked = listener.me or listener.crew
-    row.name:SetTextColor(Theme.Color(marked and "accent" or "text"))
-    row.dot:SetColorTexture(Theme.Color(marked and "accent" or "borderHover"))
-    row.codj:SetShown(listener.hosting == true and not listener.me)
-    if listener.crew then
-        row.codj:SetLabel(L.STATIONS_CODJ_REMOVE)
-        row.codj:SetTip(L.STATIONS_CODJ_REMOVE, L.STATIONS_CODJ_REMOVE_TIP)
-    else
-        row.codj:SetLabel(L.STATIONS_CODJ_ADD)
-        row.codj:SetTip(L.STATIONS_CODJ_ADD, L.STATIONS_CODJ_ADD_TIP)
-    end
-end
-
--------------------------------------------------------------------------------
 -- The page
 -------------------------------------------------------------------------------
 
@@ -293,6 +244,39 @@ local FILTER_TIP = {
     guild = "STATIONS_FILTER_GUILD_TIP",
     party = "STATIONS_FILTER_PARTY_TIP",
     global = "STATIONS_FILTER_GLOBAL_TIP",
+}
+
+-- What an empty list offers: the button that fills it, under the line
+-- that says why it is empty.
+local ACTIONS = {
+    start = {
+        label = "FIX_START",
+        tip = "FIX_START_TIP",
+        style = "primary",
+        run = function(page)
+            -- The station would be for the room this list is showing.
+            if page.filter ~= "all" and not module("Booth"):IsOnAir() then
+                ns.Settings:Set("djRoom", page.filter)
+            end
+            UI:ShowPage("dj")
+        end,
+    },
+    app = {
+        label = "WELCOME_GET_APP",
+        tip = "WELCOME_GET_APP_TIP",
+        style = "primary",
+        run = function()
+            UI:ShowAppLink()
+        end,
+    },
+    retry = {
+        label = "STATIONS_RETRY",
+        tip = "STATIONS_RETRY_TIP",
+        run = function()
+            module("Global"):Refresh(0)
+            UI:Refresh()
+        end,
+    },
 }
 
 function UI.BuildStations(page)
@@ -327,59 +311,71 @@ function UI.BuildStations(page)
     page.stations = UI.List(page, STATION_ROW, createStationRow, updateStationRow)
     page.stations.fallbackHeight = STATION_ROW * STATION_ROWS
     page.stations:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", 0, -10)
-    page.stations:SetPoint("RIGHT", page, "RIGHT", -PAD + 8, 0)
-    page.stations:SetHeight(STATION_ROW * STATION_ROWS)
+    page.stations:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -PAD + 8, 44)
 
+    -- Nothing on air: why, and the button that changes it.
     page.stationsEmpty = UI.Label(page, "small", L.STATIONS_EMPTY, "textDim")
     page.stationsEmpty:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", 0, -12)
     page.stationsEmpty:SetPoint("RIGHT", page, "RIGHT", -PAD, 0)
     page.stationsEmpty:SetWordWrap(true)
+    page.action = UI.Button(page, "", 150, 24, function()
+        local action = ACTIONS[page.actionKey or ""]
+        if action then
+            action.run(page)
+        end
+    end)
+    page.action:SetPoint("TOPLEFT", page.stationsEmpty, "BOTTOMLEFT", 0, -12)
+    page.action:Hide()
 
-    page.listHeader = UI.Section(page, "", 596)
-    page.listHeader:SetPoint("TOPLEFT", page.stationsHeader, "BOTTOMLEFT", 0, -(STATION_ROW * STATION_ROWS + 30))
-
-    page.empty = UI.Label(page, "small", "", "textDim")
-    page.empty:SetPoint("TOPLEFT", page.listHeader, "BOTTOMLEFT", 0, -12)
-    page.empty:SetPoint("RIGHT", page, "RIGHT", -PAD, 0)
-    page.empty:SetWordWrap(true)
-
+    -- Along the foot: how picking a station works, and for somebody who
+    -- could play a global station once signed in, the way to sign in.
+    page.signIn = UI.Button(page, L.MUSIC_SIGN_IN, SIGN_IN_WIDTH, 22, function()
+        ns.SlashCommands.SignIn()
+    end)
+    page.signIn:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -PAD, 12)
+    page.signIn:SetTip(L.MUSIC_SIGN_IN, L.SC_SIGN_IN_TIP)
+    page.signIn:Hide()
     page.hint = UI.Label(page, "small", "", "textFaint")
-    page.hint:SetSize(596, 30)
-    page.hint:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", PAD, 8)
+    page.hint:SetHeight(30)
     page.hint:SetWordWrap(true)
     page.hint:SetJustifyV("TOP")
-
-    page.list = UI.List(page, LISTENER_ROW, createListenerRow, updateListenerRow)
-    page.list.fallbackHeight = 100
-    page.list:SetPoint("TOPLEFT", page.listHeader, "BOTTOMLEFT", 0, -8)
-    page.list:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -PAD + 8, 42)
     return page
 end
 
---- What the list says when a filter shows nothing.
-local function emptyText(filter)
+--- What the list says when a filter shows nothing, and the key of the
+--- button that goes with it (ACTIONS), if there is one.
+local function emptyState(filter, booth)
+    local rooms = booth.rooms
+    local offAir = not booth.onAir
     if filter == GLOBAL then
         local state = module("Global"):GetListState()
         if state == "none" then
-            return module("Companion"):GetView().status == "ready" and L.GLOBAL_EMPTY_OLD_APP or L.GLOBAL_EMPTY_NO_APP
+            if module("Companion"):GetView().status == "ready" then
+                return L.GLOBAL_EMPTY_OLD_APP
+            end
+            return L.GLOBAL_EMPTY_NO_APP, "app"
         elseif state == "loading" then
             return L.GLOBAL_EMPTY_LOADING
         elseif state == "failed" then
-            return L.GLOBAL_EMPTY_FAILED
+            return L.GLOBAL_EMPTY_FAILED, "retry"
         end
-        return L.GLOBAL_EMPTY
+        return L.GLOBAL_EMPTY, offAir and rooms.global and "start" or nil
     elseif filter == "guild" then
-        return L.STATIONS_EMPTY_GUILD
+        return L.STATIONS_EMPTY_GUILD, offAir and rooms.guild and "start" or nil
     elseif filter == "party" then
-        return module("Roster"):InGroup() and L.STATIONS_EMPTY_PARTY or L.STATIONS_EMPTY_NO_PARTY
+        if not module("Roster"):InGroup() then
+            return L.STATIONS_EMPTY_NO_PARTY
+        end
+        return L.STATIONS_EMPTY_PARTY, offAir and rooms.party and "start" or nil
     end
-    return L.STATIONS_EMPTY
+    return L.STATIONS_EMPTY, offAir and (rooms.guild or rooms.party or rooms.global) and "start" or nil
 end
 
-function UI.RefreshStations(page, view)
+function UI.RefreshStations(page)
     local Booth = module("Booth")
+    local booth = Booth:GetView()
     local officer = Booth:GetTier("guild") == 2
-    local onAir = Booth:IsOnAir()
+    local onAir = booth.onAir
     local filter = page.filter or "all"
     local shown = {}
     for _, station in ipairs(collect()) do
@@ -394,49 +390,35 @@ function UI.RefreshStations(page, view)
     end
     page.stationsHeader:SetText(string.format(L.STATIONS_HEADER, #shown))
     page.stations:SetItems(shown)
-    page.stationsEmpty:SetText(emptyText(filter))
-    page.stationsEmpty:SetShown(#shown == 0)
 
-    -- A global station's listeners are counted by the website, not named.
-    local session = module("Station"):GetSession()
-    local global = view.onAir and session ~= nil and session.room == GLOBAL
-    if global then
-        local count = 0
-        for _, station in ipairs(module("Station"):GetStations(true)) do
-            if station.key == session.key then
-                count = station.listeners
-            end
-        end
-        page.listHeader:SetText(string.format(L.LISTENERS_HEADER, view.stationName, count))
-    elseif view.onAir then
-        page.listHeader:SetText(string.format(L.LISTENERS_HEADER, view.stationName, #view.listeners))
+    local empty = #shown == 0
+    local text, actionKey = emptyState(filter, booth)
+    local action = empty and ACTIONS[actionKey or ""] or nil
+    page.stationsEmpty:SetText(text)
+    page.stationsEmpty:SetShown(empty)
+    page.actionKey = action and actionKey or nil
+    page.action:SetShown(action ~= nil)
+    if action then
+        page.action:SetLabel(L[action.label])
+        page.action:SetStyle(action.style or "secondary")
+        page.action:SetTip(L[action.label], L[action.tip])
+    end
+
+    -- The foot of the page. On air, the Tune in buttons are greyed: say why.
+    local _, why = module("Global"):CanDJ()
+    local signIn = filter == GLOBAL and why == "signin" and not onAir
+    if onAir then
+        page.hint:SetText(L.STATIONS_HINT_ON_AIR)
+    elseif filter == GLOBAL then
+        page.hint:SetText(signIn and L.GLOBAL_HINT_SIGNIN or L.GLOBAL_HINT)
     else
-        page.listHeader:SetText(L.LISTENERS_HEADER_NONE)
+        -- The rule that picks a station, as the player has set it.
+        local auto = ns.Settings:Get("autoGlobal") and module("Global"):IsAvailable()
+        page.hint:SetText(auto and L.STATIONS_HINT or L.STATIONS_HINT_NO_AUTO)
     end
-    -- Who is on the crew: the host's own list, or the one its host said.
-    local crew = view.mine and module("Crew"):GetList() or (session or {}).crew or {}
-    for _, listener in ipairs(view.listeners) do
-        listener.hosting = view.mine
-        for index, key in ipairs(crew) do
-            if key == listener.key then
-                listener.crew = index
-            end
-        end
-    end
-    page.list:SetItems(view.listeners)
-    if not view.onAir then
-        page.empty:SetText(L.LISTENERS_EMPTY_OFF_AIR)
-    elseif global then
-        page.empty:SetText(L.LISTENERS_GLOBAL)
-    elseif #view.listeners == 0 then
-        page.empty:SetText(L.LISTENERS_EMPTY)
-    else
-        page.empty:SetText("")
-    end
-    if filter == GLOBAL then
-        local _, why = module("Global"):CanDJ()
-        page.hint:SetText(why == "signin" and L.GLOBAL_HINT_SIGNIN or L.GLOBAL_HINT)
-    else
-        page.hint:SetText(view.hidden and L.LISTENERS_HINT_HIDDEN or L.LISTENERS_HINT)
-    end
+    page.signIn:SetShown(signIn)
+    -- The line stops short of the button, when it shows.
+    page.hint:ClearAllPoints()
+    page.hint:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", PAD, 8)
+    page.hint:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -PAD - (signIn and SIGN_IN_WIDTH + 10 or 0), 8)
 end

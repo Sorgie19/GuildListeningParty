@@ -346,7 +346,9 @@ local function busiest(self)
     local prefer = ns.Settings:Get("preferRoom")
     local best, bestRank, bestCount
     for _, station in pairs(self.stations) do
-        -- A global station is only ever heard when the player picks it.
+        -- The player's own rooms come first. A global station is heard
+        -- when the player picks it, or when the global room picks its
+        -- busiest because nothing is on air here (Global:Auto).
         local global = station.room == Constants.GLOBAL_ROOM
         if not station.mine and not station.lost and not global and Roster:HasRoom(station.room) then
             local rank = station.room == prefer and 1 or 2
@@ -453,7 +455,16 @@ function Station:Choose()
     local best = busiest(self)
     if best and best ~= current then
         tune(self, best)
+    elseif not best and not current then
+        -- Nothing on air in the player's party and guild: the busiest
+        -- global station, when they want one picked for them.
+        module("Global"):Auto()
     end
+end
+
+--- Whether an automatic choice is being held back while the stations answer.
+function Station:IsSettling()
+    return settling(self)
 end
 
 --- Holds back an automatic choice while the stations answer, then makes it:
@@ -493,13 +504,24 @@ end
 
 --- A new station was heard: is it the one to hear?
 local function offer(self, station)
-    if module("Global"):Claims(station.key) then
+    local claimed, picked = module("Global"):Claims(station.key)
+    local current = self.session
+    if claimed and not picked then
         -- The global station the player picked: heard the moment it comes.
         self.choice, self.remembered = station.key, nil
         tune(self, station)
         return
+    elseif claimed then
+        -- The busiest global station, picked for a player who heard
+        -- nothing: heard too, unless a station of their own rooms came on
+        -- meanwhile.
+        if current or busiest(self) then
+            module("Global"):Abandon(station.key)
+        else
+            tune(self, station)
+        end
+        return
     end
-    local current = self.session
     if not current then
         if not settling(self) then
             self:Choose()
@@ -508,7 +530,9 @@ local function offer(self, station)
     end
     local automatic = not current.mine and not (self.choice and self.stations[self.choice])
     local prefer = ns.Settings:Get("preferRoom")
-    if automatic and (current.lost or (current.room ~= prefer and station.room == prefer)) then
+    -- A global station picked for the player gives way to their own rooms.
+    local home = current.room == Constants.GLOBAL_ROOM and station.room ~= Constants.GLOBAL_ROOM
+    if automatic and (current.lost or home or (current.room ~= prefer and station.room == prefer)) then
         -- The station heard here lost its DJ, or the room the player would
         -- rather hear has a station, which takes over from the other room's.
         self:Choose()
@@ -900,6 +924,20 @@ function Station:DropRoom(room, reason)
     else
         Events:Publish("STATION_CHANGED")
     end
+end
+
+--- The global station heard here because it was picked for the player (not
+--- by them) is left, without a word: they no longer want one picked.
+--- Returns whether there was one.
+function Station:LeaveAutoGlobal()
+    local current = self.session
+    if not current or current.mine or current.room ~= Constants.GLOBAL_ROOM or self.choice == current.key then
+        return false
+    end
+    forget(self, current)
+    self.notes = {}
+    self:Refresh()
+    return true
 end
 
 --- Forgets, without a word, the global stations other than the one
