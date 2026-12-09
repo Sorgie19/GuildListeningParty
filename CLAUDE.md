@@ -33,6 +33,11 @@ routes live in the website repository (`src/global/`, `/api/global/*`).
   `GuildListeningParty/Core/Constants.lua`; it cannot open it). If the site
   moves, change it there and in the site's `src/site.ts`.
 
+## A Mac version (branch `mac`)
+
+Not started. Before any work on it, read `docs/MAC.md`: what was decided, what to
+look at first on the Mac, and what in the app is Windows-only today.
+
 ## Rules
 
 - This repository is public. Only the six generated demo songs (001-006) may
