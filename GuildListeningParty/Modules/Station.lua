@@ -1653,6 +1653,8 @@ function Station:GetView()
     view.lost = session.lost
     view.room = session.room
     view.chosen = self.choice == session.key
+    -- How many listen to it: the player too, when they do; never its host.
+    view.listeners = audienceOf(session, not session.mine)
     -- A station in the other room, which is not the one playing here.
     local Roster = module("Roster")
     for _, station in pairs(self.stations) do

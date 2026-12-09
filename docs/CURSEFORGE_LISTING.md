@@ -60,7 +60,7 @@ SoundCloud needs the free **companion app** for Windows, which plays the music f
 - **Now Playing**: the song, a progress bar the DJ can click to jump anywhere, your own volume slider and mute, what is up next and who else is listening. When you hear nothing, one line says why, with the button that fixes it.
 - **Music**: one box to search your songs and SoundCloud or paste a link; Queue or Play on every song's row.
 - **Settings**: five short sections (Listening, DJ, SoundCloud, Tools, Built-in songs), with nothing to scroll.
-- **Mini player**: a small bar showing the station and the song. Drag it anywhere.
+- **Mini player**: a small bar showing the station, the song and how many are listening. Drag it anywhere.
 - **A first-run guide** (/glp setup), and six built-in demo songs that play without the app.
 
 ## Safe

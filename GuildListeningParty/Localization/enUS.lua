@@ -679,6 +679,7 @@ L.SET_MINI_PLAYER_TIP =
     "A small bar with the song, the time and your volume. Drag it anywhere; its x hides it until the next set."
 
 -- Mini player -----------------------------------------------------------------
+L.MINI_LISTENERS = "%d listening"
 L.MINI_OPEN = "Open"
 L.MINI_BACK = "Back"
 L.MINI_BACK_TIP =

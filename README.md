@@ -106,7 +106,8 @@ and a tooltip says what the page is for:
   need: the companion app plays SoundCloud tracks, and none of these touch
   them). Nothing scrolls.
 
-While somebody is on air a **mini player** shows the song, the time and your
+While somebody is on air a **mini player** shows the song, the station and
+how many are listening to it, the time and your
 volume, wherever you drag it. Its **x** hides it until the next set;
 Settings can turn it off.
 

@@ -11,6 +11,14 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [Unreleased]
+
+### Added
+
+- **The mini player says how many are listening.** Beside the station's
+  name: "3 listening", for the DJ and for everybody tuned in. A DJ sees at
+  a glance whether anybody is there, without opening the window.
+
 ## [0.7.0] - 2026-12-09
 
 ### Added

@@ -1753,6 +1753,34 @@ T.describe("Window: the DJ's arrows in the mini player", function()
         ctx:AssertNoErrors()
     end)
 
+    T.it("says how many are tuned in, to the DJ and to a listener", function()
+        local ctx, frame = djOnAir()
+        T.contains(frame.sub:GetText(), "0 listening", "a DJ sees that nobody is there yet")
+        local t = now(ctx)
+        local station = ctx:Module("Booth").station
+        ctx:AddonMessage(RIVAL, ctx:Module("Comm").Encode("L", { station = station, on = true, version = "0.7.0" }))
+        ctx.wow:Advance(1)
+        T.contains(frame.sub:GetText(), "1 listening")
+        T.falsy(frame.sub:GetText():find("2 listening", 1, true), "the DJ is not one of their own listeners")
+        T.truthy(t)
+
+        -- A listener counts themselves, and whoever the host says is there.
+        local other = officer()
+        local at = now(other)
+        other:AddonMessage(
+            RIVAL,
+            other:StateText({ station = at, track = 1, startAt = at + 3, duration = 101, listeners = 4 })
+        )
+        other.wow:Advance(8)
+        local shown = other.ns.UI.Mini.frame.sub:GetText()
+        T.contains(shown, "4 listening", "as many as its host counts")
+        other.ns.Settings:Set("tunedIn", false)
+        other.wow:Advance(1)
+        T.contains(other.ns.UI.Mini.frame.sub:GetText(), "4 listening", "still said to somebody tuned out")
+        ctx:AssertNoErrors()
+        other:AssertNoErrors()
+    end)
+
     T.it("shows a listener the vote to skip, with an arrow", function()
         local ctx = officer()
         local t = now(ctx)

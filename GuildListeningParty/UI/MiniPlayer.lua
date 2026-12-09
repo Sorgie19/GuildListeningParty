@@ -207,6 +207,11 @@ function Mini:Refresh()
     elseif view.stationName then
         parts[#parts + 1] = Theme.Colorize(view.stationName, "accent")
     end
+    -- How many are tuned in to the station, for its DJ and for everybody
+    -- who listens (a DJ wants to know that somebody is there).
+    if view.listeners then
+        parts[#parts + 1] = string.format(L.MINI_LISTENERS, view.listeners)
+    end
     if view.remote then
         parts[#parts + 1] = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "textFaint")
     end
