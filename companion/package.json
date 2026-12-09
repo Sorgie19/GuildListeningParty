@@ -1,7 +1,7 @@
 {
   "name": "guild-listening-party-companion",
   "productName": "Guild Listening Party",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Plays SoundCloud for the Guild Listening Party addon",
   "author": "Sorgie",
   "private": true,
