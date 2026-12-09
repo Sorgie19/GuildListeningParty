@@ -6,6 +6,8 @@
 // short message, a number out of range. Nothing read from the file is
 // trusted. Extra bytes after the fields of a known type are ignored.
 
+const { isVideoId, isListId } = require('./youtube-url');
+
 const PROTOCOL = 1;
 
 const UP_TYPE = Object.freeze({
@@ -15,6 +17,7 @@ const UP_TYPE = Object.freeze({
   RESOLVE: 0x04,
   OPEN: 0x05,
   BULKACK: 0x06,
+  VIDEO: 0x07,
   SIGNIN: 0x10,
   SIGNOUT: 0x11,
   LIST: 0x12,
@@ -38,7 +41,20 @@ const DOWN_TYPE = Object.freeze({
 
 const PLAYER = Object.freeze({ IDLE: 0, LOADING: 1, PLAYING: 2, BUFFERING: 3, FAILED: 4, FINISHED: 5 });
 const REASON = Object.freeze({ NONE: 0, NOT_FOUND: 1, NOT_ALLOWED: 2, PREVIEW: 3, OFFLINE: 4, NO_START: 5 });
-const RESOLVED = Object.freeze({ TRACK: 0, PLAYLIST: 1, NOT_FOUND: 2, NOT_SOUNDCLOUD: 3, FAILED: 4, NOT_PLAYABLE: 5, LIKES: 6 });
+// VIDEO: a YouTube video; VIDEO_UNPLAYABLE: one that cannot be played outside
+// YouTube; VIDEO_LIST: a YouTube playlist, whose videos follow in ITEMS (docs/YOUTUBE.md).
+const RESOLVED = Object.freeze({
+  TRACK: 0,
+  PLAYLIST: 1,
+  NOT_FOUND: 2,
+  NOT_SOUNDCLOUD: 3,
+  FAILED: 4,
+  NOT_PLAYABLE: 5,
+  LIKES: 6,
+  VIDEO: 7,
+  VIDEO_UNPLAYABLE: 8,
+  VIDEO_LIST: 9,
+});
 const ITEMS = Object.freeze({ OK: 0, NOT_SIGNED_IN: 1, FAILED: 2, MORE: 3 });
 const LIST = Object.freeze({ PLAYLISTS: 1, LIKES: 2, UPLOADS: 3, PLAYLIST_TRACKS: 4, FOLLOWING: 5 });
 const ACCESS = Object.freeze({ PLAYABLE: 0, PREVIEW: 1, BLOCKED: 2 });
@@ -236,6 +252,10 @@ const encodeUp = {
   bulkAck({ serial, ok, slotsLeft }) {
     return Buffer.concat([Buffer.from([UP_TYPE.BULKACK]), uint(serial, 2), Buffer.from([ok ? 1 : 0]), uint(slotsLeft, 1)]);
   },
+  /** "This number is that video" (docs/YOUTUBE.md, section 3). */
+  video({ track, video }) {
+    return Buffer.concat([Buffer.from([UP_TYPE.VIDEO]), uint(track, 6), str(video)]);
+  },
   signIn() {
     return Buffer.from([UP_TYPE.SIGNIN]);
   },
@@ -329,6 +349,16 @@ function decodeUp(bytes) {
       message = { type: 'BULKACK', serial, ok: ok === 1, slotsLeft };
       break;
     }
+    case UP_TYPE.VIDEO: {
+      const track = reader.uint(6);
+      const video = reader.str();
+      // Whether the number is that video's is for the Controller to say.
+      if (track < 1 || !isVideoId(video)) {
+        return null;
+      }
+      message = { type: 'VIDEO', track, video };
+      break;
+    }
     case UP_TYPE.SIGNIN:
       message = { type: 'SIGNIN' };
       break;
@@ -402,6 +432,15 @@ function itemLine(item) {
   if (item.kind === 'playlist') {
     return `P\t${item.id}\t${item.trackCount || 0}\t${sanitizeText(item.title, MAX_TITLE_BYTES)}\n`;
   }
+  if (item.kind === 'video') {
+    // A video of a YouTube playlist (docs/YOUTUBE.md): its id in the place of
+    // a number, and either playable (0) or not (2).
+    const blocked = item.access === ACCESS.BLOCKED;
+    return (
+      `Y\t${item.video}\t${item.durationS}\t${blocked ? ACCESS.BLOCKED : ACCESS.PLAYABLE}\t` +
+      `${sanitizeText(item.title, MAX_TITLE_BYTES)}\t${sanitizeText(item.artist, MAX_ARTIST_BYTES)}\n`
+    );
+  }
   const access = Number.isInteger(item.access) && item.access >= 0 && item.access <= 2 ? item.access : ACCESS.PLAYABLE;
   return (
     `T\t${item.id}\t${item.durationS}\t${access}\t` +
@@ -423,6 +462,9 @@ function usableItem(item) {
       validSender(item.sender)
     );
   }
+  if (item && item.kind === 'video') {
+    return isVideoId(item.video) && Number.isInteger(item.durationS) && item.durationS >= 1 && item.durationS <= 0xffffff;
+  }
   if (!item || !validId(item.id)) {
     return false;
   }
@@ -433,13 +475,13 @@ function usableItem(item) {
 }
 
 const encodeDown = {
-  hello({ major, minor, patch, signedIn, signInAvailable, globalAvailable }) {
+  hello({ major, minor, patch, signedIn, signInAvailable, globalAvailable, youtubeAvailable }) {
     return Buffer.concat([
       Buffer.from([DOWN_TYPE.HELLO, PROTOCOL]),
       uint(major, 1),
       uint(minor, 1),
       uint(patch, 1),
-      Buffer.from([(signedIn ? 1 : 0) | (signInAvailable ? 2 : 0) | (globalAvailable ? 4 : 0)]),
+      Buffer.from([(signedIn ? 1 : 0) | (signInAvailable ? 2 : 0) | (globalAvailable ? 4 : 0) | (youtubeAvailable ? 8 : 0)]),
     ]);
   },
   /** One station-protocol message of the followed global station. */
@@ -468,8 +510,12 @@ const encodeDown = {
       Buffer.from([(signedIn ? 1 : 0) | (clockKnown ? 2 : 0)]),
     ]);
   },
-  resolved({ req, status, track = 0, durationS = 0, title = '', artist = '' }) {
-    return Buffer.concat([
+  resolved({ req, status, track = 0, durationS = 0, title = '', artist = '', video = '', list = '' }) {
+    if (status === RESOLVED.VIDEO_UNPLAYABLE) {
+      // No other fields are read.
+      return Buffer.concat([Buffer.from([DOWN_TYPE.RESOLVED]), uint(req, 1), uint(status, 1)]);
+    }
+    const parts = [
       Buffer.from([DOWN_TYPE.RESOLVED]),
       uint(req, 1),
       uint(status, 1),
@@ -477,7 +523,22 @@ const encodeDown = {
       uint(durationS, 3),
       str(sanitizeText(title, MAX_TITLE_BYTES)),
       str(sanitizeText(artist, MAX_ARTIST_BYTES)),
-    ]);
+    ];
+    if (status === RESOLVED.VIDEO) {
+      // Added to the end: the video's id, which its number cannot say.
+      if (!isVideoId(video)) {
+        throw new RangeError('not a video id');
+      }
+      parts.push(str(video));
+    }
+    if (status === RESOLVED.VIDEO_LIST) {
+      // Added to the end: the playlist's id.
+      if (!isListId(list)) {
+        throw new RangeError('not a playlist id');
+      }
+      parts.push(str(list));
+    }
+    return Buffer.concat(parts);
   },
   bulk({ serial, length, crc }) {
     return Buffer.concat([Buffer.from([DOWN_TYPE.BULK]), uint(serial, 2), uint(length, 3), uint(crc, 2)]);
@@ -494,10 +555,11 @@ const encodeDown = {
   },
   /**
    * A list as ITEMS messages of at most `maxBytes` each: all but the last
-   * say "more follows". At most 500 items; ones that cannot be described
-   * (no id, no length) are left out.
+   * say "more follows", and with `more` the last one too (a list sent as it
+   * is found out, of which this is not the end). At most 500 items; ones
+   * that cannot be described (no id, no length) are left out.
    */
-  items({ req, items, maxBytes = MAX_LANE_MESSAGE }) {
+  items({ req, items, maxBytes = MAX_LANE_MESSAGE, more = false }) {
     const lines = (items || []).filter(usableItem).slice(0, MAX_ITEMS).map(itemLine);
     const room = maxBytes - 3;
     const bodies = [];
@@ -515,7 +577,7 @@ const encodeDown = {
     }
     bodies.push(body);
     return bodies.map((text, index) =>
-      encodeDown.itemsRaw({ req, status: index === bodies.length - 1 ? ITEMS.OK : ITEMS.MORE, body: text }),
+      encodeDown.itemsRaw({ req, status: index === bodies.length - 1 && !more ? ITEMS.OK : ITEMS.MORE, body: text }),
     );
   },
 };
@@ -539,6 +601,8 @@ function parseItemsBody(body) {
       });
     } else if (fields[0] === 'P' && fields.length >= 4) {
       items.push({ kind: 'playlist', id: Number(fields[1]), trackCount: Number(fields[2]), title: fields[3] });
+    } else if (fields[0] === 'Y' && fields.length >= 6) {
+      items.push({ kind: 'video', video: fields[1], durationS: Number(fields[2]), access: Number(fields[3]), title: fields[4], artist: fields[5] });
     } else if (fields[0] === 'G' && fields.length >= 11) {
       items.push({
         kind: 'station',
@@ -583,6 +647,11 @@ function decodeDown(bytes) {
         signInAvailable: (flags & 2) !== 0,
         globalAvailable: (flags & 4) !== 0,
       };
+      // Only an app that plays YouTube videos says so (docs/YOUTUBE.md): the
+      // HELLO of an older one reads as it always did.
+      if (flags & 8) {
+        message.youtubeAvailable = true;
+      }
       break;
     }
     case DOWN_TYPE.STATUS: {
@@ -596,11 +665,22 @@ function decodeDown(bytes) {
     case DOWN_TYPE.RESOLVED: {
       const req = reader.uint(1);
       const status = reader.uint(1);
+      if (reader.ok && status === RESOLVED.VIDEO_UNPLAYABLE) {
+        // Nothing follows, and nothing that did would be read.
+        message = { type: 'RESOLVED', req, status, track: 0, durationS: 0, title: '', artist: '' };
+        break;
+      }
       const track = reader.uint(6);
       const durationS = reader.uint(3);
       const title = reader.str();
       const artist = reader.str();
       message = { type: 'RESOLVED', req, status, track, durationS, title, artist };
+      if (status === RESOLVED.VIDEO) {
+        message.video = reader.str();
+      }
+      if (status === RESOLVED.VIDEO_LIST) {
+        message.list = reader.str();
+      }
       break;
     }
     case DOWN_TYPE.BULK: {

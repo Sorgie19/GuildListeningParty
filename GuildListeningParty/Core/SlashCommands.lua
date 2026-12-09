@@ -221,6 +221,8 @@ local SC_ERRORS = {
     unsupported = "SC_ERR_UNSUPPORTED",
     signedout = "SC_ERR_SIGNEDOUT",
     failed = "SC_ERR_FAILED",
+    noyoutube = "YT_ERR_OLD_APP",
+    unplayable = "YT_ERR_UNPLAYABLE",
 }
 
 function SlashCommands.SoundCloudError(why)
@@ -230,7 +232,7 @@ end
 --- Saves a SoundCloud track the app described (a RESOLVED or ITEMS entry)
 --- to the player's song list. Returns its entry, or nil after saying why.
 function SlashCommands.SaveTrack(item)
-    local entry, why = module("Library"):AddRemote(item.scId, item.title, item.artist, item.duration)
+    local entry, why = module("Library"):AddRemote(item.scId, item.title, item.artist, item.duration, item.video)
     if not entry then
         say(why == "full" and ns.L.SC_MSG_FULL or ns.L.SC_ERR_UNSUPPORTED)
     end
@@ -290,9 +292,10 @@ end
 --- A SoundCloud link a player pasted: has the companion app look it up,
 --- saves what it is, and then plays, queues or only keeps it. `done(ok)` is
 --- called when the app has answered, whatever the outcome.
-function SlashCommands.UseLink(text, action, done)
+function SlashCommands.UseLink(text, action, done, progress)
     local L = ns.L
     done = done or function() end
+    -- `progress(count)`, if given, hears how many of a long list have come.
     return module("Companion"):Resolve(text, function(ok, result)
         if not ok then
             say(SlashCommands.SoundCloudError(result))
@@ -334,14 +337,15 @@ function SlashCommands.UseLink(text, action, done)
             if result.kind == "likes" then
                 name = string.format(L.SC_LIKES_NAME, result.title ~= "" and result.title or L.SC_SOMEONE)
             else
-                name = result.title ~= "" and result.title or L.SC_PLAYLIST_UNNAMED
+                local unnamed = result.source and L.YT_PLAYLIST_UNNAMED or L.SC_PLAYLIST_UNNAMED
+                name = result.title ~= "" and result.title or unnamed
             end
-            local source = module("Library").PlaylistSource(result.kind, result.id, text)
+            local source = result.source or module("Library").PlaylistSource(result.kind, result.id, text)
             done(SlashCommands.UseList(name, entries, action, source))
             return
         end
         done(SlashCommands.UseTracks(entries, action))
-    end)
+    end, progress)
 end
 
 --- Keeps saved SoundCloud tracks as a playlist called `name`, and then

@@ -6,9 +6,10 @@ the same time. Up to eight stations can be on air at once, each with its own
 name; you hear the busiest one, or the one you pick. A station can be played
 for a party or raid group instead.
 
-Songs come from two places: the ones that ship inside the addon, and
-**SoundCloud**, streamed by a small companion app (see
-[SoundCloud](#soundcloud)). No audio travels between players: the DJ's copy
+Songs come from three places: the ones that ship inside the addon,
+**SoundCloud** tracks and **YouTube** videos. The last two are played by a
+small companion app (see [SoundCloud](#soundcloud) and
+[YouTube](#youtube)). No audio travels between players: the DJ's copy
 only tells the others "song 12 starts at 20:15:03", and each player's game
 (or companion app) plays it at that moment.
 
@@ -78,7 +79,7 @@ another under Settings.
 and a tooltip says what the page is for:
 
 - **Now Playing**, for listening: what is on air, how far it has got,
-  **Tune out**, **Vote to skip** and your SoundCloud volume. One line under
+  **Tune out**, **Vote to skip** and your app volume (for SoundCloud tracks and YouTube videos). One line under
   the progress bar says why you hear nothing, with the button that fixes it
   right there: **Unmute**, **Turn it up**, **Get the app**, **Find a
   station** or **Start a station**. Below, **Up next** (the song that
@@ -94,11 +95,12 @@ and a tooltip says what the page is for:
   or take a song out. While your station is on air, the sidebar says "on
   air" beside this page's name.
 - **Music**: every song in one place. Along the top, one box: type to
-  search your songs and SoundCloud, or paste a SoundCloud link. On the
-  left, where to look: all songs, those from SoundCloud, the built-in ones,
-  the playlists, and (with the companion app) your own SoundCloud. On the
-  right, the songs, each with its buttons on its row. A strip along the
-  bottom says what your station is doing and what your last click did.
+  search your songs and SoundCloud, or paste a SoundCloud or YouTube link.
+  On the left, where to look: all songs, your saved tracks (SoundCloud
+  tracks and YouTube videos), the built-in ones, the playlists, and (with
+  the companion app) your own SoundCloud. On the right, the songs, each
+  with its buttons on its row. A strip along the bottom says what your
+  station is doing and what your last click did.
 - **Settings**: five sections, picked with the buttons along the top.
   **Listening**; **DJ** (the timing of your station, and who may DJ in the
   guild); **SoundCloud** (the companion app and your account); **Tools**;
@@ -148,9 +150,9 @@ raids and encounters the game blocks addons from chat, so there the addon
 says so and posts nothing.
 
 **Song requests.** A listener with the companion app can ask the DJ for a
-SoundCloud track with one click: on the **Music** tab, click the track in
-any list (or its **Request** button). Pasting its link in the box and
-clicking **Request** works too (or `/glp request <link>`). The row then
+SoundCloud track or a YouTube video with one click: on the **Music** tab,
+click it in any list (or its **Request** button). Pasting its link in the
+box and clicking **Request** works too (or `/glp request <link>`). The row then
 says "requested". The DJ sees it under **Requests** on My station,
 with who asked, and answers **Queue** (to the end of the queue), **Next**
 (before the rest of the queue) or **Decline**; the listener is told in chat,
@@ -195,7 +197,7 @@ and goes back to the station when the fight is over. Everyone in one pull
 hears the same song at the same moment. Eight songs are in play at a time: a
 longer playlist gets another eight each time your station starts. It is each listener's own game that switches, because
 the game lets no addon messages through during a boss fight. SoundCloud
-fight songs need the companion app. A listener who would rather keep the
+and YouTube fight songs need the companion app. A listener who would rather keep the
 station unticks "Play the station's fight music when I fight".
 
 **Starting anywhere in a song.** While you are on air and a song is on,
@@ -209,7 +211,7 @@ pick, the song plays in ten-second pieces to its end (see
 
 **Playlists.** "Playlist" on My station picks one of the playlists (those
 of the song library, see [Adding songs](#adding-songs), and those saved from
-SoundCloud) or "All songs"; "After each song" stays inside it. The Music tab
+SoundCloud or YouTube) or "All songs"; "After each song" stays inside it. The Music tab
 lists each playlist's songs; **Play all** in the list's heading there makes
 it the playlist your station plays from and puts its first song on. You can
 still play or queue any song by hand.
@@ -260,7 +262,7 @@ can take over from whoever is.
 | `/glp stations` | List the stations on air, with their DJs, songs and listeners |
 | `/glp tune 2`, `/glp tune <name>` | Hear another station: its number on that list, or its name (or its DJ's) |
 | `/glp station name <text>` | Name your station; with no text it is called after you again |
-| `/glp request <link>` | Ask the DJ of the station you hear to play a SoundCloud track (needs the companion app) |
+| `/glp request <link>` | Ask the DJ of the station you hear to play a SoundCloud track or a YouTube video (needs the companion app) |
 | `/glp requests`, `/glp requests on`, `/glp requests off` | DJ: list the requests waiting; take requests or not |
 | `/glp vote` | Vote to skip the song that is on, when the DJ lets listeners vote |
 | `/glp codj <name>`, `/glp codj remove <name>`, `/glp codj` | DJ: make a listener a co-DJ, take them off, or list them |
@@ -282,8 +284,8 @@ can take over from whoever is.
 | `/glp crossfade 6` | DJ: seconds one SoundCloud track fades into the next (0 to 12, 0 for none) |
 | `/glp fight off`, `/glp fight boss`, `/glp fight combat`, `/glp fight playlist <name>` | DJ: fight music for your listeners' fights, and its playlist |
 | `/glp open on`, `/glp open off` | Officers: let every member DJ, or not |
-| `/glp sc <link>` | SoundCloud: play a track or playlist for everyone (DJ); also `/glp sc queue <link>`, `/glp sc save <link>`, `/glp sc signin`, `/glp sc signout` |
-| `/glp volume 50`, `/glp volume mute` | How loud SoundCloud is for you |
+| `/glp sc <link>` | DJ: play a SoundCloud or YouTube link (a track, a video or a playlist) for everyone; also `/glp sc queue <link>`, `/glp sc save <link>`, and for your SoundCloud account `/glp sc signin`, `/glp sc signout` |
+| `/glp volume 50`, `/glp volume mute` | How loud SoundCloud and YouTube are for you |
 | `/glp setup` | The first-run guide again |
 | `/glp app` | The website's address, to download the companion app |
 | `/glp test` | Ten seconds of a song on your computer only |
@@ -331,9 +333,10 @@ the app to hear it.
   the whole list shown; **Save all** on a whole list keeps it as a playlist
   too. A track SoundCloud only lets play as a preview, or not at all, has
   no buttons, and a click on it says why.
-- Saved tracks are listed under **From SoundCloud**, marked **SC**,
-  and play like any other song; **x** there takes one off. A saved playlist
-  has an **x** in the left column to delete it (its tracks stay).
+- What you saved is listed under **Saved tracks**, marked **SC**, and
+  plays like any other song; **x** there takes one off. Saved YouTube
+  videos are in the same list, marked **YT**. A saved playlist has an **x**
+  in the left column to delete it (its tracks stay).
 - A SoundCloud track can be started anywhere: click the progress bar, to the
   second, and late listeners join at the exact spot at once.
 - **Volume**: the slider next to Tune out (0 to 100: drag it, click it, or
@@ -350,6 +353,65 @@ Players only log in to their own SoundCloud account. Pasted links work
 without signing in.
 
 How the addon and the app talk is in [docs/BRIDGE.md](docs/BRIDGE.md).
+
+## YouTube
+
+A DJ can play YouTube videos on a station as well as SoundCloud tracks and
+the built-in songs. Everybody tuned in hears the video at the same moment.
+
+**What each player needs:** the addon and the **companion app**, of the
+same version as the addon. Somebody still on an older version stays on the
+station and hears nothing during a video, until their app has updated
+itself. A player without the app is told to start it to hear the video.
+
+**Playing.** Open `/glp`, **Music** tab:
+
+- **Paste a link** in the box at the top: a video
+  (`youtube.com/watch?v=...`, `youtu.be/...`, a Short, `music.youtube.com`)
+  or a playlist (`youtube.com/playlist?list=...`). The buttons beside the
+  box are the same as for a SoundCloud link: **Play**, **Queue** and
+  **Save**. A listener of a station that takes requests gets **Request**.
+  There is no YouTube search in the game: links are pasted.
+- **A playlist** is saved as a playlist of its videos (the first 100), to
+  play through or queue. Each video has to be looked up, so a long playlist
+  takes a while; the Music page counts how many it has found. Videos that
+  cannot be played are left out and counted.
+- Saved videos are listed under **Saved tracks**, marked **YT**, beside the
+  SoundCloud tracks, which are marked **SC**.
+- **The video window.** The companion app opens a small video window with
+  YouTube's own player when a video is on or about to start. It opens
+  without taking the keyboard from the game, it can sit behind the game,
+  and it keeps playing when you minimise it. If you close it, the video
+  stops, and the window opens again for the next video.
+- **Volume**: the slider and **Mute** on Now Playing work for videos as
+  for SoundCloud tracks.
+- **YouTube** on Now Playing opens the video's page in your browser.
+- **Fight music and co-DJs.** A fight playlist can hold videos. A co-DJ
+  can send a video to the host, and a co-DJ who takes a station over keeps
+  the queued videos. Global stations play videos too.
+
+**What a video cannot do:**
+
+- **No crossfade.** A video does not crossfade into or out of another
+  song: YouTube plays one at a time.
+- **Some videos cannot be played outside YouTube**: their owner switched
+  that off, or they are age-restricted or private. The game says "YouTube
+  does not let this video play outside YouTube."
+- **Ads are YouTube's.** When one plays first, the video starts late and
+  then jumps to where the station is.
+
+**Privacy and terms.** Videos are played with YouTube's own embedded
+player inside the companion app. So, as with a video embedded on any
+website, YouTube (Google) sees your internet address and may store its
+cookies in the app's video window. The app tells YouTube that the embedding
+site is guildlisteningparty.com. Nothing about your character, guild or
+realm is sent to YouTube. By playing YouTube videos you agree to
+[YouTube's Terms of Service](https://www.youtube.com/t/terms), and
+[Google's Privacy Policy](https://policies.google.com/privacy) applies to
+what YouTube's player collects.
+
+The contract (a video's song number, the bridge messages, the rules the
+app's player keeps) is [docs/YOUTUBE.md](docs/YOUTUBE.md).
 
 ## Global stations
 
@@ -431,8 +493,8 @@ Things to know:
 These come from the game, not from choices made here:
 
 - **No streaming of its own.** An addon cannot download, read or send audio.
-  SoundCloud tracks are streamed by the companion app instead; without it,
-  only songs installed with the addon play.
+  SoundCloud tracks and YouTube videos are played by the companion app
+  instead; without it, only songs installed with the addon play.
 - **Joining mid-song takes up to ten seconds.** The game can only start a
   sound file from its beginning, so every song is also stored in ten-second
   pieces. Someone who arrives mid-song waits for the next piece, then hears
@@ -465,7 +527,7 @@ usually much closer. That is the precision of the shared realm clock.
 
 | Topic | Choice | Changeable |
 | --- | --- | --- |
-| Music | The demo songs shipped with the addon, and SoundCloud through the companion app | Design decision |
+| Music | The demo songs shipped with the addon, and SoundCloud tracks and YouTube videos through the companion app | Design decision |
 | Station | Live sets only; silent when no DJ is on | Design decision |
 | Stations | Up to eight in a guild at once, each named; one in a party | Design decision |
 | Which station you hear | The busiest (most listeners, then the oldest), picked when you log in or yours ends; never switched while one plays | Per player: Tune in on the Stations tab, `/glp tune` |
@@ -500,7 +562,7 @@ usually much closer. That is the precision of the shared realm clock.
 | Path | What it is |
 | --- | --- |
 | `GuildListeningParty/` | The addon, exactly as it is installed |
-| `companion/` | The companion app that streams SoundCloud (Electron) |
+| `companion/` | The companion app that plays SoundCloud and YouTube (Electron) |
 | `server/` | The sign-in server that keeps SoundCloud's client secret |
 | `docs/BRIDGE.md` | How the addon and the companion app talk |
 | `CHANGELOG.md` | What changed, per version: the release notes |

@@ -1,0 +1,29 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+/* The player fills the window. For the moment a pasted link is looked up
+   while a video is loaded there are two, side by side: the window is never
+   narrower than 480, so each keeps YouTube's 200 by 200 at the least. */
+#players {
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+
+.player {
+  flex: 1 1 0;
+  min-width: 200px;
+  min-height: 200px;
+}
+
+.player iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

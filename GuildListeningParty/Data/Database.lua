@@ -156,6 +156,14 @@ local function repairCrate(crate)
             and track.duration <= Constants.MAX_DURATION
             and type(track.title) == "string"
             and #list < Constants.CRATE_LIMIT
+        -- A YouTube video is kept with its id, and only when its number
+        -- is that id's (docs/YOUTUBE.md); a SoundCloud track has none.
+        local number = usable and Constants.REMOTE_BASE + track.id
+        if usable and number >= Constants.YOUTUBE_BASE then
+            usable = Util.YouTubeNumber(track.video) == number
+        elseif usable then
+            usable = track.video == nil
+        end
         if usable then
             seen[track.id] = true
             local title = Util.SanitizeText(track.title, Constants.TITLE_MAX_LENGTH)
@@ -163,7 +171,8 @@ local function repairCrate(crate)
             if title ~= track.title or artist ~= track.artist then
                 repairs = repairs + 1
             end
-            list[#list + 1] = { id = track.id, title = title, artist = artist, duration = track.duration }
+            list[#list + 1] =
+                { id = track.id, title = title, artist = artist, duration = track.duration, video = track.video }
         else
             repairs = repairs + 1
         end

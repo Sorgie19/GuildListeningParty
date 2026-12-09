@@ -52,6 +52,8 @@ function Companion:Initialize()
     self.signedIn = false
     self.signInAvailable = false -- the app has a client ID and a sign-in server
     self.carriesGlobal = false -- the app can carry the global room
+    self.playsYouTube = false -- the app plays YouTube videos (docs/YOUTUBE.md)
+    self.videosTold = {} -- song number -> true: the app was told its video, this app session
     self.username = nil
     -- What the app last said about its player.
     self.player = { state = 0, track = 0, reason = 0, clock = false }
@@ -114,6 +116,7 @@ function Companion:OnSession()
     local Link = link()
     self.helloAt = nil
     self.lastState = nil
+    self.videosTold = {} -- a new app session knows no video
     self.player = { state = 0, track = 0, reason = 0, clock = false }
     Link:Send(function()
         return char(MSG.HELLO, LINK.PROTOCOL) .. versionBytes() .. char(Link:SlotsLeft(), clockFlag())
@@ -137,6 +140,27 @@ local function slotBytes(slot)
         .. Link.Pack(slot.startAt * 1000, 6)
         .. Link.Pack(slot.duration, 3)
         .. Link.Pack(slot.offset or 0, 3)
+end
+
+--- The app can only play a YouTube video it was told the id of: says so
+--- (VIDEO) once per app session, before the song number is named to it.
+--- Returns whether the app knows the video now; false for a video this copy
+--- was not told the id of itself (a listener whose DJ has not said it yet).
+local function tellVideo(self, id)
+    local Library = ns:GetModule("Library")
+    if not Library.IsYouTubeId(id) then
+        return true
+    end
+    local video = Library:VideoOf(id)
+    if not video then
+        return false
+    end
+    if not self.videosTold[id] then
+        self.videosTold[id] = true
+        local Link = link()
+        Link:Send(char(MSG.VIDEO) .. Link.Pack(Library.SoundCloudId(id), 6) .. char(#video) .. video, "video:" .. id)
+    end
+    return true
 end
 
 --- A SoundCloud track is on, and this player has no app to hear it: says
@@ -174,6 +198,14 @@ function Companion:Sync(force)
             self:Sync()
         end)
         return
+    end
+    -- A YouTube video the app cannot be told the id of yet is left out: it
+    -- comes into the STATE when its DJ has said it (the TRACK message).
+    if active and not tellVideo(self, active.track) then
+        active = nil
+    end
+    if upcoming and not tellVideo(self, upcoming.track) then
+        upcoming = nil
     end
     local settings = ns.Settings
     local flags = (active and 1 or 0) + (upcoming and 2 or 0) + (settings:Get("muted") and 4 or 0)
@@ -217,14 +249,23 @@ end
 local function newRequest(self, kind, callback)
     local number = self.lastRequest % 255 + 1
     self.lastRequest = number
-    self.requests[number] = { kind = kind, callback = callback, items = {} }
-    ns:GetModule("Scheduler"):After(Constants.RESOLVE_TIMEOUT, function()
-        local request = self.requests[number]
-        if request and request.callback == callback then
+    local request = { kind = kind, callback = callback, items = {}, heardAt = Compat.Uptime() }
+    self.requests[number] = request
+    -- Given up when the app has said nothing about it for RESOLVE_TIMEOUT:
+    -- a long list comes in parts, and each part is a sign of life.
+    local function check()
+        if self.requests[number] ~= request then
+            return
+        end
+        local left = request.heardAt + Constants.RESOLVE_TIMEOUT - Compat.Uptime()
+        if left > 0.05 then
+            ns:GetModule("Scheduler"):After(left, check)
+        else
             self.requests[number] = nil
             callback(false, "timeout")
         end
-    end)
+    end
+    ns:GetModule("Scheduler"):After(Constants.RESOLVE_TIMEOUT, check)
     link():Wake()
     return number
 end
@@ -241,6 +282,13 @@ local function finish(self, number, ok, result)
     end
 end
 
+--- Whether `text` names YouTube: a link the app can only read when it
+--- plays videos.
+local function namesYouTube(text)
+    local lower = text:lower()
+    return lower:find("youtube.com", 1, true) ~= nil or lower:find("youtu.be", 1, true) ~= nil
+end
+
 --- Asks the app what a pasted SoundCloud link is. `callback(true, result)`
 --- gets { kind = "track", scId, duration, title, artist } or { kind =
 --- "playlist", title, tracks = { the same per track, plus access } } or,
@@ -248,9 +296,10 @@ end
 --- name as the title;
 --- `callback(false, why)` otherwise, with why one of: "nocompanion",
 --- "notlink", "toolong", "timeout", "notfound", "unsupported", "failed".
-function Companion:Resolve(text, callback)
+function Companion:Resolve(text, callback, progress)
     text = Util.Trim(type(text) == "string" and text or "")
-    if text == "" or text:find("%c") or not text:lower():find("soundcloud.com", 1, true) then
+    local youtube = namesYouTube(text)
+    if text == "" or text:find("%c") or not (youtube or text:lower():find("soundcloud.com", 1, true)) then
         callback(false, "notlink")
         return false
     end
@@ -262,7 +311,13 @@ function Companion:Resolve(text, callback)
         callback(false, "nocompanion")
         return false
     end
+    if youtube and not self.playsYouTube then
+        callback(false, "noyoutube") -- an app from before it played videos
+        return false
+    end
     local number = newRequest(self, "resolve", callback)
+    -- `progress(count)`, if given, hears how many of a list have come so far.
+    self.requests[number].progress = progress
     link():Send(char(MSG.RESOLVE, number) .. text)
     return true
 end
@@ -374,11 +429,15 @@ function Companion:Report(id, reason)
     return link():Send(char(MSG.GREPORT) .. link().Pack(id, 4) .. char(code))
 end
 
---- Has the app show a track's SoundCloud page in the player's browser.
+--- Has the app show a track's SoundCloud page, or a video's YouTube page,
+--- in the player's browser.
 function Companion:Open(id)
     local Library = ns:GetModule("Library")
     if not self:IsReady() or not Library.IsRemoteId(id) then
         return false
+    end
+    if not tellVideo(self, id) then
+        return false -- a video this copy does not know the id of
     end
     return link():Send(char(MSG.OPEN) .. link().Pack(Library.SoundCloudId(id), 6), "open")
 end
@@ -397,7 +456,7 @@ local function readText(message, position)
     return message:sub(position + 1, position + length), position + length + 1
 end
 
-local RESOLVE_FAILURES = { [2] = "notfound", [3] = "notlink", [4] = "failed", [5] = "unsupported" }
+local RESOLVE_FAILURES = { [2] = "notfound", [3] = "notlink", [4] = "failed", [5] = "unsupported", [8] = "unplayable" }
 local ITEM_FAILURES = { [1] = "signedout", [2] = "failed" }
 
 local function wholeNumber(text, digits, max)
@@ -438,6 +497,25 @@ local function readItem(line)
     end
     if fields[1] == "G" then
         return #fields >= 11 and readStation(fields) or nil
+    end
+    if fields[1] == "Y" then
+        -- A video of a YouTube playlist: its id, from which its number
+        -- follows (docs/YOUTUBE.md). One that cannot be played has no
+        -- length worth the name.
+        local number = #fields >= 5 and Util.YouTubeNumber(fields[2])
+        local duration = Util.IsDigits(fields[3], 5) and tonumber(fields[3]) or nil
+        if not number or not duration or duration < 1 or duration > Constants.MAX_DURATION then
+            return nil
+        end
+        return {
+            kind = "track",
+            scId = number - Constants.REMOTE_BASE,
+            video = fields[2],
+            duration = duration,
+            access = fields[4] == "0" and "playable" or "blocked",
+            title = Util.SanitizeText(fields[5], Constants.TITLE_MAX_LENGTH),
+            artist = Util.SanitizeText(fields[6], Constants.ARTIST_MAX_LENGTH),
+        }
     end
     local id = Util.IsDigits(fields[2], 12) and tonumber(fields[2]) or nil
     if not id or id < 1 or id > Constants.MAX_REMOTE_ID then
@@ -501,6 +579,8 @@ handlers[MSG.APP_HELLO] = function(self, message)
     self.signedIn = byte(message, 6) % 2 == 1
     self.signInAvailable = byte(message, 6) % 4 >= 2
     self.carriesGlobal = byte(message, 6) % 8 >= 4
+    self.playsYouTube = byte(message, 6) % 16 >= 8
+    self.videosTold = {} -- this app session has been told no video yet
     self.helloAt = Compat.Uptime()
     noteReadiness(self)
     noteAppVersion(self)
@@ -540,10 +620,11 @@ handlers[MSG.APP_RESOLVED] = function(self, message)
     if not request or request.kind ~= "resolve" or not status then
         return
     end
-    if status ~= 0 and status ~= 1 and status ~= 6 then
+    if status ~= 0 and status ~= 1 and status ~= 6 and status ~= 7 and status ~= 9 then
         finish(self, number, false, RESOLVE_FAILURES[status] or "failed")
         return
     end
+    request.heardAt = Compat.Uptime()
     local scId, duration = link_.Unpack(message, 4, 6), link_.Unpack(message, 10, 3)
     if not scId or not duration then
         finish(self, number, false, "failed")
@@ -553,13 +634,45 @@ handlers[MSG.APP_RESOLVED] = function(self, message)
     local artist = position and readText(message, position)
     title = Util.SanitizeText(title, Constants.TITLE_MAX_LENGTH)
     artist = Util.SanitizeText(artist, Constants.ARTIST_MAX_LENGTH)
-    if status == 0 then
+    if status == 7 then
+        -- A YouTube video: its id follows the names, and the number has to
+        -- be that id's (docs/YOUTUBE.md). `artist` is its channel.
+        local after = position and select(2, readText(message, position))
+        local video = after and readText(message, after)
+        local Library = ns:GetModule("Library")
+        local valid = Library.IsVideoOf(video, Library.RemoteId(scId)) and duration >= 1
+        if not valid or duration > Constants.MAX_DURATION then
+            finish(self, number, false, valid and "unsupported" or "failed")
+            return
+        end
+        finish(self, number, true, {
+            kind = "track",
+            scId = scId,
+            duration = duration,
+            title = title,
+            artist = artist,
+            video = video,
+        })
+    elseif status == 0 then
         local valid = scId >= 1 and scId <= Constants.MAX_REMOTE_ID and duration >= 1
         if not valid or duration > Constants.MAX_DURATION then
             finish(self, number, false, "unsupported")
             return
         end
         finish(self, number, true, { kind = "track", scId = scId, duration = duration, title = title, artist = artist })
+    elseif status == 9 then
+        -- A YouTube playlist: its videos follow in ITEMS messages (Y lines).
+        -- Its own id follows the names, and is what a saved copy of it is
+        -- known by, so that saving it again brings that one up to date.
+        local after = position and select(2, readText(message, position))
+        local list = after and readText(message, after)
+        if type(list) ~= "string" or #list < 2 or #list > 64 or list:find("[^A-Za-z0-9_%-]") then
+            finish(self, number, false, "failed")
+            return
+        end
+        request.title = title
+        request.likes = false
+        request.source = "youtube:" .. list
     else
         -- A playlist (1), or a person's likes (6, `title` is their name):
         -- the tracks follow in ITEMS messages with this number. From 0.4.4
@@ -581,6 +694,7 @@ handlers[MSG.APP_ITEMS] = function(self, message)
         finish(self, number, false, ITEM_FAILURES[status] or "failed")
         return
     end
+    request.heardAt = Compat.Uptime() -- the app is still at it
     for line in message:sub(4):gmatch("[^\n]+") do
         local item = readItem(line)
         -- A list of stations holds stations, and a list of songs songs.
@@ -590,16 +704,21 @@ handlers[MSG.APP_ITEMS] = function(self, message)
         end
     end
     if status == 3 then
-        return -- more of the list follows
+        -- More of the list follows: whoever asked hears how far it has got.
+        if request.progress then
+            pcall(request.progress, #request.items)
+        end
+        return
     end
     if request.kind == "resolve" then
         local kind = request.likes and "likes" or "playlist"
-        finish(
-            self,
-            number,
-            true,
-            { kind = kind, title = request.title or "", id = request.listId, tracks = request.items }
-        )
+        finish(self, number, true, {
+            kind = kind,
+            title = request.title or "",
+            id = request.listId,
+            source = request.source, -- a YouTube playlist is known by its id
+            tracks = request.items,
+        })
     else
         finish(self, number, true, { items = request.items })
     end
@@ -651,7 +770,10 @@ end
 --- True when the app reported that it could not play this song.
 function Companion:HasFailed(id)
     local player = self.player
-    return player.state == 4 and ns:GetModule("Library").RemoteId(player.track) == id
+    local failed = player.state == 4 and ns:GetModule("Library").RemoteId(player.track) == id
+    -- And why, as the app says it (docs/BRIDGE.md, STATUS: 5 is a player
+    -- that could not start, or a video window the listener closed).
+    return failed, failed and player.reason or nil
 end
 
 -------------------------------------------------------------------------------
@@ -683,6 +805,7 @@ function Companion:GetView()
         signedIn = self.signedIn,
         signInAvailable = self.signInAvailable,
         carriesGlobal = self.carriesGlobal,
+        playsYouTube = self.playsYouTube,
         username = self.username,
         player = self.player,
     }

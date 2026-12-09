@@ -312,6 +312,7 @@ text a player pasted (RESOLVE).
 | `0x04` | RESOLVE | `req`(1), `url`(rest): the text a player pasted, at most 300 bytes |
 | `0x05` | OPEN | `track`(6): show that track's SoundCloud page in the player's browser |
 | `0x06` | BULKACK | `serial`(2), `ok`(1): 1 or 0, `slotsLeft`(1) |
+| `0x07` | VIDEO | `track`(6), `video`(str): that track is this YouTube video, 11 characters. See "YouTube" below |
 | `0x10` | SIGNIN | none: open SoundCloud's sign-in page in the player's browser |
 | `0x11` | SIGNOUT | none |
 | `0x12` | LIST | `req`(1), `kind`(1): 1 my playlists, 2 liked tracks, 3 my uploads, 4 the tracks of a playlist, 5 new from people I follow; `playlist`(6), 0 unless kind is 4 |
@@ -345,9 +346,9 @@ STATE is the whole of what this player should hear, never a command:
 
 | Type | Name | Fields |
 | --- | --- | --- |
-| `0x81` | HELLO | `proto`(1) = 1, app version `major`(1) `minor`(1) `patch`(1), `flags`(1): bit 0 = signed in to SoundCloud, bit 1 = sign-in is set up in this copy of the app (a client ID and a sign-in server), bit 2 = the app carries the global room (from 0.6.0). First message of every session |
+| `0x81` | HELLO | `proto`(1) = 1, app version `major`(1) `minor`(1) `patch`(1), `flags`(1): bit 0 = signed in to SoundCloud, bit 1 = sign-in is set up in this copy of the app (a client ID and a sign-in server), bit 2 = the app carries the global room (from 0.6.0), bit 3 = the app plays YouTube videos (see "YouTube" below). First message of every session |
 | `0x82` | STATUS | `player`(1), `track`(6), `reason`(1), `flags`(1): bit 0 = signed in, bit 1 = the realm clock is known. Sent when any of it changes |
-| `0x83` | RESOLVED | `req`(1), `status`(1), `track`(6), `durationS`(3), `title`(str), `artist`(str) |
+| `0x83` | RESOLVED | `req`(1), `status`(1), `track`(6), `durationS`(3), `title`(str), `artist`(str); for `status` 7 `video`(str) follows, for `status` 9 `list`(str), and for `status` 8 nothing follows `status` (see "YouTube" below) |
 | `0x84` | BULK | `serial`(2), `length`(3): bytes of the message, `crc`(2): CRC-16/CCITT-FALSE of the message |
 | `0x85` | ACCOUNT | `signedIn`(1), `username`(str) |
 | `0x86` | ITEMS | `req`(1), `status`(1): 0 ok and complete, 1 not signed in, 2 failed, 3 ok and more follows (the next ITEMS with this `req` continues the list); `body`(rest) |
@@ -384,11 +385,14 @@ separated by a tab:
 ```
 T <tab> track <tab> durationS <tab> access <tab> title <tab> artist
 P <tab> playlist <tab> trackCount <tab> title
+Y <tab> video <tab> durationS <tab> access <tab> title <tab> artist
 ```
 
 `access`: 0 playable, 1 preview only, 2 blocked. The app removes tabs, line
 ends and control characters from titles and names, and cuts a title to 80
 bytes and an artist to 40 (on a character boundary). At most 500 items.
+A `Y` line is a video of a YouTube playlist (see "YouTube" below): `video`
+is its 11-character id, and `access` is 0 or 2.
 
 ### The global room (from 0.6.0)
 
@@ -397,6 +401,47 @@ GLIST (`0x16`) and GREPORT (`0x17`) from the addon, GRECV (`0x87`) and
 GSTATUS (`0x88`) from the app, plus `G` lines in ITEMS. They are
 specified in [GLOBAL.md](GLOBAL.md), section 2. An older peer ignores
 them, as every unknown type.
+
+### YouTube (from 0.8.0)
+
+A YouTube video has a song number worked out from its 11-character id, and
+a `track` of 500000000000 or more is a video, not a SoundCloud track. The
+number cannot say the id, so the id travels beside it:
+
+- VIDEO (`0x07`) from the addon: "this track is that video". It comes with
+  the STATE or OPEN that names the track, before it or after it, and may
+  come twice. The app keeps the newest 256, ignores one whose number is not
+  that video's, and goes by the newest STATE again whenever one arrives.
+- HELLO from the app, `flags` bit 3: it plays YouTube videos.
+- RESOLVED `status` 7: the pasted link is a YouTube video. The fields
+  describe it (`artist` is its channel's name), and `video`(str), its id, is
+  added to the end. `status` 8: a video that cannot be played outside
+  YouTube; the message ends after `status`.
+- RESOLVED `status` 9: the pasted link is a YouTube playlist. `track` and
+  `durationS` are 0, `title` is its name (empty when YouTube does not say),
+  `artist` its owner's name, and `list`(str), its id (2 to 64 characters),
+  is added to the end. Its first 100 videos follow in ITEMS messages with
+  the same `req`, as `Y` lines in the playlist's order. A video that cannot
+  be played outside YouTube, or is gone, is listed with `access` 2,
+  `durationS` 1 and whatever title is known. The app has to ask about every
+  video, so the list comes as it is found out: ITEMS with `status` 3 for
+  every ten videos and at least every 5 s (with an empty `body` when there
+  is nothing new), and the last with `status` 0. When it fails partway the
+  list ends with what there is (`status` 0), or with `status` 2 when there
+  is nothing. An empty or unknown playlist is RESOLVED `status` 2. YouTube
+  links are looked up one at a time: one pasted meanwhile waits its turn.
+
+STATE, STATUS and OPEN are what they were: a slot or a `track` in the
+videos' range is a video, which the app plays in a window of its own,
+holding YouTube's own player. What the player does with that window shows
+in STATUS in two cases only: closed, the video is failed with `reason` 5;
+paused on YouTube's own controls, it is buffering until they press play.
+Minimised, the video plays on and STATUS says nothing of it. The only
+YouTube addresses the app fetches or opens are ones it builds itself from a
+checked id. All of it is specified in [YOUTUBE.md](YOUTUBE.md): the number in
+section 2, the messages in section 3, the rules the app's player keeps in
+section 4. An older peer ignores VIDEO, as every unknown type, and plays
+nothing for a video.
 
 Text from the app is shown to the player and nothing else: the addon strips
 the game's escape character before it draws any of it, and never runs it.

@@ -324,3 +324,30 @@ end
 function Util.IsDigits(text, maxDigits)
     return type(text) == "string" and #text >= 1 and #text <= (maxDigits or 10) and text:find("^%d+$") ~= nil
 end
+
+-------------------------------------------------------------------------------
+-- YouTube videos (docs/YOUTUBE.md, section 2)
+-------------------------------------------------------------------------------
+
+-- Each character of a video's id is worth its place in this line.
+local VIDEO_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+--- True for a YouTube video's id: eleven characters of its alphabet.
+function Util.IsVideoId(text)
+    return type(text) == "string" and #text == 11 and text:find("[^A-Za-z0-9_%-]") == nil
+end
+
+--- The song number of the YouTube video `video`: the same on every copy
+--- and in the companion app. Nil for what is no video's id.
+function Util.YouTubeNumber(video)
+    if not Util.IsVideoId(video) then
+        return nil
+    end
+    local prime = ns.Constants.YOUTUBE_PRIME
+    local h = 0
+    for index = 1, #video do
+        local value = VIDEO_ALPHABET:find(video:sub(index, index), 1, true) - 1
+        h = (h * 64 + value) % prime
+    end
+    return ns.Constants.YOUTUBE_BASE + h
+end

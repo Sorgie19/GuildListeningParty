@@ -897,7 +897,8 @@ function Station:OnTrackInfo(senderKey, message, room)
     if not station or station.mine or station.djKey ~= senderKey then
         return
     end
-    module("Library"):NoteHeard(message.track, message.title, message.artist)
+    -- With a YouTube video's id, which this player's app needs to play it.
+    module("Library"):NoteHeard(message.track, message.title, message.artist, message.video)
     Events:Publish("STATION_CHANGED")
 end
 
@@ -1738,12 +1739,24 @@ function Station:GetView()
             -- The companion app plays it: no app, no sound; and the app may
             -- have found that SoundCloud will not let this track play here.
             local Companion = module("Companion")
+            local youtube = Library.IsYouTubeId(playing.trackId)
+            local failed, why = Companion:HasFailed(playing.trackId)
+            view.youtube = youtube
             sounding = Companion:IsReady()
             if not sounding then
                 view.note = "nocompanion"
-            elseif Companion:HasFailed(playing.trackId) then
+            elseif youtube and not Companion.playsYouTube then
                 sounding = false
-                view.note = "unavailable"
+                view.note = "oldapp" -- an app from before it played videos
+            elseif youtube and not Library:VideoOf(playing.trackId) then
+                -- The DJ's copy has not said which video this number is (a
+                -- copy from before videos never will): nothing to play.
+                sounding = false
+                view.note = "novideo"
+            elseif failed then
+                sounding = false
+                -- A video window the listener closed is theirs to know of.
+                view.note = (youtube and why == 5) and "closed" or "unavailable"
             end
         end
         view.status = sounding and "playing" or "refused"

@@ -173,6 +173,15 @@ function kinds.crew(text)
     return text
 end
 
+-- A YouTube video's id (docs/YOUTUBE.md): its eleven characters, or empty
+-- for a song that is none.
+function kinds.video(text)
+    if text == "" or Util.IsVideoId(text) then
+        return text
+    end
+    return nil
+end
+
 -- The songs queued on a station: up to UPNEXT_LIMIT "<track>:<duration>",
 -- separated by ","; empty for none.
 function kinds.upnext(text)
@@ -261,6 +270,8 @@ local SCHEMAS = {
         { "track", "track" },
         { "title", "title" },
         { "artist", "artist" },
+        -- A YouTube video's id: what the listeners' apps need to play it.
+        { "video", "video", "" },
     },
     [MSG.CLOSE] = {
         { "station", "time" },
@@ -275,6 +286,8 @@ local SCHEMAS = {
         { "artist", "artist" },
         -- From a co-DJ: play it next rather than at the end of the queue.
         { "playNext", "bit", false },
+        -- The id of a YouTube video that is asked for.
+        { "video", "video", "" },
     },
     [MSG.DECISION] = {
         { "station", "time" },
@@ -343,6 +356,7 @@ local function write(kind, value)
         or kind == "slot"
         or kind == "crew"
         or kind == "upnext"
+        or kind == "video"
     then
         if type(value) ~= "string" then
             return nil
@@ -400,6 +414,15 @@ function Comm.Encode(messageType, values)
             return nil
         end
         parts[#parts + 1] = text
+    end
+    -- An empty field at the very end that a reader may do without (it has
+    -- a value to fall back on) says nothing: left off, a message without it
+    -- is byte for byte what it always was.
+    for index = #schema, 1, -1 do
+        if schema[index][3] == nil or parts[index + 2] ~= "" then
+            break
+        end
+        parts[index + 2] = nil
     end
     local text = table.concat(parts, SEP)
     if #text > Constants.MAX_MESSAGE_BYTES then
@@ -465,7 +488,10 @@ function Comm.Decode(text)
         return nil, "bad_value" -- no station has number 0
     end
     if messageType == MSG.TRACK and message.track <= Constants.REMOTE_BASE then
-        return nil, "bad_value" -- only a SoundCloud track needs naming
+        return nil, "bad_value" -- only a SoundCloud track or a video needs naming
+    end
+    if message.video and message.video ~= "" and Util.YouTubeNumber(message.video) ~= message.track then
+        return nil, "bad_value" -- a number stands for its own video and no other
     end
     if messageType == MSG.REQUEST and (message.track < 1 or message.duration < 1) then
         -- A song: a listener's request is for a SoundCloud track (the DJ
@@ -851,17 +877,21 @@ end
 
 --- What a SoundCloud track of the station is called, for the listeners'
 --- windows. The text is cut to what a message may carry.
-function Comm:SendTrack(station, track, title, artist, room)
+--- Says what a SoundCloud track or a YouTube video is called, and for a
+--- video its id (`video`). With `keepAll` it does not take the place
+--- of a TRACK that still waits to go out (the song on and the song after).
+function Comm:SendTrack(station, track, title, artist, room, video, keepAll)
     local values = {
         station = station,
         track = track,
         title = Util.SanitizeText(title, Constants.TITLE_MAX_LENGTH),
         artist = Util.SanitizeText(artist, Constants.ARTIST_MAX_LENGTH),
+        video = video or "",
     }
     if values.title == "" then
         return false
     end
-    return self:Queue(MSG.TRACK, Comm.Encode(MSG.TRACK, values), room)
+    return self:Queue(MSG.TRACK, Comm.Encode(MSG.TRACK, values), room, keepAll)
 end
 
 --- Logout: one last message, straight out, because no timer will run again.

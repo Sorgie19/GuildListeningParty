@@ -11,8 +11,16 @@
 //                 { ok: false, reason: 'notfound' | 'failed' }
 //   auth        Auth        api   SoundCloudApi
 //   global      GlobalRoom (global.js): the global room; optional
+//   video       the YouTube player (youtube-host.js); optional. Without one
+//                 the app does not say it plays YouTube, and a YouTube link
+//                 is no link.
+//                 lengthOf(video) -> Promise of { ok: true, durationS } or
+//                   { ok: false, reason }; videosOf(list) -> Promise of
+//                   { ok: true, videos } or { ok: false, reason };
+//                   cancel(promise) gives a lookup up (optional)
 //   openExternal(url)       fetch (short links, oEmbed)
 //   version     "0.1.0"     localNow () => monotonic ms
+//   timers      { setTimeout, clearTimeout }: for a playlist's five seconds
 
 const {
   encodeDown,
@@ -22,6 +30,7 @@ const {
   RESOLVED,
   ITEMS,
   LIST,
+  ACCESS,
   PLAYER,
   REASON,
   MAX_LANE_MESSAGE,
@@ -29,8 +38,16 @@ const {
   validId,
 } = require('./messages');
 const { classify, resolveShort, isSoundCloudPage, fetchProfile, fetchPlaylist, playlistNameFromUrl, likesWidgetUrl } = require('./soundcloud-url');
+const youtube = require('./youtube-url');
 
 const MAX_PERMALINKS = 1000;
+const MAX_VIDEOS = 256;
+// A YouTube playlist (docs/YOUTUBE.md, section 3): its first hundred videos,
+// told ten at a time, and never more than five seconds without a word.
+const MAX_LIST_VIDEOS = 100;
+const LIST_BATCH = 10;
+const LIST_QUIET_MS = 5000;
+const FAILED = Object.freeze({ ok: false, reason: 'failed' });
 
 class Controller {
   constructor(options) {
@@ -39,14 +56,19 @@ class Controller {
     this.auth = options.auth;
     this.api = options.api;
     this.global = options.global || null;
+    this.video = options.video || null;
     this.openExternal = options.openExternal || (() => {});
     this.fetch = options.fetch;
     this.version = parseVersion(options.version);
     this.localNow = options.localNow;
+    this.timers = options.timers || { setTimeout, clearTimeout };
     this.onChange = options.onChange || (() => {});
     this.bridge = null;
     this.username = '';
     this.permalinks = new Map(); // track id -> its page, as the widget reported it
+    this.videos = new Map(); // a YouTube track -> its video, as the addon named it (VIDEO)
+    this.lookups = Promise.resolve(); // YouTube links are looked up one after the other
+    this.sessions = new WeakMap(); // a link -> how many sessions of the addon it has seen
     this.playerStatus = { player: PLAYER.IDLE, track: 0, reason: REASON.NONE };
     this.lastClockKnown = false;
   }
@@ -58,6 +80,7 @@ class Controller {
       signedIn: this.signedIn,
       signInAvailable: Boolean(this.auth && this.auth.configured),
       globalAvailable: Boolean(this.global && this.global.available),
+      youtubeAvailable: Boolean(this.video),
     });
   }
 
@@ -182,6 +205,28 @@ class Controller {
     }
   }
 
+  /**
+   * "This number is that video" (docs/YOUTUBE.md): believed only when the
+   * number is that video's, so nobody can make a number mean another video.
+   * The newest 256 are kept; saying one again is harmless.
+   */
+  noteVideo(track, video) {
+    if (!youtube.isVideoId(video) || youtube.trackOf(video) !== track) {
+      return false;
+    }
+    this.videos.delete(track);
+    this.videos.set(track, video);
+    while (this.videos.size > MAX_VIDEOS) {
+      this.videos.delete(this.videos.keys().next().value);
+    }
+    return true;
+  }
+
+  /** The video the addon named for a track, or null. Given to the Programme. */
+  videoOf(track) {
+    return this.videos.get(track) || null;
+  }
+
   // -------------------------------------------------------------------------
   // In
   // -------------------------------------------------------------------------
@@ -200,6 +245,7 @@ class Controller {
     switch (message.type) {
       case 'HELLO':
         link.addonVersion = `${message.major}.${message.minor}.${message.patch}`;
+        this.sessions.set(link, (this.sessions.get(link) || 0) + 1);
         link.slotsLeft = message.proto === PROTOCOL ? message.slotsLeft : 0;
         // A new session of the addon says again which global station it
         // follows, if any.
@@ -232,7 +278,23 @@ class Controller {
       case 'RESOLVE':
         await this._resolve(link, message);
         break;
+      case 'VIDEO':
+        // A STATE that names the track may have come first (on the lane a
+        // waiting STATE is replaced by a newer one): the newest STATE is
+        // looked at again, so that the video starts as soon as it is known.
+        if (this.noteVideo(message.track, message.video)) {
+          this.programme.tick();
+        }
+        break;
       case 'OPEN': {
+        if (youtube.isYouTubeTrack(message.track)) {
+          // Only an address built here, from an id that was checked.
+          const video = this.videos.get(message.track);
+          if (video) {
+            this.openExternal(youtube.watchUrl(video));
+          }
+          break;
+        }
         const page = this.permalinks.get(message.track);
         if (page && isSoundCloudPage(page)) {
           this.openExternal(page);
@@ -306,6 +368,22 @@ class Controller {
 
   async _resolve(link, { req, url }) {
     const refuse = (status) => link.send(encodeDown.resolved({ req, status }));
+    if (this.video) {
+      const pasted = youtube.classify(url);
+      if (pasted.ok) {
+        // One at a time: the player looks one thing up at once, and a playlist
+        // takes a while. A link pasted meanwhile waits its turn.
+        const lookUp = () => (pasted.kind === 'playlist' ? this._resolveList(link, req, pasted.list) : this._resolveVideo(link, req, pasted.video));
+        const turn = this.lookups.then(lookUp).catch(() => {});
+        this.lookups = turn;
+        await turn;
+        return;
+      }
+      if (pasted.reason === 'notplayable') {
+        refuse(RESOLVED.NOT_PLAYABLE); // on YouTube, but neither a video nor a playlist
+        return;
+      }
+    }
     let target = classify(url);
     try {
       if (target.ok && target.kind === 'short') {
@@ -384,6 +462,187 @@ class Controller {
         artist: item.artist,
       }),
     );
+  }
+
+  /**
+   * A pasted YouTube link: its title and its channel's name from YouTube's
+   * embed service, its length from the app's own player, which cues it and
+   * plays nothing (docs/YOUTUBE.md, sections 3 and 4). Both are asked at
+   * once; neither is given more than ten seconds.
+   */
+  async _resolveVideo(link, req, video) {
+    const refuse = (status) => link.send(encodeDown.resolved({ req, status }));
+    const length = this._lengthOf(video);
+    const about = await this._aboutVideo(video);
+    if (!about.ok) {
+      this._giveUp(length); // nobody waits for its length any more
+      const statuses = { unplayable: RESOLVED.VIDEO_UNPLAYABLE, notfound: RESOLVED.NOT_FOUND };
+      refuse(statuses[about.reason] || RESOLVED.FAILED);
+      return;
+    }
+    const measured = await length.answer;
+    if (!measured || !measured.ok) {
+      refuse(measured && measured.reason === 'unplayable' ? RESOLVED.VIDEO_UNPLAYABLE : RESOLVED.FAILED);
+      return;
+    }
+    const durationS = Math.ceil(measured.durationS);
+    if (!Number.isInteger(durationS) || durationS < 1 || durationS > 0xffffff) {
+      refuse(RESOLVED.FAILED);
+      return;
+    }
+    link.sendLarge(
+      encodeDown.resolved({
+        req,
+        status: RESOLVED.VIDEO,
+        track: youtube.trackOf(video),
+        durationS,
+        title: about.title,
+        artist: about.artist,
+        video,
+      }),
+    );
+  }
+
+  /** What YouTube's embed service says about a video. Never throws. */
+  async _aboutVideo(video) {
+    try {
+      return await youtube.fetchVideo(video, this.fetch);
+    } catch {
+      return FAILED;
+    }
+  }
+
+  /** Asks the player how long a video is: `answer` never throws, `asked` is what to give it up by. */
+  _lengthOf(video) {
+    try {
+      const asked = this.video.lengthOf(video);
+      return { asked, answer: Promise.resolve(asked).catch(() => FAILED) };
+    } catch {
+      return { asked: null, answer: Promise.resolve(FAILED) };
+    }
+  }
+
+  _giveUp(length) {
+    if (length.asked && typeof this.video.cancel === 'function') {
+      this.video.cancel(length.asked);
+    }
+  }
+
+  /**
+   * A pasted YouTube playlist (docs/YOUTUBE.md, section 3). Its videos come
+   * from the app's player, which cues the playlist and plays nothing; its
+   * name from YouTube's embed service, and it goes on nameless without one.
+   * The addon is told at once that it is a playlist (RESOLVED 9), and then
+   * its first hundred videos as they are found out, one after the other:
+   * ten to a message, and a message at least every five seconds, so that
+   * the addon, which gives up after fifteen seconds of silence, always
+   * hears something. The last message says that it is the last.
+   */
+  async _resolveList(link, req, list) {
+    const refuse = (status) => link.send(encodeDown.resolved({ req, status }));
+    const session = this.sessions.get(link);
+    const naming = Promise.resolve()
+      .then(() => youtube.fetchList(list, this.fetch))
+      .catch(() => FAILED);
+    let found;
+    try {
+      found = await this.video.videosOf(list);
+    } catch {
+      found = FAILED;
+    }
+    const name = await naming;
+    const videos = found && found.ok && Array.isArray(found.videos) ? found.videos.filter(youtube.isVideoId).slice(0, MAX_LIST_VIDEOS) : [];
+    if (videos.length === 0) {
+      // No videos, or the player refuses the list: not found. Failed, when
+      // it is YouTube that cannot be reached (or the window was closed).
+      const reason = found && !found.ok ? found.reason : '';
+      const silent = reason === 'timeout' || reason === 'failed';
+      const unreachable = reason === 'offline' || reason === 'closed' || (silent && !name.ok && name.reason === 'failed');
+      refuse(unreachable ? RESOLVED.FAILED : RESOLVED.NOT_FOUND);
+      return;
+    }
+    link.sendLarge(
+      encodeDown.resolved({ req, status: RESOLVED.VIDEO_LIST, title: name.ok ? name.title : '', artist: name.ok ? name.artist : '', list }),
+    );
+    const ready = []; // found out, and not told yet
+    let told = 0;
+    let quiet = null;
+    const tell = (last) => {
+      if (quiet !== null) {
+        this.timers.clearTimeout(quiet);
+        quiet = null;
+      }
+      const items = ready.splice(0);
+      told += items.length;
+      for (const message of encodeDown.items({ req, items, maxBytes: MAX_LANE_MESSAGE, more: !last })) {
+        link.sendLarge(message);
+      }
+      if (!last) {
+        // Five seconds on, whatever there is by then is told, be it nothing.
+        quiet = this.timers.setTimeout(() => {
+          quiet = null;
+          tell(false);
+        }, LIST_QUIET_MS);
+      }
+    };
+    quiet = this.timers.setTimeout(() => {
+      quiet = null;
+      tell(false);
+    }, LIST_QUIET_MS);
+    let listening = true;
+    for (let index = 0; index < videos.length; index++) {
+      const item = await this._listItem(videos[index]);
+      listening = link.state !== 'down' && this.sessions.get(link) === session;
+      if (item === null || !listening) {
+        break; // it cannot go on, or nobody listens any more: the list ends with what there is
+      }
+      ready.push(item);
+      if (ready.length >= LIST_BATCH && index < videos.length - 1) {
+        tell(false); // the last ones go with the message that says it is the last
+      }
+    }
+    if (quiet !== null) {
+      this.timers.clearTimeout(quiet);
+      quiet = null;
+    }
+    if (!listening) {
+      return;
+    }
+    if (told + ready.length === 0) {
+      link.sendLarge(encodeDown.itemsRaw({ req, status: ITEMS.FAILED }));
+    } else {
+      tell(true);
+    }
+  }
+
+  /**
+   * One video of a playlist, as a line of its list: its title and channel
+   * from YouTube's embed service, its length from the player, both asked at
+   * once. A video that cannot be played outside YouTube, or whose length
+   * does not come, is listed as blocked, a second long, with whatever title
+   * is known. null when the lookup cannot go on: the window was closed, or
+   * YouTube cannot be reached.
+   */
+  async _listItem(video) {
+    const blocked = { kind: 'video', video, durationS: 1, access: ACCESS.BLOCKED, title: '', artist: '' };
+    const length = this._lengthOf(video);
+    const about = await this._aboutVideo(video);
+    if (!about.ok && about.reason !== 'failed') {
+      this._giveUp(length); // refused: its length is of no use, and the player is free for the next
+      return blocked;
+    }
+    const measured = await length.answer;
+    const reason = measured && !measured.ok ? measured.reason : '';
+    if (reason === 'closed' || reason === 'offline' || (reason === 'timeout' && !about.ok)) {
+      return null;
+    }
+    const title = about.ok ? about.title : '';
+    const artist = about.ok ? about.artist : '';
+    const durationS = measured && measured.ok ? Math.ceil(measured.durationS) : 0;
+    if (!Number.isInteger(durationS) || durationS < 1 || durationS > 0xffffff) {
+      return { ...blocked, title, artist };
+    }
+    return { kind: 'video', video, durationS, access: ACCESS.PLAYABLE, title, artist };
   }
 
   /** What oEmbed says about a playlist: { id, title }, or null. Never fails. */

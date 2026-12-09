@@ -69,3 +69,30 @@ msg.down.grecv=870473633432094e69676874204f776c323b453b313739363030303030303b323
 msg.down.gstatus=886b0cc90003000c
 # ITEMS req 9, status 0, body = one G line ended by a line feed: G<tab>1796000000<tab>4<tab>1000000000293<tab>1796000100<tab>187<tab>sc42<tab>Night Owl<tab>Late Night<tab>Flickermood<tab>Forss
 msg.down.items.global=860900470931373936303030303030093409313030303030303030303239330931373936303030313030093138370973633432094e69676874204f776c094c617465204e6967687409466c69636b65726d6f6f6409466f7273730a
+# YouTube (docs/YOUTUBE.md). The track of a video is its song number less 1000000000000, in 6 bytes.
+# the track of the video dQw4w9WgXcQ (1965064667316 as a song number)
+youtube.track.rick=00e0b25630b4
+# the track of the video M7lc1UVf-VE (1951376167577 as a song number)
+youtube.track.demo=00dd82704299
+# the track of the video AAAAAAAAAAA (1500000000000 as a song number)
+youtube.track.lowest=00746a528800
+# the track of the video ___________ (1797937259455 as a song number)
+youtube.track.highest=00b9c8c453bf
+# the track of the video -_-_-_-_-_- (1749569009248 as a song number)
+youtube.track.marks=00ae85cb6660
+# the track of the video jNQXAC9IVRw (1601437937837 as a song number)
+youtube.track.zoo=008c087ea0ad
+# the track of the video aaaaaaaaaab (1995974107062 as a song number)
+youtube.track.wrap=00e7e4aecfb6
+# VIDEO: track of dQw4w9WgXcQ, video "dQw4w9WgXcQ"
+msg.up.video=0700e0b25630b40b6451773477395767586351
+# HELLO proto 1, app 0.8.0, flags 15: signed in, sign-in set up, carries the global room, plays YouTube
+msg.down.hello.youtube=81010008000f
+# RESOLVED req 9, status 7 (a YouTube video), track of dQw4w9WgXcQ, durationS 213, title "Never Gonna Give You Up", artist "Rick Astley", then video "dQw4w9WgXcQ"
+msg.down.resolved.video=83090700e0b25630b40000d5174e6576657220476f6e6e61204769766520596f752055700b5269636b204173746c65790b6451773477395767586351
+# RESOLVED req 9, status 8: a YouTube video that cannot be played outside YouTube
+msg.down.resolved.unplayable=830908
+# RESOLVED req 9, status 9 (a YouTube playlist), track 0, durationS 0, title "Boss fights", artist "Somebody", then list "PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG"
+msg.down.resolved.list=8309090000000000000000000b426f73732066696768747308536f6d65626f647922504c783073596243714f623854425052646d424873354966747676395450626f5947
+# ITEMS req 9, status 0, one Y line: video dQw4w9WgXcQ, durationS 213, access 0, title "Never Gonna Give You Up", artist "Rick Astley"
+msg.down.items.video=86090059096451773477395767586351093231330930094e6576657220476f6e6e61204769766520596f75205570095269636b204173746c65790a

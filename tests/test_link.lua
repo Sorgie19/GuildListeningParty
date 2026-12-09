@@ -65,7 +65,7 @@ T.describe("Link: the frame format", function()
     end
 
     T.it("has every vector of the contract to check against", function()
-        T.equal(count, 33)
+        T.equal(count, 46)
     end)
 
     T.it("computes the contract's checksum", function()

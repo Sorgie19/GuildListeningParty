@@ -213,7 +213,8 @@ function Mini:Refresh()
         parts[#parts + 1] = string.format(L.MINI_LISTENERS, view.listeners)
     end
     if view.remote then
-        parts[#parts + 1] = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "textFaint")
+        local youtube = module("Library").IsYouTubeId(view.trackId)
+        parts[#parts + 1] = Theme.Colorize(youtube and L.LIBRARY_YOUTUBE or L.LIBRARY_SOUNDCLOUD, "textFaint")
     end
     if artist ~= "" then
         parts[#parts + 1] = artist

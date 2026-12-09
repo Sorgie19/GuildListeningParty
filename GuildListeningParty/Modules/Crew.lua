@@ -152,6 +152,46 @@ function Crew:SendUpnext()
     self.lastUp = upnextText(entries)
     self.upRev = self.upRev + 1
     module("Comm"):SendUpnext(Booth.station, self.upRev, entries, Booth:GetRoom())
+    -- UPNEXT carries numbers only: a co-DJ who takes the station over can
+    -- only play the queued videos it was told the id of.
+    local ids = {}
+    for index, entry in ipairs(entries) do
+        ids[index] = entry.track
+    end
+    self:SayVideos(ids, "upnext")
+end
+
+--- The host names the YouTube videos among the songs `ids` (TRACK, with
+--- the video's id): those of its fight music, or of its queue (`what`).
+--- The same videos are not named again within VIDEO_REPEAT seconds, however
+--- often FIGHT and UPNEXT go out.
+function Crew:SayVideos(ids, what)
+    local Booth, Library = module("Booth"), module("Library")
+    if not Booth:IsOnAir() then
+        return
+    end
+    local videos, names = {}, {}
+    for _, id in ipairs(ids) do
+        local track = Library.IsYouTubeId(id) and Library:Get(id)
+        if track and track.video then
+            videos[#videos + 1] = track
+            names[#names + 1] = track.video
+        end
+    end
+    if #videos == 0 then
+        return
+    end
+    self.videosSaid = self.videosSaid or {}
+    local said = self.videosSaid[what]
+    local text = table.concat(names, ",")
+    local now = Compat.Uptime()
+    if said and said.text == text and said.station == Booth.station and now - said.at < Constants.VIDEO_REPEAT then
+        return
+    end
+    self.videosSaid[what] = { text = text, station = Booth.station, at = now }
+    for _, track in ipairs(videos) do
+        module("Comm"):SendTrack(Booth.station, track.id, track.title, track.artist, Booth:GetRoom(), track.video, true)
+    end
 end
 
 --- The booth changed: when the queue did, the co-DJs hear of it a moment
@@ -368,6 +408,7 @@ function Crew:Ask(trackId, playNext)
         title = track.title,
         artist = track.artist or "",
         playNext = playNext == true,
+        video = track.video, -- a YouTube video goes with its id
     }, station.room, true)
     return true
 end

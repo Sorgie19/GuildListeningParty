@@ -8,8 +8,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { UP, DOWN, crc16, encodeFrame, decodeFrame } = require('../src/main/frame');
-const { encodeUp, encodeDown, decodeUp, decodeDown } = require('../src/main/messages');
+const { encodeUp, encodeDown, decodeUp, decodeDown, parseItemsBody, uint } = require('../src/main/messages');
 const { inboxLine } = require('../src/main/bulk');
+const { trackOf, songNumber } = require('../src/main/youtube-url');
 
 const file = path.join(__dirname, '..', '..', 'tests', 'fixtures', 'bridge_vectors.txt');
 const vectors = new Map();
@@ -89,10 +90,36 @@ const built = {
       },
     ],
   })[0],
+  // YouTube (docs/YOUTUBE.md, sections 2 and 3): a video's track, in the 6 bytes of the bridge.
+  'youtube.track.rick': uint(trackOf('dQw4w9WgXcQ'), 6),
+  'youtube.track.demo': uint(trackOf('M7lc1UVf-VE'), 6),
+  'youtube.track.lowest': uint(trackOf('AAAAAAAAAAA'), 6),
+  'youtube.track.highest': uint(trackOf('___________'), 6),
+  'youtube.track.marks': uint(trackOf('-_-_-_-_-_-'), 6),
+  'youtube.track.zoo': uint(trackOf('jNQXAC9IVRw'), 6),
+  'youtube.track.wrap': uint(trackOf('aaaaaaaaaab'), 6),
+  'msg.up.video': encodeUp.video({ track: trackOf('dQw4w9WgXcQ'), video: 'dQw4w9WgXcQ' }),
+  'msg.down.hello.youtube': encodeDown.hello({ major: 0, minor: 8, patch: 0, signedIn: true, signInAvailable: true, globalAvailable: true, youtubeAvailable: true }),
+  'msg.down.resolved.video': encodeDown.resolved({
+    req: 9,
+    status: 7,
+    track: trackOf('dQw4w9WgXcQ'),
+    durationS: 213,
+    title: 'Never Gonna Give You Up',
+    artist: 'Rick Astley',
+    video: 'dQw4w9WgXcQ',
+  }),
+  'msg.down.resolved.unplayable': encodeDown.resolved({ req: 9, status: 8 }),
+  // A YouTube playlist, and one of its videos as the line of a list.
+  'msg.down.resolved.list': encodeDown.resolved({ req: 9, status: 9, title: 'Boss fights', artist: 'Somebody', list: 'PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG' }),
+  'msg.down.items.video': encodeDown.items({
+    req: 9,
+    items: [{ kind: 'video', video: 'dQw4w9WgXcQ', durationS: 213, access: 0, title: 'Never Gonna Give You Up', artist: 'Rick Astley' }],
+  })[0],
 };
 
-test('the fixture holds the 33 vectors', () => {
-  assert.equal(vectors.size, 33);
+test('the fixture holds the 46 vectors', () => {
+  assert.equal(vectors.size, 46);
   assert.deepEqual([...vectors.keys()].sort(), Object.keys(built).sort());
 });
 
@@ -128,4 +155,40 @@ test('the messages of the fixture read back', () => {
   const resolved = decodeDown(Buffer.from(vectors.get('msg.down.resolved'), 'hex'));
   assert.deepEqual(resolved, { type: 'RESOLVED', req: 5, status: 0, track: 293, durationS: 213, title: 'Flickermood', artist: 'Forss' });
   assert.deepEqual(decodeUp(Buffer.from(vectors.get('msg.up.ping'), 'hex')), { type: 'PING', calibrated: true, realmMs: 1796000000123 });
+});
+
+test('the YouTube vectors of the fixture read back, and the numbers are those of its comments', () => {
+  // The song numbers the fixture's comments give for its youtube.track.* lines.
+  const numbers = {
+    rick: ['dQw4w9WgXcQ', 1965064667316],
+    demo: ['M7lc1UVf-VE', 1951376167577],
+    lowest: ['AAAAAAAAAAA', 1500000000000],
+    highest: ['___________', 1797937259455],
+    marks: ['-_-_-_-_-_-', 1749569009248],
+    zoo: ['jNQXAC9IVRw', 1601437937837],
+    wrap: ['aaaaaaaaaab', 1995974107062],
+  };
+  for (const [name, [video, number]] of Object.entries(numbers)) {
+    assert.equal(songNumber(video), number, video);
+    assert.equal(Buffer.from(vectors.get(`youtube.track.${name}`), 'hex').readUIntBE(0, 6), number - 1000000000000, video);
+  }
+  const track = trackOf('dQw4w9WgXcQ');
+  assert.deepEqual(decodeUp(Buffer.from(vectors.get('msg.up.video'), 'hex')), { type: 'VIDEO', track, video: 'dQw4w9WgXcQ' });
+  assert.deepEqual(decodeDown(Buffer.from(vectors.get('msg.down.hello.youtube'), 'hex')), {
+    type: 'HELLO', proto: 1, major: 0, minor: 8, patch: 0, signedIn: true, signInAvailable: true, globalAvailable: true, youtubeAvailable: true,
+  });
+  assert.deepEqual(decodeDown(Buffer.from(vectors.get('msg.down.resolved.video'), 'hex')), {
+    type: 'RESOLVED', req: 9, status: 7, track, durationS: 213, title: 'Never Gonna Give You Up', artist: 'Rick Astley', video: 'dQw4w9WgXcQ',
+  });
+  assert.deepEqual(decodeDown(Buffer.from(vectors.get('msg.down.resolved.unplayable'), 'hex')), {
+    type: 'RESOLVED', req: 9, status: 8, track: 0, durationS: 0, title: '', artist: '',
+  });
+  assert.deepEqual(decodeDown(Buffer.from(vectors.get('msg.down.resolved.list'), 'hex')), {
+    type: 'RESOLVED', req: 9, status: 9, track: 0, durationS: 0, title: 'Boss fights', artist: 'Somebody', list: 'PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG',
+  });
+  const items = decodeDown(Buffer.from(vectors.get('msg.down.items.video'), 'hex'));
+  assert.deepEqual([items.req, items.status], [9, 0]);
+  assert.deepEqual(parseItemsBody(items.body), [
+    { kind: 'video', video: 'dQw4w9WgXcQ', durationS: 213, access: 0, title: 'Never Gonna Give You Up', artist: 'Rick Astley' },
+  ]);
 });

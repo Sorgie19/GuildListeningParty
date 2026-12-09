@@ -148,6 +148,19 @@ Constants.MAX_DURATION = 43200 -- twelve hours; longer "songs" are refused
 -- a song.
 Constants.REMOTE_BASE = 1000000000000
 Constants.MAX_REMOTE_ID = 999999999999
+-- A YouTube video is a song number too (docs/YOUTUBE.md): YOUTUBE_BASE plus
+-- a number worked out from its eleven-character id, modulo YOUTUBE_PRIME (the
+-- largest prime below 500000000000). SoundCloud's own numbers stay under
+-- YOUTUBE_BASE - REMOTE_BASE, so the two never meet. The companion app plays
+-- both; only a copy that knows the id (the video) can have one played.
+Constants.YOUTUBE_BASE = 1500000000000
+Constants.YOUTUBE_PRIME = 499999999979
+-- The videos a copy was told the id of (TRACK), kept for the session apart
+-- from their titles: fight music and a queue taken over need them later.
+Constants.VIDEO_LIMIT = 2000
+-- A host says the videos of its fight music and of its queue again at most
+-- this often (seconds), however often FIGHT and UPNEXT go out.
+Constants.VIDEO_REPEAT = 20
 -- What a DJ may say about a SoundCloud track (the TRACK message).
 Constants.TITLE_MAX_LENGTH = 80
 Constants.ARTIST_MAX_LENGTH = 40
@@ -350,6 +363,7 @@ Constants.LINK_MSG = {
     RESOLVE = 4,
     OPEN = 5,
     BULKACK = 6,
+    VIDEO = 7, -- "this track is that YouTube video" (docs/YOUTUBE.md)
     SIGNIN = 16,
     SIGNOUT = 17,
     LIST = 18,

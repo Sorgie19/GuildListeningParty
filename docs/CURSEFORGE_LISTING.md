@@ -23,14 +23,15 @@ description, so paste the description again whenever it changes.
 ## Short summary
 
 > A guild radio: when a DJ goes on air, everyone in the guild hears the same
-> song at the same moment, from SoundCloud or the built-in songs.
+> song at the same moment, from SoundCloud, YouTube or the built-in songs.
 
 ## Full description
 
 Paste in Markdown mode. The live page still has the 0.2.0 text, which sent
 players to the GitHub releases page for the app and said the app only
 manages the helper addons; paste this once 0.4.0 is on CurseForge (it
-describes stations, requests, co-DJs and the new address). Write
+describes stations, requests, co-DJs and the new address). The YouTube
+parts describe 0.8.0: paste them once that release is on CurseForge. Write
 commands with square brackets, never angle brackets: CurseForge's Markdown
 drops `<link>` as if it were HTML.
 
@@ -40,11 +41,13 @@ drops `<link>` as if it were HTML.
 
 Radio stations for your guild. Anyone can start a station, up to eight at once, and everyone tuned in to it (in the guild, or in your party or raid) hears the same song, at the same moment, in step. New players join the busiest station automatically; the Stations page shows what is on, and Now Playing who is listening with you.
 
-## Play SoundCloud for your whole guild
+## Play SoundCloud and YouTube for your whole guild
 
 Paste a SoundCloud link in the game: a track, a playlist, or somebody's profile to play everything they liked. Everyone listening hears it streamed from SoundCloud, starting together, and anyone who tunes in late lands at the exact spot. Sign in to SoundCloud (optional) to play from your own likes, playlists and uploads, and to search SoundCloud without leaving the game.
 
-SoundCloud needs the free **companion app** for Windows, which plays the music for the addon through SoundCloud's own player. Download it from the [website](https://guildlisteningparty.com/setup) or the [GitHub releases page](https://github.com/Sorgie19/GuildListeningParty/releases/latest) (GuildListeningParty-Setup.exe). It also installs this addon and keeps itself and the addon up to date. In the game, /glp app shows the address to copy. Without the app, the six built-in demo songs still play.
+A YouTube link works the same way: paste a video or a playlist, and everyone tuned in hears it at the same moment. It plays in a small video window of the companion app, with YouTube's own player. The window can sit behind the game and keeps playing when you minimise it.
+
+SoundCloud and YouTube need the free **companion app** for Windows, which plays the music for the addon through SoundCloud's and YouTube's own players. Download it from the [website](https://guildlisteningparty.com/setup) or the [GitHub releases page](https://github.com/Sorgie19/GuildListeningParty/releases/latest) (GuildListeningParty-Setup.exe). It also installs this addon and keeps itself and the addon up to date. In the game, /glp app shows the address to copy. Without the app, the six built-in demo songs still play.
 
 ## Features
 
@@ -52,13 +55,14 @@ SoundCloud needs the free **companion app** for Windows, which plays the music f
 - **My station**: one page for DJing. Start and end your station, choose who can listen, set its playlist, and run the requests and the queue.
 - **Invite**: Invite guild and Invite party (or /glp invite) post one line in chat, as you, asking people to come and listen. Only when you click, at most once a minute.
 - **Global stations**: play a station for everybody with the addon and the companion app, whatever their guild or realm. When your party and guild are quiet you hear the busiest one, or pick one on the Stations page. DJs need to be signed in to SoundCloud.
-- **Song requests**: listeners click a SoundCloud track, or paste its link and click Request; the DJ queues it, plays it next or declines.
+- **YouTube videos**: paste a video's link, or a playlist's (its first 100 videos), and Play, Queue or Save it. Saved videos are marked YT under Saved tracks. A video does not crossfade, and some videos cannot be played outside YouTube.
+- **Song requests**: listeners click a SoundCloud track, or paste a SoundCloud or YouTube link and click Request; the DJ queues it, plays it next or declines.
 - **Co-DJs**: up to three per station; they queue, skip and answer requests, and take the station over when the DJ leaves.
 - **Vote to skip**: the DJ decides whether listeners can vote a song off (half or two-thirds).
 - **Crossfade**: SoundCloud songs blend into each other over up to twelve seconds.
-- **Fight music**: the DJ picks a fight playlist; when you pull a boss (or any fight), your game switches to it and back to the station afterwards.
+- **Fight music**: the DJ picks a fight playlist, which can hold videos too; when you pull a boss (or any fight), your game switches to it and back to the station afterwards.
 - **Now Playing**: the song, a progress bar the DJ can click to jump anywhere, your own volume slider and mute, what is up next and who else is listening. When you hear nothing, one line says why, with the button that fixes it.
-- **Music**: one box to search your songs and SoundCloud or paste a link; Queue or Play on every song's row.
+- **Music**: one box to search your songs and SoundCloud, or paste a SoundCloud or YouTube link; Queue or Play on every song's row.
 - **Settings**: five short sections (Listening, DJ, SoundCloud, Tools, Built-in songs), with nothing to scroll.
 - **Mini player**: a small bar showing the station, the song and how many are listening. Drag it anywhere.
 - **A first-run guide** (/glp setup), and six built-in demo songs that play without the app.
@@ -67,16 +71,18 @@ SoundCloud needs the free **companion app** for Windows, which plays the music f
 
 The addon sends other players only what a station needs (song numbers, start times, titles, station names, requests, votes and co-DJ lists), through the game's own addon messages. The only thing it ever says in chat is the invitation, in guild, party or raid chat, and only when you click Invite. The companion app never touches the game's process, memory or input: it only writes the addon's own folders in the AddOns folder (this addon and its small helper addons) and the game's addon list file. The addon and the app are open source on [GitHub](https://github.com/Sorgie19/GuildListeningParty).
 
+YouTube videos play in YouTube's own embedded player inside the companion app. So, as with a video embedded on any website, YouTube (Google) sees your internet address and may store its cookies in the app's video window. Nothing about your character, guild or realm is sent to YouTube. By playing YouTube videos you agree to [YouTube's Terms of Service](https://www.youtube.com/t/terms), and [Google's Privacy Policy](https://policies.google.com/privacy) applies to what YouTube's player collects.
+
 ## Commands
 
 - /glp opens the window.
 - /glp stations lists the stations; /glp tune [number] picks one.
 - /glp request [link] asks the DJ for a SoundCloud track.
 - /glp sc [link] plays a SoundCloud link (DJ).
-- /glp volume 50 sets your SoundCloud volume.
+- /glp volume 50 sets your app volume (SoundCloud tracks and YouTube videos).
 - /glp status copy gives details to include when you report a problem.
 
-Not affiliated with Blizzard Entertainment or SoundCloud.
+Not affiliated with Blizzard Entertainment, SoundCloud or YouTube.
 
 ---
 

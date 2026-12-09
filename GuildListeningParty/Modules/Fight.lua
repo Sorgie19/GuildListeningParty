@@ -134,6 +134,13 @@ function Fight:Send()
     local mode, songs = self:Own()
     self.lastSent = listText(mode, songs)
     module("Comm"):SendFight(Booth.station, mode, songs, Booth:GetRoom())
+    -- FIGHT carries numbers only, and nothing can be said during a fight:
+    -- the fight music's YouTube videos are named now (docs/YOUTUBE.md).
+    local ids = {}
+    for index, song in ipairs(songs) do
+        ids[index] = song.track
+    end
+    module("Crew"):SayVideos(ids, "fight")
 end
 
 --- With every heartbeat of the host's: every fourth one repeats the fight
@@ -210,11 +217,17 @@ end
 --- The songs of a fight list this copy can play: built-in songs it has,
 --- and SoundCloud tracks while the companion app is there.
 local function playable(songs)
-    local Library = module("Library")
-    local appReady = module("Companion"):IsReady()
+    local Library, Companion = module("Library"), module("Companion")
+    local appReady = Companion:IsReady()
     local out = {}
     for _, song in ipairs(songs) do
-        if Library.IsRemoteId(song.track) then
+        if Library.IsYouTubeId(song.track) then
+            -- A video needs an app that plays them, and its id: one the
+            -- host never named to this copy cannot be played.
+            if appReady and Companion.playsYouTube and Library:VideoOf(song.track) then
+                out[#out + 1] = song
+            end
+        elseif Library.IsRemoteId(song.track) then
             if appReady then
                 out[#out + 1] = song
             end

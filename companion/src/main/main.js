@@ -5,8 +5,10 @@
 // its helper addons there and keeps them up to date (addon.js, helpers.js),
 // talks to the addon through the character's AddOns.txt (bridge.js), plays
 // what the addon says in a hidden window holding SoundCloud's own player
-// (src/player/), signs in to SoundCloud when the player asks (auth.js), and
-// updates itself from the project's GitHub releases (updates.js).
+// (src/player/) and, for YouTube videos, in a window the listener can see
+// holding YouTube's own player (src/video/, docs/YOUTUBE.md), signs in to
+// SoundCloud when the player asks (auth.js), and updates itself from the
+// project's GitHub releases (updates.js).
 //
 // It never touches the game's process, memory or input, and it reads or
 // writes nothing in the game folder but AddOns.txt, the addon's folder and
@@ -14,7 +16,7 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell, safeStorage, dialog, nativeImage, protocol, net } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, safeStorage, dialog, nativeImage, protocol, net, session, screen } = require('electron');
 
 const { Bridge } = require('./bridge');
 const { Controller } = require('./controller');
@@ -23,6 +25,7 @@ const { Programme } = require('./programme');
 const { Auth } = require('./auth');
 const { SoundCloudApi } = require('./soundcloud-api');
 const { PlayerHost } = require('./player-host');
+const { YouTubeHost, ASK_MS, LOOKUP_ASK_MS } = require('./youtube-host');
 const { loadBuildConfig, UserSettings } = require('./config');
 const { findGameDirs, normalizeChoice, isGameDir } = require('./wow');
 const { installHelpers, helpersInstalled } = require('./helpers');
@@ -30,11 +33,20 @@ const { ADDON, readAddonVersion, inspectAddon, needsInstall, installAddon } = re
 const { Updates } = require('./updates');
 const { buildOverview } = require('./overview');
 const { isSoundCloudPage } = require('./soundcloud-url');
+const { isYouTubePage, isYouTubeTrack } = require('./youtube-url');
 const { PLAYER } = require('./messages');
 
 const SCHEME = 'glp-app';
 const PROTOCOL = 'glparty';
 const ROOT = path.join(__dirname, '..');
+// The video window (docs/YOUTUBE.md, section 4). It has a session of its
+// own, so that what is done for YouTube is done there and nowhere else.
+const VIDEO_PARTITION = 'persist:video';
+// YouTube refuses an embed that does not say who embeds it: every request
+// the video window makes of these hosts names the project's site.
+const VIDEO_REFERER = 'https://www.guildlisteningparty.com/';
+const VIDEO_HOSTS = ['https://*.youtube.com/*', 'https://*.youtube-nocookie.com/*', 'https://*.ytimg.com/*', 'https://*.googlevideo.com/*'];
+const VIDEO_SIZE = { width: 480, height: 300 }; // of the page: YouTube's player is never smaller
 const SELF_TEST = process.env.GLP_SELF_TEST === '1';
 // For checking the window by hand: draws it into a PNG file and quits
 // (GLP_SNAPSHOT_NEXT clicks "Next" that many times first).
@@ -79,6 +91,9 @@ const state = {
   playerWindow: null,
   playerReady: false,
   playerQueue: [],
+  video: null,
+  videoWindow: null,
+  videoBounds: null,
   statusWindow: null,
   tray: null,
   quitting: false,
@@ -89,9 +104,14 @@ const state = {
 // ---------------------------------------------------------------------------
 
 function servePages() {
-  const allowed = { player: path.join(ROOT, 'player'), ui: path.join(ROOT, 'ui'), assets: path.join(ROOT, '..', 'assets') };
+  const allowed = {
+    player: path.join(ROOT, 'player'),
+    video: path.join(ROOT, 'video'),
+    ui: path.join(ROOT, 'ui'),
+    assets: path.join(ROOT, '..', 'assets'),
+  };
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
-  protocol.handle(SCHEME, (request) => {
+  const serve = (request) => {
     const url = new URL(request.url);
     const base = allowed[url.host];
     const file = base && path.normalize(path.join(base, decodeURIComponent(url.pathname)));
@@ -103,13 +123,50 @@ function servePages() {
     } catch {
       return new Response('not found', { status: 404 });
     }
-  });
+  };
+  protocol.handle(SCHEME, serve);
+  prepareVideoSession(serve);
 }
 
-/** No page of the app may open windows or go anywhere else. */
-function lockDown(window) {
+/**
+ * The video window's session: the app's own pages, the Referer YouTube
+ * asks of an embed (on what is asked of YouTube's hosts, and of nobody
+ * else), and no permission but the full screen of YouTube's own button.
+ */
+function prepareVideoSession(serve) {
+  const videoSession = session.fromPartition(VIDEO_PARTITION);
+  videoSession.protocol.handle(SCHEME, serve);
+  videoSession.webRequest.onBeforeSendHeaders({ urls: VIDEO_HOSTS }, (details, done) => {
+    // Only where the request names nobody: what the app's own page asks
+    // (its scheme sends no Referer YouTube takes). What YouTube's player
+    // asks of YouTube carries YouTube's own Referer, and keeps it.
+    const headers = details.requestHeaders;
+    let named = false;
+    for (const name of Object.keys(headers)) {
+      if (name.toLowerCase() === 'referer') {
+        if (String(headers[name]).toLowerCase().startsWith('https://')) {
+          named = true;
+        } else {
+          delete headers[name];
+        }
+      }
+    }
+    if (!named) {
+      headers.Referer = VIDEO_REFERER;
+    }
+    done({ requestHeaders: headers });
+  });
+  videoSession.setPermissionRequestHandler((_contents, permission, done) => done(permission === 'fullscreen'));
+}
+
+/**
+ * No page of the app may open windows or go anywhere else. A link to
+ * `mayOpen`'s own site (SoundCloud's, or for the video window YouTube's)
+ * is shown in the player's browser instead.
+ */
+function lockDown(window, mayOpen) {
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isSoundCloudPage(url)) {
+    if (mayOpen(url)) {
       shell.openExternal(url);
     }
     return { action: 'deny' };
@@ -117,7 +174,7 @@ function lockDown(window) {
   window.webContents.on('will-navigate', (event) => event.preventDefault());
 }
 
-function secureWindow(options, preload) {
+function secureWindow(options, preload, extra = {}) {
   const window = new BrowserWindow({
     ...options,
     icon: iconPath(),
@@ -129,10 +186,15 @@ function secureWindow(options, preload) {
       nodeIntegration: false,
       webSecurity: true,
       spellcheck: false,
-      backgroundThrottling: false,
+      // Off, a page in the background runs its timers at full speed, and is
+      // told it can be seen even when it cannot: what SoundCloud's player
+      // needs in its hidden window. The video window leaves it at Electron's
+      // default, on (`extra.truthful`, see openVideoWindow).
+      backgroundThrottling: extra.truthful === true,
+      ...(extra.partition ? { partition: extra.partition } : {}),
     },
   });
-  lockDown(window);
+  lockDown(window, extra.mayOpen || isSoundCloudPage);
   return window;
 }
 
@@ -190,6 +252,122 @@ ipcMain.on('player:event', (event, message) => {
 });
 
 // ---------------------------------------------------------------------------
+// The video window (docs/YOUTUBE.md, section 4)
+// ---------------------------------------------------------------------------
+//
+// The window holds YouTube's player, so there is nothing here that hides
+// it, moves it off the screen, makes it see-through or puts anything over
+// it: it is made when a video is cued or looked up, and closed when none is
+// loaded (youtube-host.js decides both). What the listener does with it is
+// theirs. Minimised, the video plays on, and the app never brings the window
+// back by itself: it even makes the next one minimised again. Closed, the
+// video stops (programme.js), and the next one is shown.
+
+/** Where the listener last had the window, when that is still wholly on a screen. */
+function videoPlace() {
+  const bounds = state.videoBounds;
+  if (!bounds) {
+    return null;
+  }
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const inside =
+    bounds.x >= area.x &&
+    bounds.y >= area.y &&
+    bounds.x + bounds.width <= area.x + area.width &&
+    bounds.y + bounds.height <= area.y + area.height;
+  return inside ? bounds : null;
+}
+
+/**
+ * Makes the video window: shown without taking the keyboard from the game,
+ * or, when the listener had the last one minimised, minimised again. One
+ * that is there is left exactly as the listener has it.
+ */
+function openVideoWindow(minimized) {
+  const existing = state.videoWindow;
+  if (existing && !existing.isDestroyed()) {
+    return;
+  }
+  const window = secureWindow(
+    {
+      ...VIDEO_SIZE,
+      minWidth: VIDEO_SIZE.width,
+      minHeight: VIDEO_SIZE.height,
+      useContentSize: true,
+      show: false,
+      title: 'Guild Listening Party: video',
+      backgroundColor: '#000000',
+    },
+    path.join(ROOT, 'video', 'preload.js'),
+    // truthful: this window alone keeps Electron's default for a page that
+    // cannot be seen. Minimised or covered, its page is told that it is
+    // hidden (document.visibilityState), because the app does nothing to
+    // make YouTube's player believe it can be seen. The price is that the
+    // page's own timers are slowed down then, so the app uses none of them:
+    // the main process asks the page instead (ASK_MS, below).
+    { partition: VIDEO_PARTITION, mayOpen: isYouTubePage, truthful: true },
+  );
+  state.videoWindow = window;
+  const place = videoPlace();
+  if (place) {
+    window.setBounds(place);
+  }
+  window.on('minimize', () => state.video.windowEvent('minimized'));
+  window.on('restore', () => state.video.windowEvent('restored'));
+  if (minimized) {
+    // Into the taskbar, as the listener had the last one: it is never drawn
+    // on the screen first, and the game keeps the keyboard.
+    window.minimize();
+  } else {
+    // Shown at once, before anything is loaded into it, and without being
+    // made the active window: the game keeps the keyboard.
+    window.showInactive();
+  }
+  window.on('close', () => {
+    state.videoBounds = window.getNormalBounds();
+  });
+  window.on('closed', () => {
+    if (state.videoWindow === window) {
+      // Not the app's doing: the listener closed it.
+      state.videoWindow = null;
+      if (!state.quitting) {
+        state.video.windowEvent('closed');
+      }
+    }
+  });
+  window.webContents.on('render-process-gone', () => {
+    if (state.videoWindow === window) {
+      state.video.windowEvent('gone');
+      window.reload();
+    }
+  });
+  window.loadURL(`${SCHEME}://video/video.html`);
+}
+
+/** The app's own closing of the video window, when no video is loaded. */
+function closeVideoWindow() {
+  const window = state.videoWindow;
+  state.videoWindow = null;
+  if (window && !window.isDestroyed()) {
+    state.videoBounds = window.getNormalBounds();
+    window.destroy();
+  }
+}
+
+function sendToVideo(command) {
+  if (state.videoWindow && !state.videoWindow.isDestroyed()) {
+    state.videoWindow.webContents.send('video:command', command);
+  }
+}
+
+ipcMain.on('video:event', (event, message) => {
+  if (!state.videoWindow || event.sender !== state.videoWindow.webContents) {
+    return;
+  }
+  state.video.receive(message);
+});
+
+// ---------------------------------------------------------------------------
 // The status window and the tray
 // ---------------------------------------------------------------------------
 
@@ -205,6 +383,15 @@ function describePlaying() {
     [PLAYER.FAILED]: 'Could not play',
     [PLAYER.FINISHED]: 'Finished',
   };
+  if (isYouTubeTrack(status.track)) {
+    if (state.programme.videoHeld() === 'paused') {
+      return 'The YouTube video is paused in its window: press play there to hear it again.';
+    }
+    if (status.player === PLAYER.BUFFERING) {
+      return 'Waiting for YouTube.';
+    }
+    return `${words[status.player] || 'Playing'} a YouTube video.`;
+  }
   return `${words[status.player] || 'Playing'} SoundCloud track ${status.track}.`;
 }
 
@@ -516,8 +703,14 @@ function build() {
     onDeckEvent: (index, event) => state.programme.deckEvent(index, event),
     onPermalink: (id, page) => state.controller.notePermalink(id, page),
   });
+  state.video = new YouTubeHost({
+    window: { open: openVideoWindow, close: closeVideoWindow, send: sendToVideo },
+    onEvent: (event) => state.programme.videoEvent(event),
+  });
   state.programme = new Programme({
     decks: state.host.decks,
+    video: state.video.player,
+    videoOf: (track) => state.controller.videoOf(track),
     realmNow: () => state.controller.realmNow(),
     localNow: monotonicMs,
     onStatus: (status) => state.controller.onPlayerStatus(status),
@@ -540,6 +733,7 @@ function build() {
     global: state.global,
     programme: state.programme,
     resolver: state.host.resolver,
+    video: state.video,
     auth: state.auth,
     api: state.api,
     openExternal: (url) => shell.openExternal(url),
@@ -686,6 +880,9 @@ app.whenReady().then(async () => {
   createTray();
   applyStartWithWindows();
   setInterval(() => state.programme.tick(), 250);
+  // Where a video is, is asked from here: a hidden page's own timers are slowed down.
+  setInterval(() => state.video.ask(), ASK_MS);
+  setInterval(() => state.video.askLookups(), LOOKUP_ASK_MS);
 
   const saved = state.settings.get('gameDir');
   const dir = findGameDirs({ saved })[0] || '';

@@ -1011,6 +1011,9 @@ function UI.Cover(parent, size)
         self.fill:SetColorTexture(r, g, b, 1)
         self.glyph:SetColor(fight and "fight" or (on and "text" or "textFaint"))
         self.tag:SetShown(remote == true and on and size >= 80)
+        -- Where it plays from: a number from YOUTUBE_BASE up is a video.
+        local youtube = on and trackId >= ns.Constants.YOUTUBE_BASE
+        self.tag.label:SetText(youtube and ns.L.COVER_YOUTUBE or ns.L.COVER_SOUNDCLOUD)
         self.colorName = name
     end
 

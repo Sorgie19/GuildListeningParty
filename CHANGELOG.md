@@ -11,6 +11,56 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [Unreleased]
+
+### Added
+
+- **YouTube videos, in step, next to SoundCloud tracks.** Paste a YouTube
+  link in the box on the Music page and **Play**, **Queue** or **Save** it,
+  as a SoundCloud link; a listener can **Request** one. The video plays for
+  everyone tuned in at the same moment, in a small video window of the
+  companion app (YouTube's own player). The window opens without taking the
+  keyboard, can sit behind the game, and keeps playing when you minimise
+  it. If you close it the video stops, and it opens again for the next one.
+  Saved videos are marked **YT** among your songs, and Now Playing has a
+  **YouTube** button that opens the video's page. There is no YouTube
+  search in the game: links are pasted.
+- **YouTube playlists.** Paste a playlist's link and its videos (the first
+  100) are saved as a playlist, to play through or queue. Each video has to
+  be looked up, so a long one takes a while: the Music page counts how many
+  it has found.
+- **Videos in fight music, and with co-DJs.** A fight playlist can hold
+  videos, a co-DJ can send one to the host, and a co-DJ who takes a station
+  over keeps the videos that were queued.
+- **Global stations play videos too.**
+
+### Changed
+
+- **"From SoundCloud" on the Music page is "Saved tracks"**, since it holds
+  saved YouTube videos too.
+- **"SoundCloud volume" is "App volume"**: the slider and Mute on Now
+  Playing (and `/glp volume`) set how loud SoundCloud tracks and YouTube
+  videos are for you.
+- **Players on an older version stay on your station during a video and
+  hear nothing** until their companion app has updated itself, which it
+  does by itself. The addon and the app need to be on this version to play
+  videos.
+
+### Good to know
+
+- A video does not crossfade into or out of another song: YouTube plays one
+  at a time.
+- Some videos cannot be played outside YouTube (their owner switched that
+  off, or they are age-restricted or private). The game says so.
+- Ads are YouTube's. When one plays first, the video starts late and then
+  jumps to where the station is.
+- Videos play in YouTube's own player, so YouTube sees your internet
+  address as it does for a video on any website. Nothing about your
+  character, guild or realm is sent to it. Playing videos means agreeing to
+  YouTube's Terms of Service (<https://www.youtube.com/t/terms>); Google's
+  Privacy Policy (<https://policies.google.com/privacy>) covers what its
+  player collects.
+
 ## [0.7.1] - 2026-12-09
 
 ### Added

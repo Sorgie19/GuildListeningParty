@@ -91,12 +91,22 @@ function UI.QuietFor(view, booth)
         elseif view.behind then
             return L.HINT_BEHIND
         end
-        return booth.canSeek and L.HINT_SEEK or ""
+        if booth.canSeek then
+            return L.HINT_SEEK
+        end
+        -- A video plays in a window of the app, which may be out of sight.
+        return view.youtube and L.HINT_VIDEO_WINDOW or ""
     elseif status == "refused" then
         if view.note == "nocompanion" then
-            return L.HINT_NO_COMPANION, "app", true
+            return view.youtube and L.HINT_NO_COMPANION_YOUTUBE or L.HINT_NO_COMPANION, "app", true
+        elseif view.note == "oldapp" then
+            return L.YT_ERR_OLD_APP, nil, true
+        elseif view.note == "novideo" then
+            return L.HINT_NO_VIDEO, nil, true
+        elseif view.note == "closed" then
+            return L.HINT_VIDEO_CLOSED, nil, true
         elseif view.note == "unavailable" then
-            return L.HINT_UNAVAILABLE, nil, true
+            return view.youtube and L.HINT_UNAVAILABLE_YOUTUBE or L.HINT_UNAVAILABLE, nil, true
         end
         return string.format(L.HINT_REFUSED, ns.Settings:Get("channel")), nil, true
     elseif status == "joining" then
@@ -335,6 +345,10 @@ local function refreshCard(card, view, booth)
     card.seek.remote = view.remote
     card.seek:SetShown(booth.canSeek and view.duration ~= nil)
     card.open:SetShown(view.remote == true and module("Companion"):IsReady())
+    -- The page it opens: the track's on SoundCloud, or the video's on YouTube.
+    local youtube = view.remote == true and module("Library").IsYouTubeId(view.trackId)
+    card.open:SetLabel(youtube and L.NOW_OPEN_YOUTUBE or L.NOW_OPEN)
+    card.open:SetTip(youtube and L.NOW_OPEN_YOUTUBE or L.NOW_OPEN, youtube and L.NOW_OPEN_YOUTUBE_TIP or L.NOW_OPEN_TIP)
 end
 
 -------------------------------------------------------------------------------

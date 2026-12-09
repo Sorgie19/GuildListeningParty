@@ -207,6 +207,11 @@ local function crossfadeInto(self, track)
     if not Library.IsRemoteId(self.track) or not Library.IsRemoteId(track.id) then
         return 0
     end
+    -- Nor into or out of a YouTube video: YouTube lets one player play at a
+    -- time (docs/YOUTUBE.md), so there is nothing to fade across.
+    if Library.IsYouTubeId(self.track) or Library.IsYouTubeId(track.id) then
+        return 0
+    end
     local heard = self.duration - self.offset
     return math.max(0, math.min(setting, math.floor(heard / 2), math.floor(track.seconds / 2)))
 end
@@ -320,12 +325,17 @@ end
 --- in.
 local function sayTitle(self)
     local Library = module("Library")
-    if self.track == 0 or not Library.IsRemoteId(self.track) then
-        return
+    local function name(id, keepAll)
+        local track = id ~= 0 and Library.IsRemoteId(id) and Library:Get(id)
+        if track then
+            module("Comm"):SendTrack(self.station, id, track.title, track.artist, self.room, track.video, keepAll)
+        end
     end
-    local track = Library:Get(self.track)
-    if track then
-        module("Comm"):SendTrack(self.station, self.track, track.title, track.artist, self.room)
+    name(self.track)
+    -- A YouTube video that is up next: the listeners' apps can only play
+    -- what they were told the id of, so they are told before it starts.
+    if self.next ~= self.track and Library.IsYouTubeId(self.next) then
+        name(self.next, true)
     end
 end
 
@@ -748,7 +758,15 @@ local function adopt(entry)
     end
     local heard = Library:Describe(entry.track)
     local title = heard and heard.title or ns.L.TRACK_UNNAMED
-    return Library:AddRemote(Library.SoundCloudId(entry.track), title, heard and heard.artist or "", entry.duration)
+    -- A YouTube video this copy was never told the id of cannot be saved
+    -- (AddRemote refuses it), and so is left out of what is taken over.
+    return Library:AddRemote(
+        Library.SoundCloudId(entry.track),
+        title,
+        heard and heard.artist or "",
+        entry.duration,
+        heard and heard.video
+    )
 end
 
 --- A co-DJ takes `station` (a listener's entry of it) over: the same number
@@ -785,6 +803,12 @@ function Booth:Inherit(station)
     end
     if second then
         self.next, self.nextStartAt, self.nextDuration = second.track, second.startAt, second.duration
+    end
+    -- The SoundCloud tracks and videos the programme names are kept, as the
+    -- queue's are below: this copy has to say what they are called (and for
+    -- a video, which one it is) to whoever tunes in from now on.
+    for _, slot in ipairs({ first, second }) do
+        adopt(slot)
     end
     for _, entry in ipairs(station.upnext or {}) do
         local track = adopt(entry)

@@ -74,10 +74,10 @@ may DJ there is in [GLOBAL.md](GLOBAL.md).
 | `E` | END | `station`, `rev`, `reason` | The DJ, going off air (`reason`: `off`, `closed` by an officer, or `handover` to its co-DJs) |
 | `Q` | QUERY | `version` | Anyone: 8 s after login, 2 s after joining a group, 3 s after joining a guild, on tuning in to silence, before going on air, and after having been cut off by a restricted area |
 | `L` | LISTEN | `station`, `on`, `version` | A listener: a few seconds after tuning in to a station, every 60 s after that, when somebody asks what is on, and on tuning out, going over to another station or logging out |
-| `T` | TRACK | `station`, `track`, `title`, `artist` | The DJ, with every STATE whose current song is a SoundCloud track |
+| `T` | TRACK | `station`, `track`, `title`, `artist`, `video` | The DJ, with every STATE whose current song is a SoundCloud track or a YouTube video, and for a video that is up next |
 | `O` | POLICY | `on`, `at`, `by` | An officer changing the open decks setting; anyone passing it on |
 | `K` | CLOSE | `station`, `host` | An officer ending somebody else's guild station (see [Closing a station](#closing-a-station)) |
-| `R` | REQUEST | `station`, `req`, `track`, `duration`, `title`, `artist`, `playNext` | A listener asking the station's DJ for a SoundCloud track (see [Song requests](#song-requests)); a co-DJ putting a song on |
+| `R` | REQUEST | `station`, `req`, `track`, `duration`, `title`, `artist`, `playNext`, `video` | A listener asking the station's DJ for a SoundCloud track or a YouTube video (see [Song requests](#song-requests)); a co-DJ putting a song on |
 | `D` | DECISION | `station`, `req`, `requester`, `outcome` | The DJ, answering a request |
 | `V` | VOTE | `station`, `slot` | A listener voting to skip the song that is on (see [Vote to skip](#vote-to-skip)); a co-DJ skipping it |
 | `C` | CREW | `station`, `rev`, `codjs`, `ahead` | The DJ of a station with co-DJs: on every change, with every 4th heartbeat, and when asked (see [Co-DJs](#co-djs)) |
@@ -175,6 +175,36 @@ A listener's copy cannot look a SoundCloud number up, so the DJ says it:
 `title` (1 to 80 bytes) and `artist` (0 to 40), text without control
 characters, `;` or `|`. Only a station's host is believed, and only about
 that station. A copy that has heard nothing shows "SoundCloud track".
+
+### YouTube videos
+
+From 0.8.0; the whole of it is in
+[YOUTUBE.md](YOUTUBE.md). In short, for this protocol:
+
+- A YouTube video is a song number from 1500000000000 up, worked out from
+  its eleven-character id (YOUTUBE.md, section 2). SoundCloud tracks keep
+  the numbers below that. The companion app plays both.
+- The number cannot be turned back into the id, so the id travels with it:
+  `video`, the last field of TRACK and of REQUEST, eleven characters or
+  empty. A copy takes a `video` only when the number is that video's, and
+  refuses the message otherwise.
+- A host says TRACK for the song that is on (as for SoundCloud) and, when
+  the next song is a video, for that one too: a listener's app cannot play
+  a video whose id it was not told.
+- A field that is empty and last, and that a reader can do without, is not
+  sent: a TRACK or REQUEST without a video is byte for byte what 0.7.0
+  sends, and a 0.7.0 copy reads the longer one (it ignores what follows the
+  fields it knows). Such a copy shows a video's title and plays nothing.
+- No crossfade into or out of a video.
+- FIGHT and UPNEXT name songs by number only. So a host says TRACK (with
+  the video) for every video of its fight music whenever it says FIGHT, and
+  for every video of its queue whenever it says UPNEXT, the same videos at
+  most every 20 s. A copy keeps the videos it was told for the session. In a
+  fight a listener leaves out the fight videos it was never told of, and a
+  co-DJ who takes the station over skips the queued ones it was never told
+  of. A new host keeps the SoundCloud tracks and videos that the programme
+  it takes over names (the song on and the song after), so that it can name
+  them to whoever tunes in next.
 
 ### Timing
 

@@ -22,8 +22,27 @@
 // Its events arrive through deckEvent(index, { type, trackId, ... }):
 //   ready { durationMs }, play, pause, finish, progress { positionMs },
 //   error { reason }.
+//
+// A slot whose track is a YouTube video (docs/YOUTUBE.md) goes to the video
+// player instead: one player in a window the listener can see, never a deck.
+//   - a video the app was never told of (`videoOf` knows none) is left out,
+//     as if the STATE did not hold it;
+//   - there is no crossfade into or out of a video: the slot whose turn it
+//     is sounds alone;
+//   - a video is cued at most ten seconds before its beginning, and never
+//     while another video plays;
+//   - its window minimised is nothing to the programme: the video plays on,
+//     in step. Closed by the listener, it has failed (the player could not
+//     start), and the next video opens the window again.
+//
+// The video player: cue(video, startMs), play(atMs), pause(), seekTo(ms),
+// setVolume(0..100, muted), clear(). Its events arrive through
+// videoEvent({ type, video, ... }): cued, state { state, positionMs },
+// time { state, positionMs }, error { reason }; and, about its window,
+// closed (by the listener) and reset (the page started over).
 
 const { PLAYER, REASON } = require('./messages');
+const { isYouTubeTrack } = require('./youtube-url');
 
 const DRIFT_MS = 350; // only a larger error is corrected...
 const SEEK_GAP_MS = 2000; // ...and not more often than this
@@ -35,6 +54,10 @@ const SETTLE_MS = 300; // a seek is judged this long after it was asked for
 const MUFFLE_MAX_MS = 1500;
 const PREVIEW_MAX_MS = 35000;
 const MAX_SEEK_LATENCY_MS = 2000;
+const VIDEO_DRIFT_MS = 750; // a video further than this from its place is moved...
+const VIDEO_CHECK_MS = 2000; // ...and its place is looked at this often
+const VIDEO_CUE_AHEAD_MS = 10000; // a video is cued at most this long before its beginning
+const MAX_VIDEO_LATENCY_MS = 1500;
 
 function keyOf(slot) {
   return `${slot.track}:${slot.startAtMs}`;
@@ -55,6 +78,9 @@ class Programme {
    *   realmNow    () => realm time in ms, or null while it is not known
    *   localNow    () => monotonic ms
    *   onStatus    ({ player, track, reason }) => void, called when it changes
+   *   video       the video player (youtube-host.js); without one, every
+   *               slot is a SoundCloud track, as before there were videos
+   *   videoOf     (track) => the video the addon named for that track, or null
    */
   constructor(options) {
     this.realmNow = options.realmNow;
@@ -76,6 +102,23 @@ class Programme {
       muffledSince: null,
       volume: null,
     }));
+    this.videoOf = options.videoOf || (() => null);
+    this.screen = {
+      api: options.video || null,
+      slot: null,
+      key: null,
+      video: '',
+      phase: 'idle',
+      reason: REASON.NONE,
+      loadedAt: 0,
+      lastProgressAt: 0,
+      lastCheckAt: 0,
+      aimed: null,
+      volume: null,
+      muted: null,
+    };
+    // How much later than asked a video lands, when started and when moved.
+    this.videoLatencyMs = { start: 0, jump: 0 };
     this.state = { current: null, next: null, muted: false, volume: 100 };
     this.master = 100;
     this.seekLatencyMs = 0;
@@ -172,6 +215,76 @@ class Programme {
     this._sync();
   }
 
+  /** What the video player, or its window, reports. */
+  videoEvent(event) {
+    const screen = this.screen;
+    if (!screen.api || !event) {
+      return;
+    }
+    const now = this.localNow();
+    switch (event.type) {
+      case 'closed':
+        // The listener closed the window: what it held stops there, and is
+        // not brought back. The next video opens the window again.
+        if (screen.slot && screen.phase !== 'failed' && screen.phase !== 'finished') {
+          screen.phase = 'failed';
+          screen.reason = REASON.NO_START;
+        }
+        break;
+      case 'reset':
+        // The page started over and holds nothing: give it the video again.
+        if (screen.slot && screen.phase !== 'failed' && screen.phase !== 'finished') {
+          this._cueVideo(screen.slot, screen.video);
+        }
+        break;
+      default:
+        if (!screen.slot || event.video !== screen.video) {
+          return; // about a video the player no longer holds
+        }
+        this._videoReport(screen, event, now);
+        break;
+    }
+    this._sync();
+  }
+
+  _videoReport(screen, event, now) {
+    const moving = event.state === 'playing';
+    switch (event.type) {
+      case 'cued':
+        if (screen.phase === 'loading') {
+          screen.phase = 'ready';
+        }
+        break;
+      case 'state':
+      case 'time':
+        if (moving && (screen.phase === 'starting' || screen.phase === 'paused')) {
+          // It plays: started by the app, or again by the listener after a
+          // pause of their own. Its place is looked at with the next report.
+          screen.phase = 'playing';
+          screen.lastProgressAt = now;
+        } else if (moving && screen.phase === 'playing') {
+          screen.lastProgressAt = now;
+          if (event.type === 'time' && Number.isFinite(event.positionMs)) {
+            this._followVideo(screen, event.positionMs);
+          }
+        } else if (moving && screen.phase !== 'loading' && screen.phase !== 'failed') {
+          screen.api.pause(); // started by hand ahead of its time, or after its end
+        } else if (event.type === 'state' && event.state === 'paused' && screen.phase === 'playing') {
+          // Paused with YouTube's own controls: the listener's to do, and to undo.
+          screen.phase = 'paused';
+        } else if (event.type === 'state' && event.state === 'ended' && ['starting', 'playing', 'paused'].includes(screen.phase)) {
+          screen.phase = 'finished';
+        }
+        break;
+      case 'error':
+        screen.phase = 'failed';
+        screen.reason = Number.isInteger(event.reason) && event.reason >= 1 && event.reason <= 5 ? event.reason : REASON.NO_START;
+        break;
+      default:
+        break;
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Decks
   // -------------------------------------------------------------------------
@@ -188,6 +301,9 @@ class Programme {
     const { current, next } = this.state;
     if (!current || !next || keyOf(current) === keyOf(next)) {
       return null;
+    }
+    if (this._isVideo(current) || this._isVideo(next)) {
+      return null; // no crossfade into or out of a video
     }
     const start = beginOf(next);
     const end = endOf(current);
@@ -316,13 +432,156 @@ class Programme {
   }
 
   // -------------------------------------------------------------------------
+  // The video player
+  // -------------------------------------------------------------------------
+
+  _isVideo(slot) {
+    return this.screen.api !== null && isYouTubeTrack(slot.track);
+  }
+
+  /** False for a video the app was never told of: such a slot is left out. */
+  _known(slot) {
+    return !this._isVideo(slot) || this.screen.key === keyOf(slot) || Boolean(this.videoOf(slot.track));
+  }
+
+  _cueVideo(slot, video) {
+    const screen = this.screen;
+    const realm = this.realmNow();
+    screen.slot = slot;
+    screen.key = keyOf(slot);
+    screen.video = video;
+    screen.phase = 'loading';
+    screen.reason = REASON.NONE;
+    screen.loadedAt = this.localNow();
+    screen.aimed = null;
+    screen.volume = null;
+    screen.muted = null;
+    screen.api.cue(video, realm === null ? slot.offsetS * 1000 : this._expected(screen));
+  }
+
+  _releaseVideo() {
+    const screen = this.screen;
+    screen.api.clear();
+    screen.slot = null;
+    screen.key = null;
+    screen.video = '';
+    screen.phase = 'idle';
+    screen.reason = REASON.NONE;
+    screen.aimed = null;
+  }
+
+  /** The player's 0 to 100 is the STATE's volume times the app's own; muted is muted. */
+  _applyVideoVolume(screen) {
+    const value = Math.round((this.state.volume * this.master) / 100);
+    const muted = this.state.muted;
+    if (screen.volume !== value || screen.muted !== muted) {
+      screen.volume = value;
+      screen.muted = muted;
+      screen.api.setVolume(value, muted);
+    }
+  }
+
+  /**
+   * A report of where the video is, while it plays: every two seconds its
+   * place is compared with the programme's, and it is moved when they are
+   * more than three quarters of a second apart. After an advertisement, a
+   * stall or a pause the first report that it plays again is compared at
+   * once.
+   */
+  _followVideo(screen, positionMs) {
+    const now = this.localNow();
+    if (this.realmNow() === null || now - screen.lastCheckAt < VIDEO_CHECK_MS) {
+      return;
+    }
+    screen.lastCheckAt = now;
+    const expected = this._expected(screen);
+    const behind = expected - positionMs;
+    if (screen.aimed && Math.abs(behind) <= MAX_VIDEO_LATENCY_MS) {
+      // What it still missed by is how much longer that takes than allowed for.
+      const before = this.videoLatencyMs[screen.aimed];
+      const learned = Math.max(0, Math.min(MAX_VIDEO_LATENCY_MS, before + behind));
+      this.videoLatencyMs[screen.aimed] = Math.round((before + learned) / 2);
+    }
+    screen.aimed = null;
+    if (Math.abs(behind) > VIDEO_DRIFT_MS) {
+      screen.api.seekTo(Math.round(expected + this.videoLatencyMs.jump));
+      screen.aimed = 'jump';
+    }
+  }
+
+  /**
+   * Gives the one player the video whose turn it is: of those that have
+   * begun, the one that began last; before any has, the first to come, and
+   * that one only from ten seconds before its beginning.
+   */
+  _syncVideo(videos, realm) {
+    const screen = this.screen;
+    const begun = (slot) => realm !== null && realm >= beginOf(slot) - START_LEAD_MS;
+    let turn = null;
+    for (const slot of videos) {
+      if (!turn) {
+        turn = slot;
+      } else if (begun(slot) !== begun(turn)) {
+        turn = begun(slot) ? slot : turn;
+      } else if (begun(slot) ? beginOf(slot) > beginOf(turn) : beginOf(slot) < beginOf(turn)) {
+        turn = slot;
+      }
+    }
+    if (turn && screen.key === keyOf(turn)) {
+      screen.slot = turn; // its length or beginning may have been corrected
+      return;
+    }
+    const current = this.state.current;
+    const due =
+      turn !== null &&
+      ((current && keyOf(current) === keyOf(turn)) || (realm !== null && realm >= beginOf(turn) - VIDEO_CUE_AHEAD_MS));
+    if (due) {
+      // In the place of whatever the player held: one video at a time.
+      this._cueVideo(turn, this.videoOf(turn.track));
+    } else if (screen.slot) {
+      this._releaseVideo();
+    }
+  }
+
+  _driveVideo(sounding, now) {
+    const screen = this.screen;
+    if (!screen.slot || screen.phase === 'failed') {
+      return;
+    }
+    if (screen.phase === 'loading') {
+      if (now - screen.loadedAt > LOAD_TIMEOUT_MS) {
+        screen.phase = 'failed';
+        screen.reason = REASON.OFFLINE;
+      }
+      return;
+    }
+    this._applyVideoVolume(screen);
+    if (screen.phase === 'finished') {
+      return;
+    }
+    const active = ['starting', 'playing', 'paused'].includes(screen.phase);
+    if (screen !== sounding) {
+      // Waiting for its turn, or overtaken by the slot after it: silent.
+      if (active) {
+        screen.api.pause();
+      }
+      screen.phase = 'ready';
+    } else if (screen.phase === 'ready') {
+      screen.phase = 'starting';
+      screen.lastCheckAt = now;
+      screen.aimed = 'start';
+      screen.api.play(Math.round(this._expected(screen) + this.videoLatencyMs.start));
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // The whole picture
   // -------------------------------------------------------------------------
 
   _wanted(realm) {
     const slots = [];
     for (const slot of [this.state.current, this.state.next]) {
-      if (!slot) {
+      if (!slot || !this._known(slot)) {
         continue;
       }
       if (realm !== null && realm >= endOf(slot)) {
@@ -338,7 +597,8 @@ class Programme {
   _sync() {
     const now = this.localNow();
     const realm = this.realmNow();
-    const wanted = this._wanted(realm);
+    const all = this._wanted(realm);
+    const wanted = all.filter((slot) => !this._isVideo(slot));
     const keys = new Set(wanted.map(keyOf));
 
     for (const deck of this.decks) {
@@ -357,11 +617,14 @@ class Programme {
         this._load(free, slot);
       }
     }
+    if (this.screen.api) {
+      this._syncVideo(all.filter((slot) => this._isVideo(slot)), realm);
+    }
 
     // The slot whose turn it is: of those that have begun, the one that began last.
     let sounding = null;
     if (realm !== null) {
-      for (const deck of this.decks) {
+      for (const deck of [...this.decks, this.screen]) {
         if (deck.slot && realm >= beginOf(deck.slot) - START_LEAD_MS) {
           if (!sounding || beginOf(deck.slot) > beginOf(sounding.slot)) {
             sounding = deck;
@@ -407,6 +670,7 @@ class Programme {
         this._applyVolume(deck);
       }
     }
+    this._driveVideo(sounding, now);
 
     this._report(sounding, realm);
   }
@@ -415,10 +679,20 @@ class Programme {
     return this.lastStatus || { player: PLAYER.IDLE, track: 0, reason: REASON.NONE };
   }
 
+  /** What the video player is kept from: 'paused' (by the listener, with YouTube's own controls) or ''. */
+  videoHeld() {
+    return this.screen.phase === 'paused' ? 'paused' : '';
+  }
+
+  /** The slots of the newest STATE, without a video the app was never told of. */
+  _stated() {
+    return [this.state.current, this.state.next].filter((slot) => slot && this._known(slot));
+  }
+
   _report(sounding, realm) {
     const now = this.localNow();
     let status = { player: PLAYER.IDLE, track: 0, reason: REASON.NONE };
-    const shown = sounding || this.decks.find((deck) => deck.slot);
+    const shown = sounding || [...this.decks, this.screen].find((deck) => deck.slot);
     if (shown) {
       status.track = shown.slot.track;
       if (shown.phase === 'failed') {
@@ -428,12 +702,15 @@ class Programme {
         status.player = PLAYER.FINISHED;
       } else if (shown.phase === 'playing' && realm !== null) {
         status.player = now - shown.lastProgressAt > BUFFERING_MS ? PLAYER.BUFFERING : PLAYER.PLAYING;
+      } else if (shown.phase === 'paused') {
+        // A video the listener paused: it has the video and waits for them.
+        status.player = PLAYER.BUFFERING;
       } else {
         status.player = PLAYER.LOADING;
       }
-    } else if (this.state.current || this.state.next) {
+    } else if (this._stated().length > 0) {
       // Something is wanted but both decks are busy, or its time is over.
-      const slot = this.state.current || this.state.next;
+      const slot = this._stated()[0];
       const over = realm !== null && realm >= endOf(slot);
       status = { player: over ? PLAYER.FINISHED : PLAYER.LOADING, track: slot.track, reason: REASON.NONE };
     }
@@ -445,4 +722,4 @@ class Programme {
   }
 }
 
-module.exports = { Programme, DRIFT_MS, SEEK_GAP_MS, START_LEAD_MS, keyOf };
+module.exports = { Programme, DRIFT_MS, SEEK_GAP_MS, START_LEAD_MS, VIDEO_DRIFT_MS, VIDEO_CHECK_MS, VIDEO_CUE_AHEAD_MS, keyOf };

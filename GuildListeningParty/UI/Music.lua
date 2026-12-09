@@ -133,7 +133,12 @@ end
 --- words (to look for).
 local function isLink(text)
     local lower = text:lower()
-    return lower:find("soundcloud.com", 1, true) ~= nil or lower:find("^https?://") ~= nil
+    for _, site in ipairs({ "soundcloud.com", "youtube.com", "youtu.be" }) do
+        if lower:find(site, 1, true) then
+            return true
+        end
+    end
+    return lower:find("^https?://") ~= nil
 end
 
 --- The words that narrow the list shown. Search results are not narrowed:
@@ -857,7 +862,9 @@ local function updateSongRow(row, item)
         text = text .. "  " .. Theme.Colorize(item.artist, "textDim")
     end
     if not sc and item.remote then
-        text = Theme.Colorize(L.LIBRARY_SOUNDCLOUD, "textFaint") .. " " .. text
+        -- Where a saved track plays from: SoundCloud, or (a video) YouTube.
+        local from = item.video and L.LIBRARY_YOUTUBE or L.LIBRARY_SOUNDCLOUD
+        text = Theme.Colorize(from, "textFaint") .. " " .. text
     end
     local color = "text"
     local info = Util.FormatDuration(item.duration)
@@ -973,7 +980,14 @@ local function buildFind(page)
         if action == "request" then
             sent = ns.SlashCommands.Request(text, done)
         else
-            sent = ns.SlashCommands.UseLink(text, action, done)
+            -- A long playlist comes in parts: the strip says how far it is.
+            sent = ns.SlashCommands.UseLink(text, action, done, function(count)
+                if page.status then
+                    page.status = string.format(L.SC_MSG_WORKING_COUNT, count)
+                    hear(page, ns.Constants.RESOLVE_TIMEOUT + 1)
+                    refresh(page)
+                end
+            end)
         end
         if not sent then
             page.status = nil

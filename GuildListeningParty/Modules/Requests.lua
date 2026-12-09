@@ -126,6 +126,11 @@ function Requests:AskTrack(track)
     if not id or not Library.IsRemoteId(id) or not Util.IsCount(track.duration) or track.duration < 1 then
         return false, "notatrack"
     end
+    -- A YouTube video goes with its id, or the DJ's copy could not play it.
+    local video = Library.IsYouTubeId(id) and track.video or nil
+    if Library.IsYouTubeId(id) and not Library.IsVideoOf(video, id) then
+        return false, "notatrack"
+    end
     local title, artist = track.title or "", track.artist or ""
     self.lastReq = self.lastReq % 9999999 + 1
     local asked = {
@@ -136,7 +141,7 @@ function Requests:AskTrack(track)
     }
     self.asked[station.key] = asked
     self.counters.asked = self.counters.asked + 1
-    Library:NoteHeard(id, title, artist)
+    Library:NoteHeard(id, title, artist, video)
     module("Comm"):SendRequest({
         station = station.id,
         req = self.lastReq,
@@ -144,6 +149,7 @@ function Requests:AskTrack(track)
         duration = track.duration,
         title = title,
         artist = artist,
+        video = video,
     }, station.room)
     Events:Publish("REQUESTS_CHANGED")
     return true, station, asked
@@ -223,7 +229,7 @@ end
 --- again when it could not go on; one the DJ has is left as the DJ saved it.
 --- Returns its entry, or nil and why not ("cratefull", "unknown", or the
 --- queue's reason).
-local function putOn(track, title, artist, duration, playNext)
+local function putOn(track, title, artist, duration, playNext, video)
     local Booth, Library = module("Booth"), module("Library")
     local entry = Library:Get(track)
     local saved = false
@@ -232,7 +238,9 @@ local function putOn(track, title, artist, duration, playNext)
             return nil, "unknown" -- a built-in song this copy does not have
         end
         local why
-        entry, why = Library:AddRemote(Library.SoundCloudId(track), title, artist, duration)
+        -- A YouTube video asked for without its id (by an older copy)
+        -- cannot be saved, and so cannot be played: "unknown".
+        entry, why = Library:AddRemote(Library.SoundCloudId(track), title, artist, duration, video)
         if not entry then
             return nil, why == "full" and "cratefull" or "unknown"
         end
@@ -256,7 +264,7 @@ end
 local function fromCrew(self, senderKey, message)
     local Booth = module("Booth")
     local name = module("Roster"):Display(senderKey)
-    local entry = putOn(message.track, message.title, message.artist, message.duration, message.playNext)
+    local entry = putOn(message.track, message.title, message.artist, message.duration, message.playNext, message.video)
     if not entry then
         -- Not a song this copy has, or the queue is full. No answer: a
         -- co-DJ sending song after song would only fill the channel with
@@ -308,6 +316,7 @@ function Requests:OnRequest(senderKey, message, room)
                 duration = message.duration,
                 title = message.title,
                 artist = message.artist,
+                video = message.video ~= "" and message.video or nil,
                 name = module("Roster"):Display(senderKey),
                 at = Compat.Uptime(),
             }
@@ -330,6 +339,7 @@ function Requests:OnRequest(senderKey, message, room)
         duration = message.duration,
         title = message.title,
         artist = message.artist,
+        video = message.video ~= "" and message.video or nil,
         name = name,
         at = Compat.Uptime(),
     }
@@ -405,7 +415,8 @@ function Requests:Answer(requesterKey, outcome)
         return false, "unknown"
     end
     if outcome ~= "declined" then
-        local entry, why = putOn(request.track, request.title, request.artist, request.duration, outcome == "next")
+        local entry, why =
+            putOn(request.track, request.title, request.artist, request.duration, outcome == "next", request.video)
         if not entry then
             return false, why
         end

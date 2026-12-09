@@ -57,9 +57,27 @@ function Library.RemoteId(scId)
     return Constants.REMOTE_BASE + scId
 end
 
---- SoundCloud's own number of a SoundCloud track's song number.
+--- SoundCloud's own number of a SoundCloud track's song number (and for a
+--- YouTube video, what the companion app knows it by: docs/YOUTUBE.md).
 function Library.SoundCloudId(id)
     return id - Constants.REMOTE_BASE
+end
+
+--- True for the song number of a YouTube video.
+function Library.IsYouTubeId(id)
+    return Library.IsRemoteId(id) and id >= Constants.YOUTUBE_BASE
+end
+
+--- The song number of the YouTube video `video` (its eleven-character
+--- id), or nil for what is none.
+function Library.YouTubeNumber(video)
+    return Util.YouTubeNumber(video)
+end
+
+--- Whether `video` is the video the song number `id` stands for. A
+--- number means nothing else: nobody can make it mean another video.
+function Library.IsVideoOf(video, id)
+    return video ~= nil and Util.YouTubeNumber(video) == id
 end
 
 local function remoteEntry(saved, index)
@@ -73,6 +91,7 @@ local function remoteEntry(saved, index)
         seconds = saved.duration,
         parts = 0,
         index = index,
+        video = saved.video, -- a YouTube video's id; nil for a SoundCloud track
     }
 end
 
@@ -97,6 +116,8 @@ function Library:Initialize()
     self.shipped = 0 -- how many of the songs in the list ship with the addon
     self.heard = {} -- song number -> { title, artist }: said by a DJ
     self.heardOrder = {}
+    self.videos = {} -- song number -> a YouTube video's id, as a DJ said it
+    self.videoOrder = {}
     self.shippedPlaylists = {} -- as the song list gives them
     self:LoadShipped()
     self.shipped = #self.list
@@ -371,7 +392,7 @@ end
 --- Saves a SoundCloud track to play from, or brings what is known about a
 --- saved one up to date. `duration` is in whole seconds. Returns its entry,
 --- or nil and why not: "invalid" or "full".
-function Library:AddRemote(scId, title, artist, duration)
+function Library:AddRemote(scId, title, artist, duration, video)
     local list = crate()
     local valid = list
         and Util.IsCount(scId)
@@ -380,6 +401,12 @@ function Library:AddRemote(scId, title, artist, duration)
         and Util.IsCount(duration)
         and duration >= 1
         and duration <= Constants.MAX_DURATION
+    -- A YouTube video is saved with its id, which has to be the number's.
+    if valid and Library.IsYouTubeId(Library.RemoteId(scId)) then
+        valid = Library.IsVideoOf(video, Library.RemoteId(scId))
+    elseif valid then
+        video = nil
+    end
     if not valid then
         return nil, "invalid"
     end
@@ -401,7 +428,7 @@ function Library:AddRemote(scId, title, artist, duration)
     if #list >= Constants.CRATE_LIMIT then
         return nil, "full"
     end
-    local saved = { id = scId, title = title, artist = artist, duration = duration }
+    local saved = { id = scId, title = title, artist = artist, duration = duration, video = video }
     list[#list + 1] = saved
     local entry = remoteEntry(saved, #self.list + 1)
     self.list[entry.index] = entry
@@ -442,7 +469,7 @@ function Library:RemoveRemote(id)
 end
 
 --- Remembers what a DJ said a SoundCloud track is called, for this session.
-function Library:NoteHeard(id, title, artist)
+function Library:NoteHeard(id, title, artist, video)
     if not Library.IsRemoteId(id) then
         return
     end
@@ -450,13 +477,39 @@ function Library:NoteHeard(id, title, artist)
     if title == "" then
         return
     end
-    if not self.heard[id] then
+    local before = self.heard[id]
+    if not before then
         self.heardOrder[#self.heardOrder + 1] = id
         if #self.heardOrder > Constants.HEARD_LIMIT then
             self.heard[table.remove(self.heardOrder, 1)] = nil
         end
     end
-    self.heard[id] = { title = title, artist = Util.SanitizeText(artist, Constants.ARTIST_MAX_LENGTH) }
+    -- A YouTube video's id, when it is this number's; one heard before is
+    -- kept when this telling leaves it out (an older copy's).
+    if not Library.IsVideoOf(video, id) then
+        video = before and before.video or nil
+    elseif not self.videos[id] then
+        -- Kept longer than the title: a fight playlist's videos, or a queue
+        -- taken over, are needed long after they were said.
+        self.videos[id] = video
+        self.videoOrder[#self.videoOrder + 1] = id
+        if #self.videoOrder > Constants.VIDEO_LIMIT then
+            self.videos[table.remove(self.videoOrder, 1)] = nil
+        end
+    end
+    self.heard[id] = { title = title, artist = Util.SanitizeText(artist, Constants.ARTIST_MAX_LENGTH), video = video }
+end
+
+--- The id of the YouTube video the song number `id` stands for, when this
+--- copy knows it (saved here, or said by a DJ this session). Without it the
+--- companion app cannot be told what to play.
+function Library:VideoOf(id)
+    local entry = self.byId[id]
+    if entry and entry.video then
+        return entry.video
+    end
+    local heard = self.heard[id]
+    return heard and heard.video or self.videos[id]
 end
 
 --- What to show for a song number: the song itself when this copy can play
@@ -477,6 +530,7 @@ function Library:Describe(id)
         scId = Library.SoundCloudId(id),
         title = heard and heard.title or ns.L.TRACK_UNNAMED,
         artist = heard and heard.artist or "",
+        video = heard and heard.video or self.videos[id],
     }
 end
 
