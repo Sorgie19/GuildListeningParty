@@ -25,6 +25,9 @@ local PAD = 16
 local FIX_WIDTH = 104
 local LISTENER_ROW = 24
 local GLOBAL = "global"
+-- The DJ's box for a time to jump to ("1:02:30" fits), and its button.
+local JUMP_BOX_WIDTH = 62
+local JUMP_BUTTON_WIDTH = 46
 
 local function module(name)
     return ns:GetModule(name)
@@ -417,6 +420,77 @@ function UI.VoteButton(parent, width, height, format, votedFormat)
     return button
 end
 
+--- The DJ's box for a time to jump to, with its button: "42:10", Enter (or
+--- Jump), and the song that is on jumps there for everyone. The same jump
+--- as a click on the bar and `/glp seek`, but to the second, which a click
+--- on the bar of a two-hour set cannot be. frame:Update(view, booth) shows
+--- it while the player's own song can be jumped in, and returns whether it
+--- is shown.
+local function buildJump(parent)
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetSize(JUMP_BOX_WIDTH + 4 + JUMP_BUTTON_WIDTH, 22)
+
+    frame.box = UI.TextBox(frame, JUMP_BOX_WIDTH, 9, L.JUMP_HINT)
+    frame.box:SetHeight(22)
+    frame.box:SetPoint("LEFT", frame, "LEFT", 0, 0)
+
+    -- A built-in song can only be begun at its ten-second pieces: said so.
+    local function tipText()
+        return frame.remote and L.JUMP_TIP or { L.JUMP_TIP, L.JUMP_TIP_BUILTIN }
+    end
+    local function tip(owner)
+        UI.ShowTooltip(owner, L.JUMP_TIP_TITLE, tipText)
+    end
+
+    local function go()
+        local box = frame.box
+        local text = Util.Trim(box:GetText() or "")
+        if text == "" then
+            box:SetFocus() -- the button, with nothing typed: the box is next
+            return
+        end
+        local position = Util.ParseDuration(text)
+        if not position then
+            ns.Logger:Print(L.JUMP_MSG_BAD)
+            return
+        end
+        local duration = frame.duration
+        if duration and position >= duration then
+            ns.Logger:Print(L.JUMP_MSG_PAST_END, Util.FormatDuration(duration))
+            return
+        end
+        if ns.SlashCommands.Seek(position) then
+            box:SetText("")
+            box:ClearFocus()
+        end
+    end
+
+    frame.box:SetScript("OnEnterPressed", go)
+    frame.box:SetScript("OnEnter", tip)
+    frame.box:SetScript("OnLeave", function()
+        UI.HideTooltip()
+    end)
+
+    frame.go = UI.Button(frame, L.JUMP_GO, JUMP_BUTTON_WIDTH, 22, go)
+    frame.go:SetPoint("LEFT", frame.box, "RIGHT", 4, 0)
+    frame.go:SetTip(L.JUMP_TIP_TITLE, tipText)
+    frame:Hide()
+
+    function frame:Update(view, booth)
+        local shown = booth.canSeek == true and view.duration ~= nil
+        self.duration = view.duration
+        self.remote = view.remote == true
+        if not shown and self:IsShown() then
+            -- Nothing to jump in any more: what was typed goes with it.
+            self.box:SetText("")
+            self.box:ClearFocus()
+        end
+        self:SetShown(shown)
+        return shown
+    end
+    return frame
+end
+
 --- Shows the volume, and hides it where there is no companion app to play
 --- SoundCloud (the game's own songs follow the game's sliders).
 function UI.RefreshVolume(controls)
@@ -480,6 +554,11 @@ local function refreshUpNext(box, view, booth)
     local dj = booth.onAir
     local next = dj and booth.next or view.nextTrack
     local text = describe(next)
+    -- A song that will not begin at its start says where it will.
+    local nextOffset = dj and booth.nextOffset or (not dj and view.nextOffset)
+    if text and nextOffset then
+        text = text .. "  " .. Theme.Colorize(string.format(L.STARTS_AT, Util.FormatDuration(nextOffset)), "accent")
+    end
     if text and dj and booth.nextBy then
         text = text .. "  " .. Theme.Colorize(string.format(L.UPNEXT_REQUESTED_BY, booth.nextBy), "textFaint")
     end
@@ -632,6 +711,11 @@ function UI.BuildNowPlaying(page)
     page.vote = UI.VoteButton(page, 140, 22, L.VOTE_SKIP, L.VOTE_VOTED)
     page.vote:SetPoint("LEFT", page.tune, "RIGHT", 6, 0)
 
+    -- The DJ's way to an exact spot in a long song: a time, typed. It
+    -- stands where a listener's Vote to skip does (a DJ has none to cast).
+    page.jump = buildJump(page)
+    page.jump:SetPoint("LEFT", page.tune, "RIGHT", 6, 0)
+
     page.tuneHint = UI.Label(page, "small", "", "textFaint")
     page.tuneHint:SetPoint("LEFT", page.tune, "RIGHT", 8, 0)
     page.tuneHint:SetPoint("RIGHT", volume.left, "LEFT", -8, 0)
@@ -654,12 +738,15 @@ function UI.RefreshNowPlaying(page, view, booth, audience)
     -- Tuned out, Tune in is the thing to do: it is drawn as the main action.
     page.tune:SetStyle(view.tunedIn and "secondary" or "primary")
     page.tune:SetActive(view.tunedIn)
-    -- The vote button, when there is a vote to cast, pushes the hint along.
+    -- The vote button, when there is a vote to cast, pushes the hint along;
+    -- so does the DJ's box for a time to jump to.
     local voting = page.vote:Update(view)
-    if page.voting ~= voting then
-        page.voting = voting
+    local jumping = page.jump:Update(view, booth)
+    local before = (voting and page.vote) or (jumping and page.jump) or page.tune
+    if page.hintAfter ~= before then
+        page.hintAfter = before
         page.tuneHint:ClearAllPoints()
-        page.tuneHint:SetPoint("LEFT", voting and page.vote or page.tune, "RIGHT", 8, 0)
+        page.tuneHint:SetPoint("LEFT", before, "RIGHT", 8, 0)
         page.tuneHint:SetPoint("RIGHT", page.volumeControls.left, "LEFT", -8, 0)
     end
     if view.elsewhere then

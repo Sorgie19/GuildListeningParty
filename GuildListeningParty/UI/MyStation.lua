@@ -570,6 +570,10 @@ local function updateRequestRow(row, request)
     if request.artist ~= "" then
         text = text .. "  " .. Theme.Colorize(request.artist, "textDim")
     end
+    -- Asked for from a time in the song: it is queued to begin there.
+    if request.offset then
+        text = text .. "  " .. Theme.Colorize(string.format(L.STARTS_AT, Util.FormatDuration(request.offset)), "accent")
+    end
     row.title:SetText(text .. "  " .. Theme.Colorize(string.format(L.REQUEST_FROM, request.name), "textFaint"))
 end
 
@@ -623,6 +627,12 @@ local function updateQueueRow(row, track, index)
     local text = track.title
     if track.artist ~= "" then
         text = text .. "  " .. Theme.Colorize(track.artist, "textDim")
+    end
+    -- A song that does not begin at its start says where it does: the
+    -- DJ's own queue by place, a station's queue (a co-DJ's view) by entry.
+    local offset = track.queuedOffset or (row.list.queueOffsets and row.list.queueOffsets[index])
+    if offset then
+        text = text .. "  " .. Theme.Colorize(string.format(L.STARTS_AT, Util.FormatDuration(offset)), "accent")
     end
     local by = row.list.queueBy and row.list.queueBy[index]
     if by then
@@ -733,6 +743,10 @@ local function refreshUpNext(box, view, booth)
 
     local next = dj and booth.next or view.nextTrack
     local text = describe(next)
+    local nextOffset = dj and booth.nextOffset or (not dj and view.nextOffset)
+    if text and nextOffset then
+        text = text .. "  " .. Theme.Colorize(string.format(L.STARTS_AT, Util.FormatDuration(nextOffset)), "accent")
+    end
     if text and dj and booth.nextBy then
         text = text .. "  " .. Theme.Colorize(string.format(L.UPNEXT_REQUESTED_BY, booth.nextBy), "textFaint")
     end
@@ -773,12 +787,13 @@ local function refreshUpNext(box, view, booth)
                     or (Library.IsRemoteId(entry.track) and L.TRACK_UNNAMED or L.NOW_UNKNOWN_SONG),
                 artist = known and known.artist or "",
                 duration = entry.duration,
+                queuedOffset = entry.offset,
             }
         end
         box.requestsHeader:SetText(string.format(L.UPNEXT_REQUESTS, #requests))
         box.requestsEmpty:SetText(L.UPNEXT_REQUESTS_NONE)
         box.queueHeader:SetText(string.format(L.UPNEXT_STATION_QUEUE, #queue))
-        box.list.queueBy = nil
+        box.list.queueBy, box.list.queueOffsets = nil, nil
         box.list:SetItems(queue)
         box.hint:SetText(L.NOW_CODJ)
     elseif dj then
@@ -786,12 +801,12 @@ local function refreshUpNext(box, view, booth)
         box.requestsEmpty:SetText(booth.takeRequests and L.UPNEXT_REQUESTS_NONE or L.CMD_MSG_REQUESTS_OFF)
         box.take:Refresh()
         box.queueHeader:SetText(string.format(L.UPNEXT_QUEUE, #booth.queue))
-        box.list.queueBy = booth.queueBy
+        box.list.queueBy, box.list.queueOffsets = booth.queueBy, booth.queueOffsets
         box.list:SetItems(booth.queue)
         box.hint:SetText(#booth.queue == 0 and L.UPNEXT_HINT_EMPTY or L.UPNEXT_HINT_DJ)
     elseif waiting then
         box.queueHeader:SetText(string.format(L.UPNEXT_QUEUE, #booth.queue))
-        box.list.queueBy = nil
+        box.list.queueBy, box.list.queueOffsets = nil, booth.queueOffsets
         box.list:SetItems(booth.queue)
         box.hint:SetText("")
     else

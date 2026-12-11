@@ -70,24 +70,26 @@ may DJ there is in [GLOBAL.md](GLOBAL.md).
 
 | Type | Name | Fields | Sent by |
 | --- | --- | --- | --- |
-| `S` | STATE | `station`, `rev`, `track`, `startAt`, `duration`, `next`, `nextStartAt`, `nextDuration`, `flags`, `version`, `offset`, `name`, `crossfade`, `skip`, `votes`, `listeners` | The DJ: on every change, every 30 s, and when asked |
+| `S` | STATE | `station`, `rev`, `track`, `startAt`, `duration`, `next`, `nextStartAt`, `nextDuration`, `flags`, `version`, `offset`, `name`, `crossfade`, `skip`, `votes`, `listeners`, `nextOffset` | The DJ: on every change, every 30 s, and when asked |
 | `E` | END | `station`, `rev`, `reason` | The DJ, going off air (`reason`: `off`, `closed` by an officer, or `handover` to its co-DJs) |
 | `Q` | QUERY | `version` | Anyone: 8 s after login, 2 s after joining a group, 3 s after joining a guild, on tuning in to silence, before going on air, and after having been cut off by a restricted area |
 | `L` | LISTEN | `station`, `on`, `version` | A listener: a few seconds after tuning in to a station, every 60 s after that, when somebody asks what is on, and on tuning out, going over to another station or logging out |
 | `T` | TRACK | `station`, `track`, `title`, `artist`, `video` | The DJ, with every STATE whose current song is a SoundCloud track or a YouTube video, and for a video that is up next |
 | `O` | POLICY | `on`, `at`, `by` | An officer changing the open decks setting; anyone passing it on |
 | `K` | CLOSE | `station`, `host` | An officer ending somebody else's guild station (see [Closing a station](#closing-a-station)) |
-| `R` | REQUEST | `station`, `req`, `track`, `duration`, `title`, `artist`, `playNext`, `video` | A listener asking the station's DJ for a SoundCloud track or a YouTube video (see [Song requests](#song-requests)); a co-DJ putting a song on |
+| `R` | REQUEST | `station`, `req`, `track`, `duration`, `title`, `artist`, `playNext`, `video`, `offset` | A listener asking the station's DJ for a SoundCloud track or a YouTube video (see [Song requests](#song-requests)); a co-DJ putting a song on |
 | `D` | DECISION | `station`, `req`, `requester`, `outcome` | The DJ, answering a request |
 | `V` | VOTE | `station`, `slot` | A listener voting to skip the song that is on (see [Vote to skip](#vote-to-skip)); a co-DJ skipping it |
 | `C` | CREW | `station`, `rev`, `codjs`, `ahead` | The DJ of a station with co-DJs: on every change, with every 4th heartbeat, and when asked (see [Co-DJs](#co-djs)) |
-| `U` | UPNEXT | `station`, `rev`, `tracks` | The same DJ: what is queued, a second after it changes, with every 4th heartbeat, and when asked |
+| `U` | UPNEXT | `station`, `rev`, `tracks`, `offsets` | The same DJ: what is queued, a second after it changes, with every 4th heartbeat, and when asked |
 | `F` | FIGHT | `station`, `mode`, `tracks` | A DJ with fight music: a second after it changes, with every 4th heartbeat, when the station begins, and when asked (see [Fight music](#fight-music)) |
 
 In protocol 1 the first field of STATE, END, LISTEN and TRACK was called
 `session` (a "set"); it is the same number. The fields after `offset`, the
 END's `reason` and the CLOSE, REQUEST, DECISION, VOTE, CREW, UPNEXT and
-FIGHT messages are new in protocol 2.
+FIGHT messages are new in protocol 2. STATE's `nextOffset`, REQUEST's
+`offset` and UPNEXT's `offsets` were appended in 0.9.0 (see
+[A queued song begun partway](#a-queued-song-begun-partway)).
 
 ### STATE: the whole programme
 
@@ -110,12 +112,14 @@ one of them brings a listener fully up to date and a lost one does no harm.
 | `skip` | Vote to skip: `0` off, `1` more than half of the listeners, `2` at least two-thirds |
 | `votes` | Votes to skip the song that is on, as the host counts them (0 to 999) |
 | `listeners` | How many listen to the station, as its host counts them (fresh LISTEN messages naming it, see [Who is listening](#who-is-listening)), 0 to 9999. Counted afresh for every STATE, heartbeats and answers to QUERY included, so that a copy that has just asked knows the busiest station from the answers alone |
+| `nextOffset` | Where in the next song it will begin, in whole seconds, when that is not its start (from 0.9.0). Left off for its start: `0` is never written. With it, `nextStartAt` is the moment the next song begins to sound and `nextDuration` how long it is heard from there. See [A queued song begun partway](#a-queued-song-begun-partway) |
 
 Every field from `offset` on may be left off the end of the message, which
-means `0` (and an empty `name`); a 0.4 copy always sends them all.
-`listeners` was appended to protocol 2 during its development; the
-number stayed 2, as for any appended field. Renaming
-a station on air is a change: the DJ sends a new STATE with a higher `rev`.
+means `0` (and an empty `name`); a 0.4 copy always sends them all, up to
+`listeners`. `listeners` was appended to protocol 2 during its development,
+and `nextOffset` in 0.9.0; the number stayed 2, as for any appended field.
+Renaming a station on air is a change: the DJ sends a new STATE with a
+higher `rev`.
 
 Example, song 12 playing and song 4 announced, on the station "Raid Night"
 with five listeners:
@@ -126,8 +130,9 @@ with five listeners:
 
 A programme that contradicts itself (a start time without a song, a next
 song that starts more than `crossfade` seconds before the current one ends,
-or before it has begun, a beginning that is not inside the song) is
-rejected whole.
+or before it has begun, a beginning that is not inside the song, a
+`nextOffset` without a next song, or one that with `nextDuration` makes more
+than twelve hours) is rejected whole.
 
 ### Crossfade
 
@@ -255,6 +260,55 @@ with a new `startAt` and the spot as `offset`:
   started long ago, which it joins like a latecomer.
 - A jump to the spot the song has reached anyway announces the same
   `startAt`. Listeners already playing the song are not interrupted.
+
+### A queued song begun partway
+
+From 0.9.0. A song in the DJ's queue may have a spot to begin at: a pasted
+link with a time in it (`?t=754`, `#t=12:34`; the copy that pastes it reads
+the time from the text), a request for one, or a song a co-DJ sent with one.
+When its turn comes it begins there, as a song the DJ begins partway does.
+While it is the **next** song, the programme has to say so ahead of time,
+and cannot say it the way it says it for the current song: a `nextStartAt`
+before the current song's end is a programme that older copies refuse
+whole. So the next song is announced as it will be heard:
+
+- `nextStartAt` is the moment it begins to sound (after the current song
+  and the pause, or the crossfade before its end), exactly as for a song
+  begun at its start;
+- `nextDuration` is how long it sounds from there: the song's length less
+  `nextOffset`;
+- `nextOffset` is how far into the song that is.
+
+A copy that reads `nextOffset` makes the whole song of it: its first second
+would have been at `nextStartAt - nextOffset`, its length is
+`nextDuration + nextOffset`, and it begins `nextOffset` in. That is the very
+song the DJ's next STATE names as the current one (`startAt`, `duration` and
+`offset`), so its key (`<track>:<startAt>`) does not change when its turn
+comes: listeners already playing it are not interrupted, and a companion
+app that was handed it ahead of time plays on.
+
+- **A copy from before 0.9.0** does not read the field. It takes the
+  programme (which is sane without it), starts the next song on time at the
+  song's own beginning, and moves to the right spot a moment later, when the
+  DJ's STATE names the song as the current one with its `offset`. It hears
+  the song's opening for that moment, and nothing else is different.
+- A crossfade into such a song is never longer than half of what is heard
+  of it (`nextDuration`).
+- A built-in song begins at the join point nearest to the time asked for,
+  one without join pieces at its start; a stream at that second, or at its
+  last second when the time is past its end.
+- **REQUEST** carries the spot as `offset` (appended after `video`; left
+  off for the song's start). It has to be inside the song (`offset` less
+  than `duration`), or the message is refused. A host from before 0.9.0
+  does not read it and queues the song from its start.
+- **UPNEXT** carries the spots of the queued songs as `offsets` (appended;
+  left off when every song begins at its start): `<place>:<seconds>`
+  separated by `,`, the place counted from 1 in `tracks`, for the songs that
+  do not begin at their start. A co-DJ who takes the station over queues
+  them to begin there; the next song's spot it has from the STATE.
+- All three fields are left off when they have nothing to say, so that a
+  message about songs that begin at their start is byte for byte what it
+  was before.
 
 ### Joining late
 
@@ -467,6 +521,9 @@ while the station's STATE says it takes requests (`flags` bit 2).
 - A listener's REQUEST is for a SoundCloud track; one for a built-in song
   (only a co-DJ sends those, see below) is ignored by the host. `playNext`
   (`1` or `0`, appended; left off means `0`) matters only from a co-DJ.
+- A request made from a link with a time in it carries that time as
+  `offset` (see [A queued song begun partway](#a-queued-song-begun-partway)):
+  the DJ sees it with the request, and the song is queued to begin there.
 - Who asked for a song is kept by the DJ's copy, which shows it in the
   queue and in Up next; the other listeners are not told.
 
@@ -517,8 +574,10 @@ take the station over.
   Playing).
 - **UPNEXT** tells the co-DJs what is queued: `station`, `rev` and
   `tracks`, up to 8 songs that follow the announced next song, as
-  `<track>:<duration>` separated by `,` (empty for none). Only from the
-  station's host. A host with no co-DJs sends neither message.
+  `<track>:<duration>` separated by `,` (empty for none), and `offsets`
+  for those of them that do not begin at their start
+  ([A queued song begun partway](#a-queued-song-begun-partway)). Only from
+  the station's host. A host with no co-DJs sends neither message.
 - A co-DJ puts a song on the station with REQUEST (a SoundCloud track, or a
   built-in song the host's copy has too), `playNext` `1` to have it played
   next. The host takes it without asking, whether or not it takes requests,

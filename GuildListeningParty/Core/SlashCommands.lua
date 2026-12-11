@@ -62,28 +62,40 @@ function SlashCommands.Previous()
     return SlashCommands.BoothResult(module("Booth"):Previous())
 end
 
+--- A song's title for a chat line, with where it begins when that is not
+--- its start: "Title (starts at 42:10)".
+function SlashCommands.TitleFrom(title, position)
+    if type(position) == "number" and position > 0 then
+        return title .. " " .. string.format(ns.L.STARTS_AT_SUFFIX, Util.FormatDuration(position))
+    end
+    return title
+end
+
 --- Plays a song now (the DJ), or asks the host to play it next (a co-DJ of
---- the station heard here). Returns whether it was done or sent.
+--- the station heard here). With `position` it begins that many seconds in.
+--- Returns whether it was done or sent.
 function SlashCommands.PlaySong(trackId, position)
     local Booth, Crew = module("Booth"), module("Crew")
     if not Booth:IsOnAir() and Crew:IsCoDJ() then
-        return SlashCommands.CrewAsk(trackId, true)
+        return SlashCommands.CrewAsk(trackId, true, position)
     end
     return SlashCommands.BoothResult(Booth:Play(trackId, position))
 end
 
 --- Queues a song (the DJ), or asks the host to queue it (a co-DJ). Off
 --- air, somebody who may DJ lines it up: it waits for their station to
---- start.
-function SlashCommands.QueueSong(trackId)
+--- start. With `position` it begins that many seconds in when its turn
+--- comes.
+function SlashCommands.QueueSong(trackId, position)
     local Booth, Crew = module("Booth"), module("Crew")
     if not Booth:IsOnAir() and Crew:IsCoDJ() then
-        return SlashCommands.CrewAsk(trackId, false)
+        return SlashCommands.CrewAsk(trackId, false, position)
     end
     local track = module("Library"):Get(trackId)
-    local ok, how = Booth:Enqueue(trackId)
+    local ok, how = Booth:Enqueue(trackId, position)
     if SlashCommands.BoothResult(ok, how) then
-        say(how == "waiting" and ns.L.CMD_MSG_LINED_UP or ns.L.CMD_MSG_QUEUED, track and track.title or "?")
+        local title = SlashCommands.TitleFrom(track and track.title or "?", position)
+        say(how == "waiting" and ns.L.CMD_MSG_LINED_UP or ns.L.CMD_MSG_QUEUED, title)
         return true
     end
     return false
@@ -102,8 +114,9 @@ end
 --- at the head of the queue and goes on when the station begins. With
 --- `playlistId` (0 for all songs) the station plays on from that
 --- playlist; the songs of `rest` are queued behind. On air it simply
---- plays. Returns whether it played or asked.
-function SlashCommands.StartWith(trackId, playlistId, rest)
+--- plays. With `position` the song begins that many seconds in. Returns
+--- whether it played or asked.
+function SlashCommands.StartWith(trackId, playlistId, rest, position)
     local Booth = module("Booth")
     local track = module("Library"):Get(trackId)
     if not track then
@@ -120,9 +133,9 @@ function SlashCommands.StartWith(trackId, playlistId, rest)
         local live = Booth:IsOnAir()
         local ok
         if live then
-            ok = SlashCommands.BoothResult(Booth:Play(trackId))
+            ok = SlashCommands.BoothResult(Booth:Play(trackId, position))
         else
-            ok = SlashCommands.BoothResult(Booth:PlayNext(trackId))
+            ok = SlashCommands.BoothResult(Booth:PlayNext(trackId, position))
         end
         if ok and rest and #rest > 0 then
             SlashCommands.QueueAll(rest, not live)
@@ -139,7 +152,8 @@ function SlashCommands.StartWith(trackId, playlistId, rest)
     if not view.canDJ then
         return SlashCommands.BoothResult(false, "offair")
     end
-    ns.UI.Confirm(string.format(ns.L.BOOTH_CONFIRM_START_WITH, roomName(view.room), track.title), go)
+    local title = SlashCommands.TitleFrom(track.title, position)
+    ns.UI.Confirm(string.format(ns.L.BOOTH_CONFIRM_START_WITH, roomName(view.room), title), go)
     return true
 end
 
@@ -177,7 +191,8 @@ end
 --- after what is queued. A playlist (`playlistId`, 0 for all songs) is
 --- not queued: it becomes the one the station plays from, however long it
 --- is. Off air, the player is asked whether to start their station with it.
-function SlashCommands.PlayAll(entries, playlistId)
+--- With `position` the first song begins that many seconds in.
+function SlashCommands.PlayAll(entries, playlistId, position)
     if #entries == 0 then
         return false
     end
@@ -189,7 +204,7 @@ function SlashCommands.PlayAll(entries, playlistId)
         end
     end
     local live = module("Booth"):IsOnAir()
-    if not SlashCommands.StartWith(entries[1].id, playlistId, rest) then
+    if not SlashCommands.StartWith(entries[1].id, playlistId, rest, position) then
         return false
     end
     if live and playlistId then
@@ -199,15 +214,16 @@ function SlashCommands.PlayAll(entries, playlistId)
     return true
 end
 
---- A co-DJ sends a song to the host: queued, or (`playNext`) next.
-function SlashCommands.CrewAsk(trackId, playNext)
-    local ok, why = module("Crew"):Ask(trackId, playNext)
+--- A co-DJ sends a song to the host: queued, or (`playNext`) next; with
+--- `position`, to begin that many seconds in.
+function SlashCommands.CrewAsk(trackId, playNext, position)
+    local ok, why = module("Crew"):Ask(trackId, playNext, position)
     if not ok then
         return SlashCommands.BoothResult(false, why)
     end
     local station = module("Station"):GetSession()
     local track = module("Library"):Get(trackId)
-    say(ns.L.CREW_MSG_SENT, station.djName, track.title)
+    say(ns.L.CREW_MSG_SENT, station.djName, SlashCommands.TitleFrom(track.title, position))
     return true
 end
 
@@ -242,7 +258,9 @@ end
 --- Plays, queues or only keeps SoundCloud tracks already saved, as `action`
 --- says ("play", "queue" or "save"). Several are played as the first now
 --- and the rest queued. Off air, they stay saved and the player is told.
-function SlashCommands.UseTracks(entries, action)
+--- With `position` (a link with a time in it) the first of them begins that
+--- many seconds in.
+function SlashCommands.UseTracks(entries, action, position)
     local Booth = module("Booth")
     if #entries == 0 or action == "save" then
         return true
@@ -251,7 +269,8 @@ function SlashCommands.UseTracks(entries, action)
         if module("Crew"):IsCoDJ() then
             -- A co-DJ: to the host, the first next (to play), the rest queued.
             for index, entry in ipairs(entries) do
-                if not SlashCommands.CrewAsk(entry.id, action == "play" and index == 1) then
+                local from = index == 1 and position or nil
+                if not SlashCommands.CrewAsk(entry.id, action == "play" and index == 1, from) then
                     return false
                 end
             end
@@ -264,27 +283,32 @@ function SlashCommands.UseTracks(entries, action)
         -- Somebody who may DJ: Queue lines them up for the station to
         -- come, Play asks whether to start it with the first.
         if action == "play" then
-            return SlashCommands.PlayAll(entries)
+            return SlashCommands.PlayAll(entries, nil, position)
         end
         if #entries == 1 then
-            return SlashCommands.QueueSong(entries[1].id)
+            return SlashCommands.QueueSong(entries[1].id, position)
         end
         return SlashCommands.QueueAll(entries)
     end
     local first = 1
     if action == "play" then
-        if not SlashCommands.BoothResult(Booth:Play(entries[1].id)) then
+        if not SlashCommands.BoothResult(Booth:Play(entries[1].id, position)) then
             return false
+        end
+        if position and position > 0 then
+            -- Said, because the song does not begin where songs usually do.
+            say(ns.L.CMD_MSG_PLAY_FROM, entries[1].title, Util.FormatDuration(Booth:GetView().offset))
         end
         first = 2
     end
     for index = first, #entries do
-        if not SlashCommands.BoothResult(Booth:Enqueue(entries[index].id)) then
+        local from = index == 1 and position or nil
+        if not SlashCommands.BoothResult(Booth:Enqueue(entries[index].id, from)) then
             return false
         end
     end
     if action == "queue" and #entries == 1 then
-        say(ns.L.CMD_MSG_QUEUED, entries[1].title)
+        say(ns.L.CMD_MSG_QUEUED, SlashCommands.TitleFrom(entries[1].title, position))
     end
     return true
 end
@@ -344,7 +368,8 @@ function SlashCommands.UseLink(text, action, done, progress)
             done(SlashCommands.UseList(name, entries, action, source))
             return
         end
-        done(SlashCommands.UseTracks(entries, action))
+        -- One track: it begins where the link said, when it said (`offset`).
+        done(SlashCommands.UseTracks(entries, action, result.offset))
     end, progress)
 end
 
@@ -560,7 +585,7 @@ function SlashCommands.Request(text, done)
     done = done or function() end
     return module("Requests"):Ask(text, function(ok, result, asked)
         if ok then
-            say(L.REQUEST_MSG_SENT, asked.title, result.djName)
+            say(L.REQUEST_MSG_SENT, SlashCommands.TitleFrom(asked.title, asked.offset), result.djName)
         elseif REQUEST_ERRORS[result] then
             say(L[REQUEST_ERRORS[result]])
         else

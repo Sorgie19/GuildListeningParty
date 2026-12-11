@@ -20,6 +20,11 @@
 -- begins ("offset"), and "startAt" is when its first second would have
 -- been, so every other time in the programme is worked out as always.
 --
+-- A queued song may have a spot to begin at too (a pasted link with a time
+-- in it, a request for one): the queue keeps it beside the song, and the
+-- song is announced with it ("nextOffset") while it is the next one, so
+-- that it begins there for everyone without a gap.
+--
 -- A station is played for one room: the DJ's guild, or the party (or raid
 -- group) the DJ is in. A guild can have several stations at once (up to
 -- Constants.STATION_LIMIT), each with a name, and nobody takes another's
@@ -48,9 +53,62 @@ local function say(fmt, ...)
     ns.Logger:Print(fmt, ...)
 end
 
+-- The next song is kept as it will be heard: `nextStartAt` is when it
+-- begins to sound, `nextDuration` how long it sounds from there, and
+-- `nextOffset` how far into the song that is (0 for its start).
 local function clearProgramme(self)
     self.track, self.startAt, self.duration, self.offset = 0, 0, 0, 0
     self.next, self.nextStartAt, self.nextDuration, self.nextFromQueue = 0, 0, 0, false
+    self.nextOffset = 0
+end
+
+-------------------------------------------------------------------------------
+-- The queue
+--
+-- `queue` holds song numbers, first one next. `queueOffsets` says where each
+-- of them begins, place for place: 0 for a song's start.
+-------------------------------------------------------------------------------
+
+--- The queue's offsets, made as long as the queue first: the two lists can
+--- then never be out of step, whoever filled the queue.
+local function offsetsOf(self)
+    local offsets = self.queueOffsets
+    for index = #offsets + 1, #self.queue do
+        offsets[index] = 0
+    end
+    for index = #offsets, #self.queue + 1, -1 do
+        offsets[index] = nil
+    end
+    return offsets
+end
+
+--- Puts the song `trackId` at `place` of the queue, to begin `offset`
+--- seconds in.
+local function addQueued(self, place, trackId, offset)
+    local offsets = offsetsOf(self)
+    table.insert(self.queue, place, trackId)
+    table.insert(offsets, place, offset or 0)
+end
+
+--- Takes the song at `place` out of the queue. Returns its number and where
+--- it begins.
+local function takeQueued(self, place)
+    local offsets = offsetsOf(self)
+    return table.remove(self.queue, place), table.remove(offsets, place) or 0
+end
+
+local function emptyQueue(self)
+    self.queue, self.queueOffsets = {}, {}
+end
+
+--- Where `track` begins for a wish to begin it `position` seconds in: that
+--- second of a stream, the nearest join point of a built-in song, and the
+--- start of a song that cannot be begun partway (or when nothing is wished).
+local function beginFor(track, position)
+    if type(position) ~= "number" or position <= 0 then
+        return 0
+    end
+    return module("Library"):SeekPoint(track, position) or 0
 end
 
 function Booth:Initialize()
@@ -61,6 +119,7 @@ function Booth:Initialize()
     self.rev = 0 -- counts the changes within the station
     clearProgramme(self)
     self.queue = {} -- song numbers waiting to play, first one next
+    self.queueOffsets = {} -- where each of them begins, place for place
     self.history = {} -- song numbers played before the current one, latest last
     self.lastTrack = nil
     self.lastStation = 0
@@ -197,8 +256,9 @@ end
 -- the next becomes the current one when the song fading out is over.
 -------------------------------------------------------------------------------
 
---- How many seconds the song that is on and `track`, following it, overlap.
-local function crossfadeInto(self, track)
+--- How many seconds the song that is on and `track`, following it from
+--- `offset` seconds in, overlap.
+local function crossfadeInto(self, track, offset)
     local Library = module("Library")
     local setting = ns.Settings:Get("crossfade")
     if setting <= 0 or self.track == 0 or not track then
@@ -213,7 +273,8 @@ local function crossfadeInto(self, track)
         return 0
     end
     local heard = self.duration - self.offset
-    return math.max(0, math.min(setting, math.floor(heard / 2), math.floor(track.seconds / 2)))
+    local toCome = track.seconds - (offset or 0)
+    return math.max(0, math.min(setting, math.floor(heard / 2), math.floor(toCome / 2)))
 end
 
 --- How many seconds the announced next song overlaps the one that is on.
@@ -247,7 +308,9 @@ local function currentSlot(self)
         return nil
     end
     if crossfading(self) then
-        return self.next .. ":" .. self.nextStartAt -- the song fading in is the one on
+        -- The song fading in is the one on. Its key names when its first
+        -- second would have been, as every song's does.
+        return self.next .. ":" .. (self.nextStartAt - self.nextOffset)
     end
     return self.track .. ":" .. self.startAt
 end
@@ -282,6 +345,7 @@ function Booth:Snapshot()
         next = self.next,
         nextStartAt = self.nextStartAt,
         nextDuration = self.nextDuration,
+        nextOffset = self.nextOffset,
         offset = self.offset,
         flags = (tierIn(self.room) == 2 and Constants.FLAG_LEADER or 0)
             + (ns.Settings:Get("takeRequests") and not global and Constants.FLAG_REQUESTS or 0)
@@ -419,30 +483,33 @@ local function pickRandom(self)
 end
 
 --- The song that should follow: the head of the queue, otherwise what the
---- autoplay setting says. Returns the song number (or nil) and whether it
---- came from the queue.
+--- autoplay setting says. Returns the song number (or nil), whether it
+--- came from the queue, and where in the song it is to begin (a queued song
+--- with a spot to begin at; 0 otherwise).
 function Booth:PickNext()
     local Library = module("Library")
     while #self.queue > 0 do
-        if Library:Get(self.queue[1]) then
-            return self.queue[1], true
+        local track = Library:Get(self.queue[1])
+        if track then
+            -- Never past the song's end, should the song have changed since.
+            return self.queue[1], true, math.min(offsetsOf(self)[1], math.max(0, track.seconds - 1))
         end
-        table.remove(self.queue, 1)
+        takeQueued(self, 1)
     end
     local mode = ns.Settings:Get("autoplay")
     local playlist = ns.Settings:Get("playlist")
     if mode == "order" then
         local track = Library:NextAfter(self.track ~= 0 and self.track or self.lastTrack, playlist)
-        return track and track.id or nil, false
+        return track and track.id or nil, false, 0
     elseif mode == "shuffle" then
         -- Keep a random choice that was already announced, as long as it is
         -- still in the playlist being played.
         if self.next ~= 0 and not self.nextFromQueue and Library:InPlaylist(self.next, playlist) then
-            return self.next, false
+            return self.next, false, 0
         end
-        return pickRandom(self), false
+        return pickRandom(self), false, 0
     end
-    return nil, false
+    return nil, false, 0
 end
 
 --- Fills in the "next song" part of the programme. The next song starts when
@@ -450,20 +517,23 @@ end
 --- `earliest`: a pause the DJ shortens while it is already running must not
 --- put the start in the past.
 local function planNext(self, earliest)
-    local id, fromQueue = nil, false
+    local id, fromQueue, offset = nil, false, 0
     if self.track ~= 0 then
-        id, fromQueue = self:PickNext()
+        id, fromQueue, offset = self:PickNext()
     end
     local track = id and module("Library"):Get(id)
     if track then
         self.next, self.nextFromQueue = track.id, fromQueue
-        local fade = crossfadeInto(self, track)
+        self.nextOffset = offset or 0
+        local fade = crossfadeInto(self, track, self.nextOffset)
         local start = fade > 0 and (self.startAt + self.duration - fade)
             or (self.startAt + self.duration + ns.Settings:Get("songGap"))
         self.nextStartAt = math.max(start, earliest or 0)
-        self.nextDuration = track.seconds
+        -- As it will be heard: from its offset to its end.
+        self.nextDuration = track.seconds - self.nextOffset
     else
         self.next, self.nextStartAt, self.nextDuration, self.nextFromQueue = 0, 0, 0, false
+        self.nextOffset = 0
     end
 end
 
@@ -482,9 +552,9 @@ function Booth:Replan()
         Events:Publish("BOOTH_CHANGED")
         return
     end
-    local before, beforeAt = self.next, self.nextStartAt
+    local before, beforeAt, beforeOffset = self.next, self.nextStartAt, self.nextOffset
     planNext(self, math.ceil(now + Constants.NEXT_LOCK))
-    if self.next ~= before or self.nextStartAt ~= beforeAt then
+    if self.next ~= before or self.nextStartAt ~= beforeAt or self.nextOffset ~= beforeOffset then
         self.rev = self.rev + 1
         broadcast(self)
     else
@@ -501,7 +571,7 @@ local function reset(self)
     self.checking = false
     self.generation = self.generation + 1
     clearProgramme(self)
-    self.queue = {}
+    emptyQueue(self)
     self.history = {}
     self.requestedBy = {}
     self.votes = { slot = nil, voters = {} }
@@ -554,9 +624,9 @@ local function start(self, room)
     -- The songs lined up before the station began (see lineUp): the first
     -- goes on, the rest stay queued behind it.
     while #self.queue > 0 do
-        local first = table.remove(self.queue, 1)
+        local first, offset = takeQueued(self, 1)
         if module("Library"):Get(first) then
-            self:Play(first)
+            self:Play(first, offset)
             break
         end
     end
@@ -789,7 +859,7 @@ function Booth:Inherit(station)
     self.onAirAt, self.lastBeatAt, self.stalledAt = Compat.Uptime(), Compat.Uptime(), nil
     self.inherited = { id = station.id, name = station.name }
     clearProgramme(self)
-    self.queue = {}
+    emptyQueue(self)
     self.history = {}
     self.requestedBy = {}
     self.votes = { slot = nil, voters = {} }
@@ -804,7 +874,11 @@ function Booth:Inherit(station)
         self.lastTrack = first.track
     end
     if second then
-        self.next, self.nextStartAt, self.nextDuration = second.track, second.startAt, second.duration
+        -- A listener's slot says when the song's first second would have
+        -- been; the booth keeps the next song as it will be heard.
+        local offset = second.offset or 0
+        self.next, self.nextOffset = second.track, offset
+        self.nextStartAt, self.nextDuration = second.startAt + offset, second.duration - offset
     end
     -- The SoundCloud tracks and videos the programme names are kept, as the
     -- queue's are below: this copy has to say what they are called (and for
@@ -815,7 +889,7 @@ function Booth:Inherit(station)
     for _, entry in ipairs(station.upnext or {}) do
         local track = adopt(entry)
         if track and #self.queue < Constants.QUEUE_LIMIT then
-            self.queue[#self.queue + 1] = track.id
+            addQueued(self, #self.queue + 1, track.id, beginFor(track, entry.offset))
         end
     end
     module("Scheduler"):StartTicker(HEARTBEAT_KEY, Constants.HEARTBEAT, function()
@@ -828,7 +902,7 @@ function Booth:Inherit(station)
     -- The station's fight music is now this player's (none, said so).
     module("Fight"):Send()
     if self.track == 0 and #self.queue > 0 then
-        self:Play(table.remove(self.queue, 1))
+        self:Play(takeQueued(self, 1))
     elseif self.track ~= 0 and self.next == 0 then
         self:Replan()
     end
@@ -1066,7 +1140,9 @@ function Booth:Previous()
         return false, "noprevious"
     end
     if self.track ~= 0 and #self.queue < Constants.QUEUE_LIMIT then
-        table.insert(self.queue, 1, self.track)
+        -- From where it was begun (or last jumped to), not from its start:
+        -- a long set begun partway comes back at that spot.
+        addQueued(self, 1, self.track, self.offset)
     end
     self.goingBack = true
     local ok, why = self:Play(previous)
@@ -1100,17 +1176,17 @@ function Booth:Skip()
         -- The song fading in is the one on: it is the one to skip.
         self:Advance()
     end
-    local id, fromQueue = self.next, self.nextFromQueue
+    local id, fromQueue, offset = self.next, self.nextFromQueue, self.nextOffset
     if id == 0 then
-        id, fromQueue = self:PickNext()
+        id, fromQueue, offset = self:PickNext()
     end
     if not id then
         return self:Stop()
     end
     if fromQueue and self.queue[1] == id then
-        table.remove(self.queue, 1)
+        takeQueued(self, 1)
     end
-    return self:Play(id)
+    return self:Play(id, offset)
 end
 
 -------------------------------------------------------------------------------
@@ -1193,68 +1269,81 @@ end
 
 --- Off air, somebody who may DJ lines songs up for the station they are
 --- about to start: they wait in the queue, and when the station begins the
---- first one goes on (see start). `first` puts the song at the head.
+--- first one goes on (see start). `first` puts the song at the head, and
+--- `position` is where in the song it is to begin (see Enqueue).
 --- Returns true and "waiting", or false and why not.
-local function lineUp(self, trackId, first)
+local function lineUp(self, trackId, first, position)
     if not self:CanDJ(self:GetRoom()) then
         return false, "offair"
     end
-    if not module("Library"):Get(trackId) then
+    local track = module("Library"):Get(trackId)
+    if not track then
         return false, "unknown"
     end
     if #self.queue >= Constants.QUEUE_LIMIT then
         return false, "full"
     end
-    table.insert(self.queue, first and 1 or #self.queue + 1, trackId)
+    addQueued(self, first and 1 or #self.queue + 1, trackId, beginFor(track, position))
     Events:Publish("BOOTH_CHANGED")
     return true, "waiting"
 end
 
 --- Adds a song to the end of the queue. With nothing playing, the queue
 --- starts right away. Off air, the song waits for the station to start
---- (true and "waiting").
-function Booth:Enqueue(trackId)
+--- (true and "waiting"). With `position` (seconds into the song) it begins
+--- there when its turn comes: at that second of a stream, at the nearest
+--- join point of a built-in song.
+function Booth:Enqueue(trackId, position)
     if not self.onAir then
-        return lineUp(self, trackId, false)
+        return lineUp(self, trackId, false, position)
     end
-    if not module("Library"):Get(trackId) then
+    local track = module("Library"):Get(trackId)
+    if not track then
         return false, "unknown"
     end
     if #self.queue >= Constants.QUEUE_LIMIT then
         return false, "full"
     end
-    self.queue[#self.queue + 1] = trackId
+    addQueued(self, #self.queue + 1, trackId, beginFor(track, position))
     if self.track == 0 then
-        return self:Play(table.remove(self.queue, 1))
+        return self:Play(takeQueued(self, 1))
     end
     self:Replan()
     return true
 end
 
 function Booth:ClearQueue()
-    self.queue = {}
+    emptyQueue(self)
     self:Replan()
 end
 
 --- Puts a song at the head of the queue, so that it plays next (a request
 --- the DJ answered with Play next). With nothing playing it starts at once.
---- Off air, it is the song the station starts with.
-function Booth:PlayNext(trackId)
+--- Off air, it is the song the station starts with. `position` as for
+--- Enqueue.
+function Booth:PlayNext(trackId, position)
     if not self.onAir then
-        return lineUp(self, trackId, true)
+        return lineUp(self, trackId, true, position)
     end
-    if not module("Library"):Get(trackId) then
+    local track = module("Library"):Get(trackId)
+    if not track then
         return false, "unknown"
     end
     if #self.queue >= Constants.QUEUE_LIMIT then
         return false, "full"
     end
-    table.insert(self.queue, 1, trackId)
+    addQueued(self, 1, trackId, beginFor(track, position))
     if self.track == 0 then
-        return self:Play(table.remove(self.queue, 1))
+        return self:Play(takeQueued(self, 1))
     end
     self:Replan()
     return true
+end
+
+--- Where the song at place `index` of the queue begins, in seconds into it
+--- (0 for its start).
+function Booth:QueuedOffset(index)
+    return offsetsOf(self)[index] or 0
 end
 
 --- A listener asked for the song `trackId`, and the DJ took it: their
@@ -1270,7 +1359,9 @@ function Booth:MoveQueued(index, delta)
     if not self.queue[index] or not self.queue[target] then
         return false
     end
+    local offsets = offsetsOf(self)
     self.queue[index], self.queue[target] = self.queue[target], self.queue[index]
+    offsets[index], offsets[target] = offsets[target], offsets[index]
     self:Replan()
     return true
 end
@@ -1280,7 +1371,7 @@ function Booth:RemoveQueued(index)
     if not self.queue[index] then
         return false
     end
-    table.remove(self.queue, index)
+    takeQueued(self, index)
     self:Replan()
     return true
 end
@@ -1293,13 +1384,17 @@ function Booth:Advance()
     if self.next ~= 0 then
         -- The announced song has started everywhere; make it the current one.
         if self.nextFromQueue and self.queue[1] == self.next then
-            table.remove(self.queue, 1)
+            takeQueued(self, 1)
         end
         remember(self, self.track)
-        self.track, self.startAt, self.duration = self.next, self.nextStartAt, self.nextDuration
-        self.offset = 0
+        -- Begun partway, the song's first second would have been that much
+        -- before it began to sound: the same song (and the same key) that
+        -- the listeners worked out from "nextOffset".
+        local offset = self.nextOffset
+        self.track, self.startAt, self.duration = self.next, self.nextStartAt - offset, self.nextDuration + offset
+        self.offset = offset
         self.lastTrack = self.track
-        self.next, self.nextFromQueue = 0, false
+        self.next, self.nextFromQueue, self.nextOffset = 0, false, 0
         -- After a crossfade this comes when the song fading in is already
         -- some way in: what follows it is never announced too late.
         planNext(self, math.ceil(module("Clock"):Now() + Constants.NEXT_LOCK))
@@ -1308,12 +1403,12 @@ function Booth:Advance()
         return
     end
     -- Nothing was announced. Something may have been queued since.
-    local id, fromQueue = self:PickNext()
+    local id, fromQueue, offset = self:PickNext()
     if id then
         if fromQueue then
-            table.remove(self.queue, 1)
+            takeQueued(self, 1)
         end
-        self:Play(id)
+        self:Play(id, offset)
         return
     end
     clearProgramme(self)
@@ -1414,14 +1509,20 @@ function Booth:GetView()
     if self.onAir and skipMode() > 0 then
         view.votes, view.voteOf = tally(self)
     end
+    -- Where a queued song begins, when not at its start (queueOffsets, by
+    -- place, and nextOffset for the song announced).
+    view.queueOffsets = {}
+    local offsets = offsetsOf(self)
     for index, id in ipairs(self.queue) do
         view.queue[index] = Library:Get(id)
         view.queueBy[index] = self.requestedBy[id]
+        view.queueOffsets[index] = offsets[index] > 0 and offsets[index] or nil
     end
     if self.next ~= 0 then
         view.next = Library:Get(self.next)
         view.nextFromQueue = self.nextFromQueue
         view.nextBy = self.requestedBy[self.next]
+        view.nextOffset = self.nextOffset > 0 and self.nextOffset or nil
     end
     return view
 end

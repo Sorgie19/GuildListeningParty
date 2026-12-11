@@ -103,13 +103,19 @@ local function buildSlots(state)
         }
     end
     if state.next ~= 0 then
+        -- A next song that is begun partway ("nextOffset") is announced as
+        -- it will be heard: when it sounds, and for how long. Its slot is
+        -- the whole song, like any other: its first second would have been
+        -- that much earlier, which is also what the programme says once the
+        -- song is the current one (so the slot, and its key, stay the same).
+        local offset = state.nextOffset or 0
         slots[#slots + 1] = {
             track = state.next,
-            startAt = state.nextStartAt,
-            duration = state.nextDuration,
-            offset = 0,
+            startAt = state.nextStartAt - offset,
+            duration = state.nextDuration + offset,
+            offset = offset,
             beginAt = state.nextStartAt,
-            key = slotKey(state.next, state.nextStartAt),
+            key = slotKey(state.next, state.nextStartAt - offset),
         }
     end
     return slots
@@ -1716,6 +1722,8 @@ function Station:GetView()
     if upcoming and upcoming ~= shown then
         -- What follows the song that is on, for the window's "Up next".
         view.nextTrack = Library:Describe(upcoming.track)
+        -- Where in it the song will begin, when not at its start.
+        view.nextOffset = (upcoming.offset or 0) > 0 and upcoming.offset or nil
         view.nextIn = view.nextIn or (upcoming.beginAt - now)
     end
     if shown then

@@ -35,6 +35,7 @@ local files = {
     "test_booth",
     "test_playlists",
     "test_seek",
+    "test_start_times",
     "test_audience",
     "test_party",
     "test_policy",

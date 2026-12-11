@@ -142,9 +142,16 @@ the path `/watch` and a `v` of 11 valid characters, or the paths
 (`/embed/videoseries` and `/embed/live_stream` are YouTube's own words, not
 videos: status 5.) Any other host, `youtube-nocookie.com` too, is no
 YouTube link (status 3). Other
-parameters (`t`, `list`, `si`, ...) are ignored: a link into a playlist is
-that one video. Nothing but the id leaves the app's own check: the app
-never fetches a pasted address as given.
+parameters (`t`, `list`, `si`, ...) are ignored by the app: a link into a
+playlist is that one video. Nothing but the id leaves the app's own check:
+the app never fetches a pasted address as given.
+
+**A time in the link** (`?t=754`, `&t=12m34s`, `start=754`; from 0.9.0) is
+read by the addon, from the text the player pasted, not by the app: the
+video then begins there for everyone, whether it is played, queued or asked
+for ([PROTOCOL.md](PROTOCOL.md), "A queued song begun partway"). A time that
+is not inside the video is left out. Nothing about it is on the bridge: a
+slot of a STATE says where it begins (`offsetS`) as it always has.
 
 What the app asks to answer RESOLVE: YouTube's oEmbed service
 (`https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=<id>`)

@@ -11,6 +11,45 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [0.9.0] - 2026-12-11
+
+### Added
+
+- **A link can start at a time.** A link to one YouTube video or SoundCloud
+  track can carry a time: YouTube's "Copy video URL at current time"
+  (`...&t=2530`), or SoundCloud's share box with "at" ticked
+  (`...#t=42:10`). Paste it on the Music page and the strip along the
+  bottom says where it starts. **Play** begins it there for everyone, and
+  **Queue** makes it begin there when its turn comes: My station and Up
+  next show "starts at 42:10" beside it. Made for long sets. Saving a link
+  keeps the track, not the time.
+- **Requests from a time.** A listener who pastes such a link and clicks
+  **Request** asks the DJ for the song from that time. The DJ sees "starts
+  at 42:10" with the request, and **Queue** or **Next** puts it on to begin
+  there. A co-DJ's link with a time works the same way, and a co-DJ who
+  takes a station over keeps the times of the queued songs.
+- **A box to jump to an exact time.** On Now Playing, the DJ of a station
+  has a small box at the foot of the song: type a time like `42:10` or
+  `1:02:30` and press Enter (or click **Jump**), and the song jumps there
+  for everyone. A SoundCloud track or a YouTube video jumps to the second;
+  a built-in song to the nearest ten seconds. Clicking the progress bar and
+  `/glp seek 42:10` work as before: the box is for when a click on the bar
+  of a two-hour set is not exact enough.
+
+### Changed
+
+- **Going back a song keeps the other one's spot.** When a DJ goes back to
+  the song before, the song that was on waits at the head of the queue, as
+  before. It now comes back where it was begun or last jumped to, not at
+  its start: a long set does not start over.
+
+### Notes
+
+- A queued song begins at its time without a hitch when everybody is on
+  this version. A listener still on an older one hears the song start at
+  its beginning for a moment, and then it jumps to where everybody else is.
+  A DJ still on an older version plays a request from its start.
+
 ## [0.8.1] - 2026-12-11
 
 ### Changed

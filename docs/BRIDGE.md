@@ -302,6 +302,11 @@ A track is identified by SoundCloud's numeric track id (6 bytes). No web
 address is ever sent to the addon, and the only one the addon sends is the
 text a player pasted (RESOLVE).
 
+A time in a pasted link (`?t=754`, `#t=12:34`) is the addon's to read, from
+that text; the app says what the link is and nothing about the time. The
+track then begins there through a slot's `offsetS`, which is as old as the
+bridge ([PROTOCOL.md](PROTOCOL.md), "A queued song begun partway").
+
 ### Addon to app
 
 | Type | Name | Fields |

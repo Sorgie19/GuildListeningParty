@@ -296,6 +296,10 @@ end
 --- name as the title;
 --- `callback(false, why)` otherwise, with why one of: "nocompanion",
 --- "notlink", "toolong", "timeout", "notfound", "unsupported", "failed".
+--- A link to one track or video with a time in it ("?t=754", "#t=12:34")
+--- gives the track an `offset`: the second it should begin at. This copy
+--- reads that from the text itself; the app is asked what the link is, as
+--- for any other.
 function Companion:Resolve(text, callback, progress)
     text = Util.Trim(type(text) == "string" and text or "")
     local youtube = namesYouTube(text)
@@ -315,7 +319,18 @@ function Companion:Resolve(text, callback, progress)
         callback(false, "noyoutube") -- an app from before it played videos
         return false
     end
-    local number = newRequest(self, "resolve", callback)
+    local offset = Util.LinkStart(text)
+    local answer = callback
+    if offset then
+        answer = function(ok, result)
+            -- Only inside the song: a time past its end says nothing.
+            if ok and type(result) == "table" and result.kind == "track" and offset < result.duration then
+                result.offset = offset
+            end
+            callback(ok, result)
+        end
+    end
+    local number = newRequest(self, "resolve", answer)
     -- `progress(count)`, if given, hears how many of a list have come so far.
     self.requests[number].progress = progress
     link():Send(char(MSG.RESOLVE, number) .. text)

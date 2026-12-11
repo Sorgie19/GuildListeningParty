@@ -231,6 +231,49 @@ function Util.ParseDuration(text)
     return hours * 3600 + minutes * 60 + seconds
 end
 
+--- Seconds from a time as a link writes it with letters: "1h2m3s", "12m34s",
+--- "90s", "2m"; nil for anything else.
+local function parseUnits(text)
+    local rest, total, any = text:lower(), 0, false
+    for _, unit in ipairs({ { "h", 3600 }, { "m", 60 }, { "s", 1 } }) do
+        local digits, after = rest:match("^(%d+)" .. unit[1] .. "(.*)$")
+        if digits then
+            total = total + tonumber(digits) * unit[2]
+            rest, any = after, true
+        end
+    end
+    if not any or rest ~= "" then
+        return nil
+    end
+    return total
+end
+
+--- Where a pasted link says to begin, in whole seconds, or nil when it names
+--- no time (or the very start, or one no song is long enough for). YouTube
+--- writes "?t=754", "&t=12m34s" or "start=754"; SoundCloud "#t=12:34".
+--- Only the text is read: nothing is looked up.
+function Util.LinkStart(text)
+    if type(text) ~= "string" then
+        return nil
+    end
+    local value
+    for _, name in ipairs({ "t", "start", "time_continue" }) do
+        value = text:match("[?&#]" .. name .. "=([%w:%.]+)")
+        if value then
+            break
+        end
+    end
+    if not value or #value > 12 then
+        return nil
+    end
+    -- "754", "12:34", "1:02:03", a fraction of a second ("754.5"), or units.
+    local seconds = Util.ParseDuration(value) or tonumber(value:match("^(%d+)%.%d+$")) or parseUnits(value)
+    if not seconds or seconds < 1 or seconds >= ns.Constants.MAX_DURATION then
+        return nil
+    end
+    return floor(seconds)
+end
+
 --- Removes characters that could break chat output or the wire format from
 --- text that originated outside the addon.
 function Util.SanitizeText(text, maxLength)

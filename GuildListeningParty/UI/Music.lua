@@ -926,7 +926,11 @@ local function buildFind(page)
     page.find:SetTextInsets(8, 26, 0, 0)
     page.find:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -14)
     page.find:SetScript("OnEnter", function(self)
-        UI.ShowTooltip(self, L.MUSIC_FIND_TITLE, { L.MUSIC_FIND_TIP_WORDS, L.MUSIC_FIND_TIP_LINK })
+        UI.ShowTooltip(
+            self,
+            L.MUSIC_FIND_TITLE,
+            { L.MUSIC_FIND_TIP_WORDS, L.MUSIC_FIND_TIP_LINK, L.MUSIC_FIND_TIP_TIME }
+        )
     end)
     page.find:SetScript("OnLeave", function()
         UI.HideTooltip()
@@ -1270,6 +1274,13 @@ local function refreshStrip(page, view, mode, target, link, station)
         text, color = L.MUSIC_APP_NEEDED, "warn"
         if searchState(view) == "app" then
             action = "app"
+        end
+    elseif link then
+        -- A link with a time in it: say that it was understood, before the
+        -- player picks what to do with it.
+        local offset = Util.LinkStart(boxText(page))
+        if offset then
+            text, color = string.format(L.MUSIC_LINK_STARTS_AT, bright(Util.FormatDuration(offset))), "textDim"
         end
     end
     if page.status then

@@ -201,13 +201,25 @@ and YouTube fight songs need the companion app. A listener who would rather keep
 station unticks "Play the station's fight music when I fight".
 
 **Starting anywhere in a song.** While you are on air and a song is on,
-**click on the progress bar** and the song jumps to that spot for everyone,
-to the nearest ten seconds. It works while the song is still counting down
-to its start, so for a long mix: click **Play** on the song, then click the
-bar where you want it to begin. By command: `/glp seek 30:00`, or
-`/glp play 7 30:00` to begin song 7 thirty minutes in. From the spot you
-pick, the song plays in ten-second pieces to its end (see
-[What it cannot do](#what-it-cannot-do)).
+**click on the progress bar** and the song jumps to that spot for everyone.
+For an exact spot, **type a time** in the box at the foot of the song on Now
+Playing, like `42:10` or `1:02:30`, and press Enter or click **Jump**. A
+SoundCloud track or a YouTube video jumps to the second; a built-in song to
+the nearest ten seconds, and from there it plays in ten-second pieces to its
+end (see [What it cannot do](#what-it-cannot-do)). It works while the song
+is still counting down to its start. By command: `/glp seek 30:00`, or
+`/glp play 7 30:00` to begin song 7 thirty minutes in.
+
+**A link that starts at a time.** A link to one YouTube video or SoundCloud
+track can carry a time: YouTube's "Copy video URL at current time"
+(`...&t=2530`), or SoundCloud's share box with "at" ticked (`...#t=42:10`).
+Paste it on the Music page and the strip along the bottom says where it
+starts. **Play** begins it there for everyone, **Queue** makes it begin
+there when its turn comes (My station shows "starts at 42:10" beside it),
+and a listener's **Request** asks the DJ for it from there. Made for long
+sets. Saving a link keeps the track, not the time. A queued song begins at
+its time without a hitch when everybody is on 0.9.0 or newer: on an older
+version it starts at its beginning for a moment, then jumps.
 
 **Playlists.** "Playlist" on My station picks one of the playlists (those
 of the song library, see [Adding songs](#adding-songs), and those saved from
@@ -284,7 +296,7 @@ can take over from whoever is.
 | `/glp crossfade 6` | DJ: seconds one SoundCloud track fades into the next (0 to 12, 0 for none) |
 | `/glp fight off`, `/glp fight boss`, `/glp fight combat`, `/glp fight playlist <name>` | DJ: fight music for your listeners' fights, and its playlist |
 | `/glp open on`, `/glp open off` | Officers: let every member DJ, or not |
-| `/glp sc <link>` | DJ: play a SoundCloud or YouTube link (a track, a video or a playlist) for everyone; also `/glp sc queue <link>`, `/glp sc save <link>`, and for your SoundCloud account `/glp sc signin`, `/glp sc signout` |
+| `/glp sc <link>` | DJ: play a SoundCloud or YouTube link (a track, a video or a playlist) for everyone; a track's or a video's link with a time in it begins there; also `/glp sc queue <link>`, `/glp sc save <link>`, and for your SoundCloud account `/glp sc signin`, `/glp sc signout` |
 | `/glp volume 50`, `/glp volume mute` | How loud SoundCloud and YouTube are for you |
 | `/glp setup` | The first-run guide again |
 | `/glp app` | The website's address, to download the companion app |
@@ -371,7 +383,8 @@ itself. A player without the app is told to start it to hear the video.
   or a playlist (`youtube.com/playlist?list=...`). The buttons beside the
   box are the same as for a SoundCloud link: **Play**, **Queue** and
   **Save**. A listener of a station that takes requests gets **Request**.
-  There is no YouTube search in the game: links are pasted.
+  There is no YouTube search in the game: links are pasted. A video's link
+  with a time in it (`&t=2530`) begins the video there.
 - **A playlist** is saved as a playlist of its videos (the first 100), to
   play through or queue. Each video has to be looked up, so a long playlist
   takes a while; the Music page counts how many it has found. Videos that

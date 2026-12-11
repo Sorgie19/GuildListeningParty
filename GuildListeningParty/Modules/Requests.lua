@@ -113,7 +113,8 @@ end
 
 --- Asks the DJ of the station heard here for a SoundCloud track that is
 --- already known: `track` has scId, title, artist and duration (a row of
---- a SoundCloud list, a saved track, or what a link turned out to be).
+--- a SoundCloud list, a saved track, or what a link turned out to be), and
+--- `offset` when the link had a time in it: where the song should begin.
 --- Returns true, the station and what was asked, or false and why not:
 --- "onair", "nostation", "closed" or "notatrack".
 function Requests:AskTrack(track)
@@ -132,11 +133,14 @@ function Requests:AskTrack(track)
         return false, "notatrack"
     end
     local title, artist = track.title or "", track.artist or ""
+    -- Where it should begin: a whole second inside the song, or its start.
+    local offset = Util.IsCount(track.offset) and track.offset < track.duration and track.offset or 0
     self.lastReq = self.lastReq % 9999999 + 1
     local asked = {
         req = self.lastReq,
         track = id,
         title = title ~= "" and title or ns.L.TRACK_UNNAMED,
+        offset = offset > 0 and offset or nil,
         at = Compat.Uptime(),
     }
     self.asked[station.key] = asked
@@ -150,6 +154,7 @@ function Requests:AskTrack(track)
         title = title,
         artist = artist,
         video = video,
+        offset = offset,
     }, station.room)
     Events:Publish("REQUESTS_CHANGED")
     return true, station, asked
@@ -227,9 +232,10 @@ end
 --- Puts a requested song on the DJ's station: queued, or (`playNext`) next.
 --- A SoundCloud track the DJ has not saved is saved first, and taken out
 --- again when it could not go on; one the DJ has is left as the DJ saved it.
+--- With `offset` the song begins that many seconds in when its turn comes.
 --- Returns its entry, or nil and why not ("cratefull", "unknown", or the
 --- queue's reason).
-local function putOn(track, title, artist, duration, playNext, video)
+local function putOn(track, title, artist, duration, playNext, video, offset)
     local Booth, Library = module("Booth"), module("Library")
     local entry = Library:Get(track)
     local saved = false
@@ -248,9 +254,9 @@ local function putOn(track, title, artist, duration, playNext, video)
     end
     local ok, refused
     if playNext then
-        ok, refused = Booth:PlayNext(entry.id)
+        ok, refused = Booth:PlayNext(entry.id, offset)
     else
-        ok, refused = Booth:Enqueue(entry.id)
+        ok, refused = Booth:Enqueue(entry.id, offset)
     end
     if not ok then
         if saved then
@@ -264,7 +270,15 @@ end
 local function fromCrew(self, senderKey, message)
     local Booth = module("Booth")
     local name = module("Roster"):Display(senderKey)
-    local entry = putOn(message.track, message.title, message.artist, message.duration, message.playNext, message.video)
+    local entry = putOn(
+        message.track,
+        message.title,
+        message.artist,
+        message.duration,
+        message.playNext,
+        message.video,
+        message.offset
+    )
     if not entry then
         -- Not a song this copy has, or the queue is full. No answer: a
         -- co-DJ sending song after song would only fill the channel with
@@ -273,7 +287,7 @@ local function fromCrew(self, senderKey, message)
         return
     end
     Booth:NoteRequested(entry.id, name)
-    say(ns.L.CREW_MSG_QUEUED, name, entry.title)
+    say(ns.L.CREW_MSG_QUEUED, name, ns.SlashCommands.TitleFrom(entry.title, message.offset))
     local outcome = message.playNext and "next" or "queued"
     module("Comm"):SendDecision({
         station = Booth.station,
@@ -317,6 +331,7 @@ function Requests:OnRequest(senderKey, message, room)
                 title = message.title,
                 artist = message.artist,
                 video = message.video ~= "" and message.video or nil,
+                offset = (message.offset or 0) > 0 and message.offset or nil,
                 name = module("Roster"):Display(senderKey),
                 at = Compat.Uptime(),
             }
@@ -340,6 +355,8 @@ function Requests:OnRequest(senderKey, message, room)
         title = message.title,
         artist = message.artist,
         video = message.video ~= "" and message.video or nil,
+        -- Where the listener asked for it to begin (a link with a time).
+        offset = (message.offset or 0) > 0 and message.offset or nil,
         name = name,
         at = Compat.Uptime(),
     }
@@ -352,7 +369,7 @@ function Requests:OnRequest(senderKey, message, room)
     local now = Compat.Uptime()
     if not self.lastNoticeAt or now - self.lastNoticeAt >= Constants.REQUEST_NOTICE_INTERVAL then
         self.lastNoticeAt = now
-        say(ns.L.REQUEST_MSG_ARRIVED, name, message.title)
+        say(ns.L.REQUEST_MSG_ARRIVED, name, ns.SlashCommands.TitleFrom(message.title, message.offset))
     end
     Events:Publish("REQUESTS_CHANGED")
 end
@@ -415,8 +432,15 @@ function Requests:Answer(requesterKey, outcome)
         return false, "unknown"
     end
     if outcome ~= "declined" then
-        local entry, why =
-            putOn(request.track, request.title, request.artist, request.duration, outcome == "next", request.video)
+        local entry, why = putOn(
+            request.track,
+            request.title,
+            request.artist,
+            request.duration,
+            outcome == "next",
+            request.video,
+            request.offset
+        )
         if not entry then
             return false, why
         end

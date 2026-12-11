@@ -54,12 +54,13 @@ SoundCloud and YouTube need the free **companion app** for Windows, which plays 
 - **Invite**: Invite guild and Invite party (or /glp invite) post one line in chat, as you, asking people to come and listen. Only when you click, at most once a minute.
 - **Global stations**: play a station for everybody with the addon and the companion app, whatever their guild or realm. When your party and guild are quiet you hear the busiest one, or pick one on the Stations page. DJs need to be signed in to SoundCloud.
 - **YouTube videos**: paste a video's link, or a playlist's (its first 100 videos), and Play, Queue or Save it. Saved videos are marked YT under Saved tracks. A video does not crossfade, and some videos cannot be played outside YouTube.
-- **Song requests**: listeners click a SoundCloud track, or paste a SoundCloud or YouTube link and click Request; the DJ queues it, plays it next or declines.
+- **Links that start at a time**: paste a YouTube or SoundCloud link with a time in it (YouTube's "Copy video URL at current time") and the song begins there, played or queued. Made for long sets.
+- **Song requests**: listeners click a SoundCloud track, or paste a SoundCloud or YouTube link and click Request; the DJ queues it, plays it next or declines. A link with a time in it asks for the song from that time.
 - **Co-DJs**: up to three per station; they queue, skip and answer requests, and take the station over when the DJ leaves.
 - **Vote to skip**: the DJ decides whether listeners can vote a song off (half or two-thirds).
 - **Crossfade**: SoundCloud songs blend into each other over up to twelve seconds.
 - **Fight music**: the DJ picks a fight playlist, which can hold videos too; when you pull a boss (or any fight), your game switches to it and back to the station afterwards.
-- **Now Playing**: the song, a progress bar the DJ can click to jump anywhere, your own volume slider and mute, what is up next and who else is listening. When you hear nothing, one line says why, with the button that fixes it.
+- **Now Playing**: the song, a progress bar the DJ can click to jump anywhere (or a box to type an exact time into), your own volume slider and mute, what is up next and who else is listening. When you hear nothing, one line says why, with the button that fixes it.
 - **Music**: one box to search your songs and SoundCloud, or paste a SoundCloud or YouTube link; Queue or Play on every song's row.
 - **Settings**: five short sections (Listening, DJ, SoundCloud, Tools, Built-in songs), with nothing to scroll.
 - **Mini player**: a small bar showing the station, the song and how many are listening. Drag it anywhere.

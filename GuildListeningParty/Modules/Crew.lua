@@ -120,16 +120,18 @@ local function upnext()
         local skip = index == 1 and Booth.nextFromQueue and Booth.next == id
         local track = Library:Get(id)
         if not skip and track and #entries < Constants.UPNEXT_LIMIT then
-            entries[#entries + 1] = { track = id, duration = track.seconds }
+            -- `offset`: where in the song it begins, when not at its start.
+            entries[#entries + 1] = { track = id, duration = track.seconds, offset = Booth:QueuedOffset(index) }
         end
     end
     return entries
 end
 
+--- The queue in a few characters, to tell whether it changed.
 local function upnextText(entries)
     local parts = {}
     for index, entry in ipairs(entries) do
-        parts[index] = entry.track .. ":" .. entry.duration
+        parts[index] = entry.track .. ":" .. entry.duration .. ":" .. (entry.offset or 0)
     end
     return table.concat(parts, ",")
 end
@@ -368,6 +370,15 @@ function Crew:OnUpnext(senderKey, message, room)
     for track, duration in message.tracks:gmatch("(%d+):(%d+)") do
         entries[#entries + 1] = { track = tonumber(track), duration = tonumber(duration) }
     end
+    -- Where those of them begin that do not begin at their start: by their
+    -- place in the list. One that is not inside its song says nothing.
+    for place, seconds in (message.offsets or ""):gmatch("(%d+):(%d+)") do
+        local entry = entries[tonumber(place)]
+        local offset = tonumber(seconds)
+        if entry and offset < entry.duration then
+            entry.offset = offset
+        end
+    end
     station.upnext, station.upRev = entries, message.rev
     Events:Publish("STATION_CHANGED")
 end
@@ -383,9 +394,9 @@ function Crew:IsCoDJ(station)
 end
 
 --- A co-DJ puts a song on the station heard here: at the end of its queue,
---- or (`playNext`) to be played next. Returns true, or false and why:
---- "notcrew", "unknown".
-function Crew:Ask(trackId, playNext)
+--- or (`playNext`) to be played next; with `position`, to begin that many
+--- seconds into it. Returns true, or false and why: "notcrew", "unknown".
+function Crew:Ask(trackId, playNext, position)
     local station = module("Station"):GetSession()
     if not self:IsCoDJ(station) then
         return false, "notcrew"
@@ -393,6 +404,10 @@ function Crew:Ask(trackId, playNext)
     local track = module("Library"):Get(trackId)
     if not track then
         return false, "unknown"
+    end
+    local offset = 0
+    if type(position) == "number" and position > 0 then
+        offset = module("Library"):SeekPoint(track, position) or 0
     end
     local Requests = module("Requests")
     Requests.lastReq = Requests.lastReq % 9999999 + 1
@@ -409,6 +424,7 @@ function Crew:Ask(trackId, playNext)
         artist = track.artist or "",
         playNext = playNext == true,
         video = track.video, -- a YouTube video goes with its id
+        offset = offset,
     }, station.room, true)
     return true
 end

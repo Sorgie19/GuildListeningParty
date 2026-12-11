@@ -66,6 +66,16 @@ function kinds.duration(text)
     return integer(text, 5, Constants.MAX_DURATION)
 end
 
+-- Where in a song it is to begin, in whole seconds. Empty is its start (and
+-- 0 is written as empty), so that a message without one is byte for byte
+-- what it was before there were any.
+function kinds.start(text)
+    if text == "" then
+        return 0
+    end
+    return integer(text, 5, Constants.MAX_DURATION)
+end
+
 -- Text one player says to the others, shown and never run: no control
 -- characters, no separator, and not the character that starts a UI escape.
 local function words(text, maxLength, mayBeEmpty)
@@ -204,6 +214,30 @@ function kinds.upnext(text)
     return text
 end
 
+-- Where the queued songs of an UPNEXT begin, for those that do not begin at
+-- their start: "<place>:<seconds>" separated by ",", the place counted from
+-- 1 in the list; empty when every one begins at its start.
+function kinds.starts(text)
+    if text == "" then
+        return text
+    end
+    local count = 0
+    for place, seconds in (text .. ","):gmatch("([^,:]*):([^,]*),") do
+        count = count + 1
+        local at = integer(place, 1, Constants.UPNEXT_LIMIT) or 0
+        local valid = at >= 1 and (integer(seconds, 5, Constants.MAX_DURATION) or 0) >= 1
+        if count > Constants.UPNEXT_LIMIT or not valid then
+            return nil
+        end
+    end
+    -- Everything has to have been read as pairs.
+    local _, commas = text:gsub(",", "")
+    if count ~= commas + 1 then
+        return nil
+    end
+    return text
+end
+
 -- A song of a programme: "<track>:<startAt>", what a vote to skip names.
 function kinds.slot(text)
     if #text > Constants.SLOT_KEY_LENGTH or not text:find("^%d+:%d+$") then
@@ -246,6 +280,12 @@ local SCHEMAS = {
         -- newcomer picks the busiest station by, before the listeners have
         -- spoken to it themselves.
         { "listeners", "listeners", 0 },
+        -- Where in the next song it will begin, when not at its start (a
+        -- queued song with a time to begin at). With it, `nextStartAt` is
+        -- when the song begins to sound and `nextDuration` how long it is
+        -- heard from there: both true for a copy that does not read this
+        -- field, which plays the song's opening until it is the current one.
+        { "nextOffset", "start", 0 },
     },
     [MSG.END] = {
         { "station", "time" },
@@ -288,6 +328,8 @@ local SCHEMAS = {
         { "playNext", "bit", false },
         -- The id of a YouTube video that is asked for.
         { "video", "video", "" },
+        -- Where in the song it should begin (a link with a time in it).
+        { "offset", "start", 0 },
     },
     [MSG.DECISION] = {
         { "station", "time" },
@@ -311,6 +353,8 @@ local SCHEMAS = {
         { "station", "time" },
         { "rev", "count" },
         { "tracks", "upnext" },
+        -- Where those of them begin that do not begin at their start.
+        { "offsets", "starts", "" },
     },
     [MSG.FIGHT] = {
         { "station", "time" },
@@ -356,12 +400,16 @@ local function write(kind, value)
         or kind == "slot"
         or kind == "crew"
         or kind == "upnext"
+        or kind == "starts"
         or kind == "video"
     then
         if type(value) ~= "string" then
             return nil
         end
         return value
+    end
+    if kind == "start" and value == 0 then
+        return "" -- a song's start says nothing (see kinds.start)
     end
     if not Util.IsCount(value) then
         return nil
@@ -377,19 +425,25 @@ local function programmeIsSane(message)
         return false
     end
     if message.track == 0 then
-        return message.startAt == 0 and message.duration == 0 and message.next == 0 and message.offset == 0
+        return message.startAt == 0
+            and message.duration == 0
+            and message.next == 0
+            and message.offset == 0
+            and message.nextOffset == 0
     end
     if message.startAt < 1 or message.duration < 1 or message.offset >= message.duration then
         return false
     end
     if message.next == 0 then
-        return message.nextStartAt == 0 and message.nextDuration == 0
+        return message.nextStartAt == 0 and message.nextDuration == 0 and message.nextOffset == 0
     end
     -- The next song starts after the current one is over, or overlaps its
-    -- end by at most the crossfade (and never before it has begun).
+    -- end by at most the crossfade (and never before it has begun). Begun
+    -- partway, it is still no longer than a song may be.
     return message.nextDuration >= 1
         and message.nextStartAt >= message.startAt + message.duration - message.crossfade
         and message.nextStartAt > message.startAt + message.offset
+        and message.nextOffset + message.nextDuration <= Constants.MAX_DURATION
 end
 
 --- Builds the text of a message from a table of field values. Returns nil
@@ -497,6 +551,9 @@ function Comm.Decode(text)
         -- A song: a listener's request is for a SoundCloud track (the DJ
         -- checks that); a co-DJ may queue a built-in song as well.
         return nil, "bad_value"
+    end
+    if messageType == MSG.REQUEST and message.offset >= message.duration then
+        return nil, "bad_value" -- a beginning that is not inside the song
     end
     return message
 end
@@ -842,13 +899,22 @@ function Comm:SendCrew(station, rev, keys, room, ahead)
     return self:Queue(MSG.CREW, Comm.Encode(MSG.CREW, values), room)
 end
 
---- The songs queued on the host's station: a list of { track, duration }.
+--- The songs queued on the host's station: a list of { track, duration,
+--- offset }, the last for a song that does not begin at its start.
 function Comm:SendUpnext(station, rev, entries, room)
-    local parts = {}
+    local parts, offsets = {}, {}
     for index, entry in ipairs(entries) do
         parts[index] = string.format("%.0f:%.0f", entry.track, entry.duration)
+        if (entry.offset or 0) > 0 then
+            offsets[#offsets + 1] = string.format("%d:%.0f", index, entry.offset)
+        end
     end
-    local values = { station = station, rev = rev, tracks = table.concat(parts, ",") }
+    local values = {
+        station = station,
+        rev = rev,
+        tracks = table.concat(parts, ","),
+        offsets = table.concat(offsets, ","),
+    }
     return self:Queue(MSG.UPNEXT, Comm.Encode(MSG.UPNEXT, values), room)
 end
 

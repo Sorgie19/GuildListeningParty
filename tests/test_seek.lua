@@ -687,7 +687,7 @@ T.describe("Seek: the window", function()
         ctx:Module("Booth"):Play(1)
         ctx.wow:Advance(6)
         T.truthy(page.now.seek:IsShown())
-        T.equal(page.now.hint:GetText(), "DJ: click the bar to jump to another spot")
+        T.equal(page.now.hint:GetText(), "DJ: click the bar or type a time to jump for everyone")
 
         pointAt(ctx, 0.5) -- half of 100.4 s is 50.2 s
         page.now.seek:Click()

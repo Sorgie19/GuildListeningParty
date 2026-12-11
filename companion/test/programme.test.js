@@ -143,6 +143,34 @@ test('a slot that begins partway is started at its beginning and moved to its of
   assert.ok(seek[1] >= 30000 && seek[1] <= 30100, `moved to its offset, got ${seek[1]}`);
 });
 
+test('a queued song with a time to begin at follows the current one, begins there, and is left alone when it is the current slot', () => {
+  const r = rig();
+  const current = slot(r, 1, -10000, 12); // two seconds left
+  // It begins in three seconds, 2530 s into it: its first second would have
+  // been that much earlier (the addon's docs/PROTOCOL.md, "nextOffset").
+  const next = { track: 2, startAtMs: r.realm() + 3000 - 2530000, durationS: 7200, offsetS: 2530 };
+  r.programme.setState({ current, next, muted: false, volume: 80 });
+  assert.deepEqual(r.calls[1][0], ['load', 2], 'loaded ahead of time');
+  r.event(0, 'ready', 1, { durationMs: 12000 });
+  r.event(1, 'ready', 2, { durationMs: 7200000 });
+  r.event(0, 'play', 1);
+  r.advance(2000);
+  assert.equal(r.count(1, 'play'), 0, 'not before its beginning, though its first second is long past');
+  r.advance(900); // 100 ms before its beginning
+  assert.equal(r.count(1, 'play'), 1);
+  r.event(1, 'play', 2);
+  const seek = r.last(1, 'seekTo');
+  assert.ok(seek[1] >= 2530000 && seek[1] <= 2530300, `moved to where it begins, got ${seek[1]}`);
+  assert.equal(r.status().track, 2);
+  // The DJ's copy now says the same song as the current one: the same slot
+  // (same track, same startAtMs), so there is nothing to start over.
+  r.advance(500);
+  const before = r.calls[1].length;
+  r.programme.setState({ current: next, next: null, muted: false, volume: 80 });
+  assert.deepEqual(r.calls[1].slice(before).filter((call) => call[0] !== 'setVolume'), [], 'the deck plays on');
+  assert.equal(r.status().track, 2);
+});
+
 test('what is no longer in the newest STATE stops; what still is, is left undisturbed', () => {
   const r = rig();
   const a = slot(r, 1, -5000, 300);

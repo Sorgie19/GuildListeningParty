@@ -53,6 +53,11 @@ L.CMD_MSG_SONGS = "%d song(s) in the library:"
 L.CMD_MSG_SONG_NOT_FOUND = "No song matches that. Type /glp songs for the list."
 L.CMD_MSG_SONG_AMBIGUOUS = "More than one song matches that. Use its number from /glp songs."
 L.CMD_MSG_QUEUED = "Queued: %s"
+-- A song that does not begin at its start (a link with a time in it): added
+-- to its title in a chat line, and beside it in a list.
+L.STARTS_AT_SUFFIX = "(starts at %s)"
+L.STARTS_AT = "starts at %s"
+L.CMD_MSG_PLAY_FROM = "Playing %s from %s for everyone."
 L.CMD_MSG_LINED_UP = "Lined up: %s. It plays when you start your station."
 L.CMD_MSG_LINED_UP_COUNT = "Lined up %d track(s). They play when you start your station."
 L.BOOTH_CONFIRM_START_WITH = "You are off air. Start your station (%s) and play %s?"
@@ -269,7 +274,16 @@ L.HINT_OFF_AIR = "You will hear the station when a DJ goes on air."
 L.HINT_IDLE = "The DJ is on air; the next song has not started yet."
 L.HINT_STARTING = "Starts in %d s"
 L.HINT_STARTING_AT = "Starts at %s in %d s"
-L.HINT_SEEK = "DJ: click the bar to jump to another spot"
+L.HINT_SEEK = "DJ: click the bar or type a time to jump for everyone"
+-- The DJ's box for a time to jump to, at the foot of the song.
+L.JUMP_HINT = "mm:ss"
+L.JUMP_GO = "Jump"
+L.JUMP_TIP_TITLE = "Jump to a time"
+L.JUMP_TIP =
+    "Type where the song should be and press Enter: minutes:seconds (42:10), hours:minutes:seconds (1:02:30) or seconds. It jumps there for everyone listening."
+L.JUMP_TIP_BUILTIN = "A song that comes with the addon jumps to the nearest ten seconds."
+L.JUMP_MSG_BAD = "Type a time like 42:10 or 1:02:30."
+L.JUMP_MSG_PAST_END = "That is past the end of the song, which is %s long."
 L.SEEK_TIP_TITLE = "Jump to a spot"
 L.SEEK_TIP =
     "Click anywhere on the bar and the song jumps there for everyone, to the nearest ten seconds. From there it plays in ten-second pieces to its end."
@@ -620,6 +634,10 @@ L.MUSIC_FIND_TIP_WORDS =
     "Type part of a title or an artist: the list below narrows as you type. Press Enter to search SoundCloud for it."
 L.MUSIC_FIND_TIP_LINK =
     "Or paste a link with Ctrl+V. SoundCloud: a track, a playlist, or somebody's profile (everything they liked, as a playlist). YouTube: a video or a playlist."
+L.MUSIC_FIND_TIP_TIME =
+    'A link to one track or video with a time in it (YouTube\'s "Copy video URL at current time", SoundCloud\'s share "at" a time) begins at that time.'
+-- On the strip while such a link is in the box.
+L.MUSIC_LINK_STARTS_AT = "This link starts at %s: that is where it will begin."
 L.MUSIC_CLEAR = "Clear"
 L.MUSIC_CLEAR_TIP = "Empties the box and shows the whole list again."
 L.MUSIC_SIGN_IN_TO_SEARCH = "Sign in to search"
