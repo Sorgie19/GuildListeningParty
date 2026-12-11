@@ -261,6 +261,34 @@ test('refusals from the site become GSTATUS results', async (t) => {
   }
 });
 
+test('a full room: the addon is told once and the site is not asked again; an older addon hears that its station ended', async (t) => {
+  const cases = [
+    ['0.8.1', GLOBAL.FULL],
+    ['1.0.0', GLOBAL.FULL],
+    ['0.8.0', GLOBAL.ENDED],
+    ['0.6.0', GLOBAL.ENDED],
+    [null, GLOBAL.ENDED],
+  ];
+  for (const [addonVersion, result] of cases) {
+    await t.test(`addon ${addonVersion}`, async () => {
+      // 404 is what the site answers; the word decides, whatever the status.
+      for (const status of [404, 503]) {
+        const site = fakeSite({ 'POST /api/global/publish': () => ({ status, body: { error: 'full' } }) });
+        const { global, timers } = room(site);
+        const link = fakeLink();
+        link.addonVersion = addonVersion;
+        global.publish(link, STATE);
+        global.publish(link, TRACK); // waits behind the STATE, and goes nowhere
+        await settle();
+        await settle();
+        assert.deepEqual(link.of('GSTATUS').map((message) => message.result), [result]);
+        assert.equal(site.requests.length, 1);
+        assert.equal(timers.count, 0, 'nothing is tried again');
+      }
+    });
+  }
+});
+
 test('an expired token is refreshed once; signed out means GSTATUS 1 and nothing more is sent', async () => {
   const site = fakeSite({
     'POST /api/global/publish': (request) =>

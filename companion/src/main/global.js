@@ -20,6 +20,7 @@
 
 const crypto = require('node:crypto');
 const { encodeDown, sanitizeText, validSender, GLOBAL, REPORT_REASONS, MAX_STATION_TEXT, MAX_STATION, MAX_DJ_BYTES } = require('./messages');
+const { compareVersions } = require('./addon');
 
 // How often the followed station is asked for.
 const POLL_MS = 5000;
@@ -32,6 +33,11 @@ const RETRY_MS = 5000;
 const MAX_MESSAGES = 16;
 const MAX_TRACKS_SEEN = 16;
 const MAX_STATIONS = 50;
+// Addons newer than this know GSTATUS 8 (the global stations are full). An
+// older one, still running in a game that was not restarted since the app
+// updated it, is told ENDED instead: it goes off air too, with the nearest
+// words it has.
+const FULL_UNKNOWN_UP_TO = '0.8.0';
 // What is published, and what is handed to the addon.
 const PUBLISHED = new Set(['S', 'T', 'U', 'F', 'E']);
 const FORWARDED = new Set(['S', 'T', 'U', 'F', 'E']);
@@ -216,7 +222,15 @@ class GlobalRoom {
         out.live = null;
       }
     }
-    this._setStatus(link, item.station, outcome.result, outcome.listeners);
+    this._setStatus(link, item.station, this._resultFor(link, outcome.result), outcome.listeners);
+  }
+
+  /** `result` as the addon on this link can read it (see FULL_UNKNOWN_UP_TO). */
+  _resultFor(link, result) {
+    if (result === GLOBAL.FULL && compareVersions(link.addonVersion, FULL_UNKNOWN_UP_TO) !== 1) {
+      return GLOBAL.ENDED;
+    }
+    return result;
   }
 
   async _publishOne(item) {
@@ -241,6 +255,11 @@ class GlobalRoom {
       return { result: GLOBAL.OFFLINE, retry: true };
     }
     const error = reply.data.error;
+    if (reply.status !== 200 && error === 'full') {
+      // As many global stations are on air as the site lets be: this one is
+      // not listed, and asking again at once would not change that.
+      return { result: GLOBAL.FULL, clear: true };
+    }
     switch (reply.status) {
       case 200:
         return { result: GLOBAL.LISTED, listeners: reply.data.listeners };

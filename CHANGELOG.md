@@ -11,6 +11,21 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [0.8.1] - 2026-12-11
+
+### Changed
+
+- **Global stations: at most 50 on air at once.** The list shows 50, so a
+  station beyond that could not be found by anybody. When all the places
+  are taken, a new global station does not start, and the game says so:
+  try again in a few minutes, or play for your guild or party. A station
+  that is on air keeps its place. Guild and party stations are not counted.
+- **Global stations ask the website's database far less often**, so that
+  more of them fit. Two things you may notice: a global station's listener
+  count catches up every half minute instead of at once, and a station
+  that has just started or ended can take up to a minute to show on, or go
+  from, the Stations page. The music itself is as quick as before.
+
 ## [0.8.0] - 2026-12-09
 
 ### Added
@@ -455,6 +470,7 @@ The first public release, with SoundCloud.
   DJ's queue and playlists, open decks for officers, and a list of who is
   listening.
 
+[0.8.1]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.8.1
 [0.8.0]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.8.0
 [0.7.1]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.7.1
 [0.7.0]: https://github.com/Sorgie19/GuildListeningParty/releases/tag/v0.7.0

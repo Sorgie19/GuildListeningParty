@@ -51,12 +51,49 @@ Everything about a station expires by itself: a station not published for
 **90 s** is gone (the DJ's copy repeats its programme every 30 s), a listener
 not heard for **150 s** is no longer counted (listeners speak every 60 s).
 
+**What it costs.** Upstash bills every command (the free plan has 500,000 a
+month), so the site sends as few as it can. A station is one record: its
+DJ, its STATE, the names of its 8 newest tracks, its UPNEXT and FIGHT, and
+how many listened when its DJ last sent a STATE.
+
+| What happens | Commands |
+| --- | --- |
+| A listener's app reads its station (every 5 s, shared by the CDN for 4 s) | 1 |
+| The list is read (shared by the CDN for 30 s) | 2, however many stations |
+| A DJ's STATE that changes nothing (every 30 s) | 3 |
+| A TRACK, UPNEXT or FIGHT | 2 |
+| A listener says it listens (every 60 s) | 2 |
+| A new station | about 10, once |
+
+Three things follow from that:
+
+- **Listeners are counted when the DJ's next STATE arrives.** The number in
+  the list, in a station's answer and in the STATE it serves is the one of
+  that moment: at most 30 s old. The answer to a publish carries the count
+  of that moment (a STATE's) or of the last STATE (the others').
+- **A running copy of the site remembers a little** (`src/global/memory.ts`
+  in the site repository): who a token belongs to, the stored words of the
+  name check (for a minute), which stations it saw on air (for a minute),
+  and the requests it counted for the limits. Each copy starts empty and
+  reads again what it does not have, so nothing depends on it; but a limit
+  is a limit per copy, and a word added by the admin route reaches the
+  other copies within a minute.
+- **Whether a DJ is banned, a number was ended, or the room is full is
+  asked when a station starts**, not at every message: the admin route ends
+  the station of a DJ it bans, and a station that is on air has passed all
+  three.
+
+Until 2026-12-10 a station's track names, UPNEXT and FIGHT were kept beside
+its record. A station on air across that change has them read into its
+record at its DJ's next message.
+
 ### Who the DJ is
 
 Publishing carries the DJ's SoundCloud access token
 (`Authorization: OAuth <token>`). The site asks SoundCloud who that is
 (`GET https://api.soundcloud.com/me`) and keeps the answer for 10 minutes
-under a SHA-256 of the token; the token itself is never stored or logged.
+under a SHA-256 of the token (a running copy of the site may go on using it
+for a minute longer); the token itself is never stored or logged.
 The DJ is then:
 
 - `sender`: `sc` and their SoundCloud user number, e.g. `sc123456`: the key
@@ -89,6 +126,17 @@ A STATE:
 - One station per DJ: a STATE with a new number from the same DJ ends their
   older station. A number another DJ's live station has is `taken` (409):
   the DJ's copy takes a new one.
+- **At most 50 stations at once** (the website's rule, since 2026-12-11;
+  the list shows 50, so more could not be found by anybody). A STATE that
+  would start another is refused with 404 `full`. A station on air keeps its place, also when its
+  DJ starts again under a new number; a place opens when a station ends or
+  is not heard from for 90 s. The environment variable
+  `GLOBAL_MAX_STATIONS` on the website's Vercel project sets another number
+  (0 lets no new station start; redeploy after changing it). The count is
+  not exact to the station: two that start in the same moment may both get
+  in. The status is 404 because a companion app up to 0.8.0 knows no `full`:
+  on a 404 it takes its station off air once, where on another status it
+  would ask again every 5 s.
 - `rev` lower than the one kept is ignored (answered `ok`).
 - A number the admin route ended (or the station of a DJ it banned) is
   refused for 24 h with 404 `ended`, so that the DJ's next heartbeat does
@@ -112,16 +160,17 @@ slurs (`src/global/words.ts`, kept base64-encoded) or from the stored list
 
 | Route | Answer |
 | --- | --- |
-| `GET /api/global/stations` | `{ "stations": [ { "id", "sender", "dj", "name", "listeners", "track", "title", "artist", "startAt", "duration" } ] }`: the live stations, at most 50, most listeners first, then the oldest. `track` is the song on now as the programme numbers it (0 for none), with its `title` and `artist` when known (else empty); `startAt` and `duration` as in the STATE. Cached by Vercel's CDN: `cache-control: public, max-age=0, s-maxage=5, stale-while-revalidate=5` |
-| `GET /api/global/stations/<id>` | `{ "id", "sender", "dj", "listeners", "messages": [ "<text>", ... ] }`: what a listener's copy needs, as station-protocol texts in this order: the STATE, the TRACKs of its current and next song (when known), the UPNEXT, the FIGHT (when any). 404 `ended` when it is not live. `cache-control: public, max-age=0, s-maxage=2, stale-while-revalidate=2` |
-| `POST /api/global/publish` | Header `Authorization: OAuth <SoundCloud token>`, body `{ "text": "<message>" }`. 200 `{ "ok": true, "station", "listeners" }`. Refusals: 401 `signin` (no token, or SoundCloud does not know it), 403 `banned`, 409 `taken`, 422 `name` or `invalid`, 404 `ended` (a TRACK, UPNEXT, FIGHT or END for a station that is not the DJ's live one), 429 `rate` |
-| `POST /api/global/listen` | Body `{ "station", "listener", "on" }`: `listener` is the app's own random id, 16 to 64 of `A-Z a-z 0-9 _ -`; `on` true or false. 200 `{ "ok": true, "listeners" }`, 404 `ended`, 429 `rate` |
+| `GET /api/global/stations` | `{ "stations": [ { "id", "sender", "dj", "name", "listeners", "track", "title", "artist", "startAt", "duration" } ] }`: the live stations, at most 50, most listeners first, then the oldest. `track` is the song on now as the programme numbers it (0 for none), with its `title` and `artist` when known (else empty); `startAt` and `duration` as in the STATE. `listeners` as counted at the DJ's last STATE. Cached by Vercel's CDN: `cache-control: public, max-age=0, s-maxage=30, stale-while-revalidate=30`, so a station shows up, or goes, up to a minute late |
+| `GET /api/global/stations/<id>` | `{ "id", "sender", "dj", "listeners", "messages": [ "<text>", ... ] }`: what a listener's copy needs, as station-protocol texts in this order: the STATE, the TRACKs of its current and next song (when known), the UPNEXT, the FIGHT (when any). 404 `ended` when it is not live. `cache-control: public, max-age=0, s-maxage=4`: at most 4 s old, and never served stale, so a change of programme reaches a listener's app within 9 s (4 s here, 5 s between its questions) |
+| `POST /api/global/publish` | Header `Authorization: OAuth <SoundCloud token>`, body `{ "text": "<message>" }`. 200 `{ "ok": true, "station", "listeners" }`. Refusals: 401 `signin` (no token, or SoundCloud does not know it), 403 `banned`, 409 `taken`, 422 `name` or `invalid`, 404 `ended` (a TRACK, UPNEXT, FIGHT or END for a station that is not the DJ's live one), 404 `full` (a STATE that would start a station when 50 are on air), 429 `rate` |
+| `POST /api/global/listen` | Body `{ "station", "listener", "on" }`: `listener` is the app's own random id, 16 to 64 of `A-Z a-z 0-9 _ -`; `on` true or false. 200 `{ "ok": true }` (until 2026-12-10 also `"listeners"`, which no app read), 404 `ended`, 429 `rate`. A listener is counted until 150 s after it was last heard, or until its app says `on` false: the addon says that for the station before when the player goes to another, so nobody is counted twice for long |
 | `POST /api/global/report` | Body `{ "station", "listener", "reason" }`, `reason` one of `name`, `music`, `spam`, `other`. Kept with what the station was (its sender, DJ name, station name, current title) and the time. 200 `{ "ok": true }`, 404 `ended`, 429 `rate` |
 | `POST /api/global/admin` | Header `Authorization: Bearer <GLOBAL_ADMIN_TOKEN>` (an environment variable; without it the route is 404). Body `{ "action": ... }`: `reports` (the newest 100), `stations` (all live, with their sender), `ban` / `unban` with `sender` (a banned DJ's station ends at once), `bans`, `end` with `station`, `word` / `unword` with `word` (the stored list of the name check) |
 
-Limits (per minute, counted in Redis): publish 60 per DJ; listen 30 per
-address; report 5 per address. Station ids in routes are digits only, at
-most 10 digits.
+Limits (per minute): publish 60 per DJ and listen 30 per address, each
+counted by a running copy of the site in its own memory; report 5 per
+address, counted in Redis. Station ids in routes are digits only, at most 10
+digits.
 
 Bodies are at most 2,048 bytes. Nothing is logged but counts.
 
@@ -164,7 +213,9 @@ GSTATUS `result`: 0 on the list, 1 not signed in to SoundCloud, 2 the site
 refused the station's name, 3 the number is taken (take a new one), 4 the
 player may not DJ global stations (banned), 5 the site cannot be reached
 (the app keeps trying), 6 the site ended the station, 7 too many changes
-(the app keeps trying).
+(the app keeps trying), 8 as many global stations are on air as the site
+lets be (from 0.8.1; the app does not try again, and tells an addon up to
+0.8.0, which does not know 8, result 6 instead).
 
 ITEMS `G` line, one per station, most listeners first:
 
@@ -238,7 +289,8 @@ after 75 s the addon takes the DJ for gone, as it would in the guild.
   button is Start my station, as for any station. Possible when the app
   carries the global room and is signed in to SoundCloud; it starts at once
   (there is no air to check). Requests, vote to skip and co-DJs are off.
-  GSTATUS 3 renumbers the station; 1, 4 and 6 take it off air; 2 puts the
+  GSTATUS 3 renumbers the station; 1, 4, 6 and 8 take it off air (8 with
+  "as many global stations are on air as there is room for"); 2 puts the
   default name back (and takes it off air when it was the default name
   already). The app gone, or the player signed out, takes it off air too.
 - A player who picked the global room but is not signed in gets no Start my

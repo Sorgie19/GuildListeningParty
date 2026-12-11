@@ -59,7 +59,7 @@ const ITEMS = Object.freeze({ OK: 0, NOT_SIGNED_IN: 1, FAILED: 2, MORE: 3 });
 const LIST = Object.freeze({ PLAYLISTS: 1, LIKES: 2, UPLOADS: 3, PLAYLIST_TRACKS: 4, FOLLOWING: 5 });
 const ACCESS = Object.freeze({ PLAYABLE: 0, PREVIEW: 1, BLOCKED: 2 });
 // GSTATUS: how publishing the player's own global station goes (docs/GLOBAL.md).
-const GLOBAL = Object.freeze({ LISTED: 0, SIGNIN: 1, NAME: 2, TAKEN: 3, BANNED: 4, OFFLINE: 5, ENDED: 6, RATE: 7 });
+const GLOBAL = Object.freeze({ LISTED: 0, SIGNIN: 1, NAME: 2, TAKEN: 3, BANNED: 4, OFFLINE: 5, ENDED: 6, RATE: 7, FULL: 8 });
 const REPORT_REASONS = Object.freeze({ 1: 'name', 2: 'music', 3: 'spam', 4: 'other' });
 
 const MAX_ID = 2 ** 48 - 1;

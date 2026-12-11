@@ -622,12 +622,13 @@ T.describe("Global stations: the DJ", function()
         T.equal(ctx:Module("Comm").Decode(states[#states]).station, Booth.station)
     end)
 
-    T.it("signed out, banned or ended by the website: off air, and told why", function()
+    T.it("signed out, banned, ended by the website or no room left: off air, and told why", function()
         local L
         for _, case in ipairs({
             { 1, "BOOTH_MSG_GLOBAL_SIGNIN" },
             { 4, "BOOTH_MSG_GLOBAL_BANNED" },
             { 6, "BOOTH_MSG_GLOBAL_REMOVED" },
+            { 8, "BOOTH_MSG_GLOBAL_FULL" },
         }) do
             local ctx, app = setup()
             L = ctx.ns.L

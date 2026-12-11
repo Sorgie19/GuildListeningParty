@@ -27,13 +27,11 @@ description, so paste the description again whenever it changes.
 
 ## Full description
 
-Paste in Markdown mode. The live page still has the 0.2.0 text, which sent
-players to the GitHub releases page for the app and said the app only
-manages the helper addons; paste this once 0.4.0 is on CurseForge (it
-describes stations, requests, co-DJs and the new address). The YouTube
-parts describe 0.8.0: paste them once that release is on CurseForge. Write
-commands with square brackets, never angle brackets: CurseForge's Markdown
-drops `<link>` as if it were HTML.
+Paste in Markdown mode. The live page has this text and the summary above
+since 2026-12-09 (the 0.8.0 text, with YouTube); paste it again whenever it
+changes here. Write commands with square brackets, never angle brackets:
+CurseForge's Markdown drops `<link>` as if it were HTML. The project has no
+screenshots yet (the Media tab is empty).
 
 ---
 
@@ -77,8 +75,8 @@ YouTube videos play in YouTube's own embedded player inside the companion app. S
 
 - /glp opens the window.
 - /glp stations lists the stations; /glp tune [number] picks one.
-- /glp request [link] asks the DJ for a SoundCloud track.
-- /glp sc [link] plays a SoundCloud link (DJ).
+- /glp request [link] asks the DJ for a SoundCloud track or a YouTube video.
+- /glp sc [link] plays a SoundCloud or YouTube link (DJ).
 - /glp volume 50 sets your app volume (SoundCloud tracks and YouTube videos).
 - /glp status copy gives details to include when you report a problem.
 

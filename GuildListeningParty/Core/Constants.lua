@@ -394,6 +394,7 @@ Constants.GLOBAL_RESULT = {
     OFFLINE = 5,
     ENDED = 6,
     RATE = 7,
+    FULL = 8,
 }
 -- Why a player reports a global station (GREPORT).
 Constants.REPORT_REASONS = { name = 1, music = 2, spam = 3, other = 4 }

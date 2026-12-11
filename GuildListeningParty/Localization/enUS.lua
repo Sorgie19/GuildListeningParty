@@ -790,6 +790,8 @@ L.BOOTH_MSG_GLOBAL_SIGNIN = "Your global station went off air: you are no longer
 L.BOOTH_MSG_GLOBAL_NOAPP = "Your global station went off air: the companion app stopped."
 L.BOOTH_MSG_GLOBAL_BANNED = "Your global station went off air: this SoundCloud account may not DJ global stations."
 L.BOOTH_MSG_GLOBAL_REMOVED = "The website's keepers took your global station off the list."
+L.BOOTH_MSG_GLOBAL_FULL =
+    "Your global station could not start: as many global stations are on air as there is room for. Try again in a few minutes, or play for your guild or party."
 L.BOOTH_MSG_GLOBAL_NAME = "The website would not list that station name. Your station is called %s instead."
 L.BOOTH_MSG_GLOBAL_NAME_OFF = "The website would not list your global station under its name, so it went off air."
 L.BOOTH_MSG_GLOBAL_OFFLINE = "Your global station cannot reach the website right now. The companion app keeps trying."

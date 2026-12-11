@@ -702,6 +702,8 @@ function Booth:GoOffAir(reason, byKey)
         say(ns.L.BOOTH_MSG_GLOBAL_BANNED)
     elseif reason == "removed" then
         say(ns.L.BOOTH_MSG_GLOBAL_REMOVED)
+    elseif reason == "full" then
+        say(ns.L.BOOTH_MSG_GLOBAL_FULL)
     elseif reason == "name" then
         say(ns.L.BOOTH_MSG_GLOBAL_NAME_OFF)
     elseif handover then
@@ -877,6 +879,9 @@ function Booth:OnGlobalStatus(station, result)
         self:GoOffAir("banned")
     elseif result == RESULT.ENDED then
         self:GoOffAir("removed")
+    elseif result == RESULT.FULL then
+        -- As many global stations are on air as the website lets be.
+        self:GoOffAir("full")
     elseif result == RESULT.NAME then
         if ns.Settings:Get("stationName") == "" then
             -- Not even the default name: nothing to fall back on.

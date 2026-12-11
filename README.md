@@ -436,7 +436,9 @@ the website, only the programme, the same one a guild station sends.
   (`/glp dj global`), signed in to SoundCloud; when you are not, My station
   has a **Sign in to SoundCloud** button. The station is named after the
   SoundCloud account until renamed, and the website checks names. No
-  requests, vote to skip or co-DJs there yet.
+  requests, vote to skip or co-DJs there yet. At most 50 global stations
+  are on air at once: when all the places are taken, a new one does not
+  start and the game says so, until one of them ends.
 
 The contract (the website's routes, the bridge messages, what the addon
 does) is [docs/GLOBAL.md](docs/GLOBAL.md); the routes live in the website's
