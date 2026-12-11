@@ -11,6 +11,35 @@ The section for a version becomes the release notes on GitHub and CurseForge,
 and the website's changelog page shows the GitHub releases, so write entries
 for players: what changed for them, in plain words.
 
+## [0.9.1] - 2026-12-11
+
+### Added
+
+- **Fight songs can begin where you want.** A boss fight is short, and the
+  best part of a song may be minutes in. On My station, **Start times**
+  (beside Fight music) opens your fight playlist on the Music page, where
+  every song now has a small box. Type a time like `1:12` and press Enter,
+  and when that song plays in a fight it begins there, for everyone in the
+  pull at the same moment. A SoundCloud track or a YouTube video begins at
+  that second, a built-in song at the nearest ten seconds; empty the box
+  for the song's start. It changes fight music only: played from your list
+  or the queue, the song begins at its start as before.
+- **Your SoundCloud likes as your station's playlist.** Signed in to
+  SoundCloud in the companion app, **Playlist** on My station now has
+  **My SoundCloud likes** at the end of its list. Pick it and your station
+  plays from what you liked on SoundCloud: up to 500 tracks, those
+  SoundCloud lets play in full. With nothing playing, the first of them
+  goes on at once. Your likes are looked up again every time
+  you start your station, so what you liked since is in it. They are kept
+  as the playlist "My Likes", which plays as it was kept when you are
+  signed out. `/glp playlist likes` does the same.
+
+### Notes
+
+- Listeners need this version to hear a fight song begin at its time. On an
+  older version the song plays from its start, as before, and that listener
+  is then not on the same spot as the others in the same fight.
+
 ## [0.9.0] - 2026-12-11
 
 ### Added

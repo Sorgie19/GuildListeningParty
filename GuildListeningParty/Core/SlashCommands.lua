@@ -1125,6 +1125,10 @@ function SlashCommands.SelectPlaylist(reference)
             return true
         end
     end
+    if wanted == "likes" then
+        -- The player's SoundCloud likes, through the companion app.
+        return module("Likes"):Use()
+    end
     say(L.CMD_MSG_PLAYLIST_UNKNOWN)
     return false
 end

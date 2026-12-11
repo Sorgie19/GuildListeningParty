@@ -200,6 +200,16 @@ the game lets no addon messages through during a boss fight. SoundCloud
 and YouTube fight songs need the companion app. A listener who would rather keep the
 station unticks "Play the station's fight music when I fight".
 
+**Where a fight song begins.** A fight is short, and the best part of a song
+may be minutes in. On My station, **Start times** (beside "Fight music")
+opens your fight playlist on the Music page, where every song has a small
+box. Type a time like `1:12` and press Enter: in a fight that song now
+begins there, for everyone in the pull at the same moment (a built-in song
+at the nearest ten seconds). Empty the box for the song's start. Only fight
+music is affected: played from your list or the queue, the song begins at
+its start. Listeners need 0.9.1 or newer for it; an older copy plays fight
+songs from their start.
+
 **Starting anywhere in a song.** While you are on air and a song is on,
 **click on the progress bar** and the song jumps to that spot for everyone.
 For an exact spot, **type a time** in the box at the foot of the song on Now
@@ -227,6 +237,16 @@ SoundCloud or YouTube) or "All songs"; "After each song" stays inside it. The Mu
 lists each playlist's songs; **Play all** in the list's heading there makes
 it the playlist your station plays from and puts its first song on. You can
 still play or queue any song by hand.
+
+**Your SoundCloud likes.** Signed in to SoundCloud in the companion app,
+"Playlist" has one more choice at the end: **My SoundCloud likes** (or
+`/glp playlist likes`). Pick it and your station plays from what you liked
+on SoundCloud: up to 500 tracks, those SoundCloud lets play in full. On air
+with nothing playing, the first of them goes on at once. The
+likes are looked up again each time you start your station, so what you
+liked since is in it. They are kept as the playlist "My Likes" (the same
+one **Save all** on your Likes list makes), which plays as it was kept
+when you are signed out or SoundCloud cannot be reached.
 
 **The two waits** are yours to set, under Settings, **DJ** (the **Timing**
 button on My station opens it):
@@ -290,7 +310,7 @@ can take over from whoever is.
 | `/glp seek 30:00` | DJ: jump to that spot in the song that is on, for everyone |
 | `/glp queue 3`, `/glp queue clear` | DJ: queue a song, or empty the queue (off air: line the song up for when your station starts; a co-DJ: queue it on the station) |
 | `/glp skip`, `/glp stop` | DJ: next song; stop the music but stay on air (a co-DJ can skip too) |
-| `/glp playlist`, `/glp playlist 2`, `/glp playlist all` | DJ: list the playlists; play from one; play from all songs |
+| `/glp playlist`, `/glp playlist 2`, `/glp playlist all`, `/glp playlist likes` | DJ: list the playlists; play from one; play from all songs; play from your SoundCloud likes (signed in) |
 | `/glp gap 0` | DJ: seconds of pause between songs (0 to 10) |
 | `/glp lead 1` | DJ: seconds before a song you pick starts (0 to 5) |
 | `/glp crossfade 6` | DJ: seconds one SoundCloud track fades into the next (0 to 12, 0 for none) |

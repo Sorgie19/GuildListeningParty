@@ -82,14 +82,15 @@ may DJ there is in [GLOBAL.md](GLOBAL.md).
 | `V` | VOTE | `station`, `slot` | A listener voting to skip the song that is on (see [Vote to skip](#vote-to-skip)); a co-DJ skipping it |
 | `C` | CREW | `station`, `rev`, `codjs`, `ahead` | The DJ of a station with co-DJs: on every change, with every 4th heartbeat, and when asked (see [Co-DJs](#co-djs)) |
 | `U` | UPNEXT | `station`, `rev`, `tracks`, `offsets` | The same DJ: what is queued, a second after it changes, with every 4th heartbeat, and when asked |
-| `F` | FIGHT | `station`, `mode`, `tracks` | A DJ with fight music: a second after it changes, with every 4th heartbeat, when the station begins, and when asked (see [Fight music](#fight-music)) |
+| `F` | FIGHT | `station`, `mode`, `tracks`, `offsets` | A DJ with fight music: a second after it changes, with every 4th heartbeat, when the station begins, and when asked (see [Fight music](#fight-music)) |
 
 In protocol 1 the first field of STATE, END, LISTEN and TRACK was called
 `session` (a "set"); it is the same number. The fields after `offset`, the
 END's `reason` and the CLOSE, REQUEST, DECISION, VOTE, CREW, UPNEXT and
 FIGHT messages are new in protocol 2. STATE's `nextOffset`, REQUEST's
 `offset` and UPNEXT's `offsets` were appended in 0.9.0 (see
-[A queued song begun partway](#a-queued-song-begun-partway)).
+[A queued song begun partway](#a-queued-song-begun-partway)), FIGHT's
+`offsets` in 0.9.1 (see [Fight music](#fight-music)).
 
 ### STATE: the whole programme
 
@@ -660,6 +661,23 @@ game starts it when that listener's fight begins.
   off sends mode `0`. Listeners keep a station's fight music across a
   takeover (see [Co-DJs](#co-djs)) until the new host sends its own; a new
   host sends one at once, mode `0` when it has none.
+- **Where a fight song begins** (`offsets`, appended in 0.9.1): a fight is
+  short, so a DJ can say of a song where it begins as fight music. The
+  field holds `<place>:<seconds>` pairs separated by `,`, as UPNEXT's:
+  `place` is the song's place in `tracks` (1 to 8) and `seconds` (1 to
+  43200) how far into the song it begins. It is left off when every song
+  begins at its start, and the message is then byte for byte what it was.
+  A listener leaves out a pair whose place has no song or whose `seconds`
+  is not less than that song's `duration`: the song begins at its start.
+  A song with a spot takes its turn from there to its end: in the fight
+  programme its slot begins `seconds` into the song (its `offset`, as a
+  STATE's) and lasts `duration - seconds`, and the 1 s pause follows that.
+  A built-in song's spot is one of its join points (the host's copy takes
+  the nearest); a copy with no piece starting there comes in at the next
+  one. A copy from before 0.9.1 ignores the field and plays every fight
+  song from its start for its whole length, so its fight programme is not
+  in step with that of newer copies in the same pull. Each listener hears
+  their own fight music, so nothing else differs for them.
 - **The trigger** is the listener's own game, while tuned in to a station
   whose fight music is on and with the player's setting "Play fight music"
   on: `ENCOUNTER_START` (both modes), or `PLAYER_REGEN_DISABLED` followed by
@@ -667,7 +685,8 @@ game starts it when that listener's fight begins.
   carries (the values may be secret).
 - **The fight programme** is the songs this copy can play (built-in songs it
   has; SoundCloud tracks only while its companion app is there), in the
-  fight's order (below), with a 1 s pause between them, over and over, from
+  fight's order (below), each from where it begins to its end, with a 1 s
+  pause between them, over and over, from
   the next whole realm second after the trigger: everyone in one pull hears
   the same song at the same moment. Built-in songs play through the game, SoundCloud tracks
   through the companion app, which is given the fight programme's slots

@@ -11,6 +11,9 @@
 --                 { id, name, tracks = { SoundCloud track numbers }, source }
 --                 (source, from 0.4.4: where it came from, see
 --                 Library.PlaylistSource)
+--   fightStarts   where songs begin as fight music, for those that do not
+--                 begin at their start: a list of { id (the song's number),
+--                 at (seconds into it) }
 --   restoreMusic  true while the addon has switched the game's own music off
 --   restoreBackground  true while the addon has switched "Sound in
 --                 Background" on
@@ -222,6 +225,34 @@ local function repairPlaylists(lists)
     return out, repairs
 end
 
+--- Where songs begin as fight music, with everything unusable left out: a
+--- list of { id (a song's number), at (whole seconds into it, 1 or more) }.
+local function repairFightStarts(starts)
+    local list, repairs, seen = {}, 0, {}
+    if type(starts) ~= "table" then
+        return list, starts ~= nil and 1 or 0
+    end
+    for _, entry in ipairs(starts) do
+        local usable = type(entry) == "table"
+            and Util.IsCount(entry.id)
+            and entry.id >= 1
+            and entry.id <= Constants.REMOTE_BASE + Constants.MAX_REMOTE_ID
+            and (entry.id <= Constants.MAX_TRACK_ID or entry.id > Constants.REMOTE_BASE)
+            and not seen[entry.id]
+            and Util.IsCount(entry.at)
+            and entry.at >= 1
+            and entry.at < Constants.MAX_DURATION
+            and #list < Constants.FIGHT_STARTS_LIMIT
+        if usable then
+            seen[entry.id] = true
+            list[#list + 1] = { id = entry.id, at = entry.at }
+        else
+            repairs = repairs + 1
+        end
+    end
+    return list, repairs
+end
+
 --- Validates saved data (or creates it). Returns the table to store back in
 --- the SavedVariables global and a report { created, repairs }.
 function Database:Load(saved)
@@ -278,6 +309,9 @@ function Database:Load(saved)
     local playlists, playlistRepairs = repairPlaylists(db.scPlaylists)
     db.scPlaylists = playlists
     report.repairs = report.repairs + playlistRepairs
+    local fightStarts, startRepairs = repairFightStarts(db.fightStarts)
+    db.fightStarts = fightStarts
+    report.repairs = report.repairs + startRepairs
     db.restoreMusic = db.restoreMusic == true
     db.restoreBackground = db.restoreBackground == true
     db.welcomeShown = db.welcomeShown == true

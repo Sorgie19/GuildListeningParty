@@ -105,6 +105,11 @@ local function savedPlaylists()
     return db and db.scPlaylists
 end
 
+local function fightStarts()
+    local db = ns.Database:Get()
+    return db and db.fightStarts
+end
+
 function Library:Initialize()
     self.list = {}
     self.byId = {}
@@ -119,6 +124,10 @@ function Library:Initialize()
     self.videos = {} -- song number -> a YouTube video's id, as a DJ said it
     self.videoOrder = {}
     self.shippedPlaylists = {} -- as the song list gives them
+    self.fightStart = {} -- song number -> where it begins as fight music (seconds)
+    for _, entry in ipairs(fightStarts() or {}) do
+        self.fightStart[entry.id] = entry.at
+    end
     self:LoadShipped()
     self.shipped = #self.list
     for _, saved in ipairs(crate() or {}) do
@@ -350,6 +359,16 @@ function Library:AddPlaylist(playlist)
     self.playlistById[entry.id] = entry
 end
 
+--- The saved playlist that came from `source` (see SavePlaylist), or nil.
+function Library:PlaylistFrom(source)
+    for _, saved in ipairs(savedPlaylists() or {}) do
+        if saved.source == source then
+            return self.playlistById[saved.id]
+        end
+    end
+    return nil
+end
+
 --- The playlists, in the order the song list gives them.
 function Library:GetPlaylists()
     return self.playlists
@@ -452,6 +471,14 @@ function Library:RemoveRemote(id)
     end
     table.remove(self.list, entry.index)
     self.byId[id] = nil
+    -- Where it began as fight music goes with it.
+    local starts = fightStarts() or {}
+    for index = #starts, 1, -1 do
+        if starts[index].id == id then
+            table.remove(starts, index)
+        end
+    end
+    self.fightStart[id] = nil
     for index, track in ipairs(self.list) do
         track.index = index
     end
@@ -601,6 +628,72 @@ function Library:SeekPoint(track, position)
     local part = math.floor(position / self.partLength + 0.5)
     part = math.max(0, math.min(track.parts, part))
     return part * self.partLength
+end
+
+-------------------------------------------------------------------------------
+-- Where a song begins as fight music
+--
+-- A fight is short and a song's best part may be minutes in, so a DJ can
+-- say of a song where it begins when it plays as fight music (see
+-- Modules/Fight.lua). Played any other way, the song begins at its start.
+-------------------------------------------------------------------------------
+
+--- Where the song numbered `id` begins as fight music: whole seconds into
+--- it, 0 for its start. A spot that the song no longer has (it became
+--- shorter, or its join points changed) counts as its start.
+function Library:FightStart(id)
+    local at = self.fightStart[id]
+    local track = at and self.byId[id]
+    if not track or at >= track.seconds then
+        return 0
+    end
+    if not track.remote and not self:PartAt(track, at) then
+        return 0
+    end
+    return at
+end
+
+--- Says where the song numbered `id` begins as fight music: `position`
+--- seconds into it, 0 for its start. A SoundCloud track or a YouTube video
+--- begins at that second, a built-in song at the join point nearest to it
+--- (which may be its start). Returns the spot kept, or nil and why not:
+--- "unknown" (no such song here, or no such time), "past" (at or beyond the
+--- song's end), "fixed" (a built-in song without join points) or "full".
+function Library:SetFightStart(id, position)
+    local list = fightStarts()
+    local track = self.byId[id]
+    if not list or not track or not Util.IsFiniteNumber(position) or position < 0 then
+        return nil, "unknown"
+    end
+    if position >= track.seconds then
+        return nil, "past"
+    end
+    local at = self:SeekPoint(track, position)
+    if not at then
+        return nil, "fixed"
+    end
+    local place
+    for index, entry in ipairs(list) do
+        if entry.id == id then
+            place = index
+        end
+    end
+    if at == 0 then
+        if place then
+            table.remove(list, place)
+        end
+    elseif place then
+        list[place].at = at
+    elseif #list >= Constants.FIGHT_STARTS_LIMIT then
+        return nil, "full"
+    else
+        list[#list + 1] = { id = id, at = at }
+    end
+    if (self.fightStart[id] or 0) ~= at then
+        self.fightStart[id] = at > 0 and at or nil
+        ns.Events:Publish("LIBRARY_CHANGED")
+    end
+    return at
 end
 
 --- The song after `id` in playing order, wrapping around: within playlist

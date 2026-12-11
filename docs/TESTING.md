@@ -156,6 +156,11 @@ listener with the companion app.
 | F7 | A listener unticks "Play the station's fight music when I fight" and pulls | The station plays on | - |
 | F8 | With a fight playlist of several songs, pull the same boss three or four times, a minute or more apart | The fights begin with different songs of the playlist, not always its first (two pulls can still land on the same one by chance); in each pull everyone in the fight hears the same song, at the same moment | Every fight begins with the playlist's first song: that copy is older than this version (the first line of `/glp status` gives it). Two players in one pull hear different songs: note both versions and the time of the pull |
 
+| F9 | The DJ, on air with a fight playlist picked, clicks **Start times** beside "Fight music" on **My station** | The Music page opens on that playlist. Its heading says "Fight playlist", the strip along the bottom explains the boxes, and every row has a small box reading "0:00" between the song's length and its buttons; hovering a box explains it. No other list has the boxes | No **Start times** button: is a fight playlist picked, and is the station on air? |
+| F10 | In a SoundCloud or YouTube song's box the DJ types `1:12` and presses Enter; in a built-in song's box `0:42`; then `later` and a time past a song's end | "In a fight, <title> now begins at 1:12." and the box shows 1:12. The built-in song: "... now begins at 0:40: the nearest spot ..." and the box shows 0:40. `later`: "Type a time like 42:10 or 1:02:30."; past the end: "That is past the end of the song, which is ... long.", and the box goes back to what it said. Escape while typing brings back what it said; emptying a box and pressing Enter: "... now begins at its start." | Typing moves your character: click in the box first |
+| F11 | The party pulls a boss (as F2), until a song with a time comes up | That song begins **at its time** for everyone in the fight, at the same moment; Now Playing's clock starts there. A song without a time begins at its start. When a song ends the next begins about a second later, at its own time | It begins at 0:00 on one PC: that copy is older than this version (F12), or was told the fight music before the time was typed and has not heard it again yet (wait two minutes and pull again) |
+| F12 | A listener on the **released version before this one** is in the same pull | That listener hears the fight songs from their start, as before, so they are not on the same spot as the others in the fight; back on the station afterwards they are in step again | They lose the station, or hear no fight music at all: note their version and `/glp status copy` from their PC |
+
 ## 2i. Global stations (fifteen minutes)
 
 Two players in different guilds (or one in no guild), both with the
@@ -219,6 +224,18 @@ T7 needs a third player on the released version before this one.
 | T6 | A long song is on. On **Now Playing** the DJ types `42:10` in the box at the foot of the song (it reads "mm:ss" while empty) and presses Enter; then types `1:02:30` and clicks **Jump**; then types `later`, and a time past the song's end | The box stands right of **Tune out**, with a **Jump** button; hovering either explains it. Each good time: "Jumping to 42:10 for everyone.", the box empties, and both PCs are at that spot within a few seconds, in step. `later`: "Type a time like 42:10 or 1:02:30." Past the end: "That is past the end of the song, which is ... long." Neither changes the song. The listener has **no** such box | The box is missing for the DJ: is a song on? It shows only while your own station plays one. Typing moves your character: click in the box first; Escape leaves it |
 | T7 | A third player on the **released version before this one** listens. The DJ queues a link with a time (T3) | For that player the queued song starts **at its beginning** when its turn comes, and a second or two later jumps to where everybody else is; from then on they are in step. Nothing else is different for them, and the station does not drop | They stay at the song's beginning for more than a few seconds, or lose the station: note their version, and `/glp status copy` from their PC |
 | T8 | The DJ makes the listener a co-DJ, queues two links with times, and clicks **End my station** | The co-DJ's My station shows the station's queue with "starts at" on those songs. After the takeover the queued songs still begin at their times | A song starts at 0:00 after the takeover: `/glp status copy` from the co-DJ's PC |
+
+## 2l. Your SoundCloud likes as the playlist (ten minutes)
+
+One PC with the companion app, signed in to a SoundCloud account that has
+liked a few tracks (at least one of them playable in full).
+
+| # | Do | Expect | If not |
+| --- | --- | --- | --- |
+| K1 | Start your station and open the **Playlist** drop-down on **My station** | Its last choice is **My SoundCloud likes** | It is missing: is the app running and signed in? The Music page shows "Likes" on the left when it is |
+| K2 | Pick **My SoundCloud likes** | Chat: "Getting your SoundCloud likes...", and within a few seconds "Your station now plays from your SoundCloud likes: N track(s)." (and how many were left out, when some are previews). The drop-down reads My SoundCloud likes; the Music page lists a playlist "My Likes" on the left. With nothing playing, one of your likes goes on by itself; with a song on, it plays on and a like follows it | "SoundCloud did not give your likes": try again in a minute; the app asks SoundCloud at most 40 times a day |
+| K3 | Like another track on SoundCloud's website. Wait half an hour (the app keeps the list that long), end your station and start it again | Nothing is said, and a few seconds after the start the new track is in "My Likes" on the Music page | It is not there: `/glp playlist likes` asks at once and says what happened |
+| K4 | Sign out in the app, and open the drop-down again | The choice is now called **My Likes**, and the station plays the tracks kept | - |
 
 ## 2a. In a party (ten minutes)
 

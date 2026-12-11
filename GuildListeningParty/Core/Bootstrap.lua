@@ -217,6 +217,9 @@ local function wire()
     Events:Subscribe("BOOTH_CHANGED", function()
         -- The queue may have changed: the co-DJs hear of it.
         module("Crew"):OnBoothChanged()
+        -- A station that starts with the player's SoundCloud likes as its
+        -- playlist looks for what was liked since.
+        module("Likes"):OnBoothChanged()
     end, Bootstrap)
 
     Events:Subscribe("LIBRARY_CHANGED", function()

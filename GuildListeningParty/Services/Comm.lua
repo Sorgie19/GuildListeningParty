@@ -361,6 +361,8 @@ local SCHEMAS = {
         { "mode", "fightMode" },
         -- The fight playlist, in playing order (as UPNEXT, at most 8).
         { "tracks", "upnext" },
+        -- Where those of them begin that do not begin at their start.
+        { "offsets", "starts", "" },
     },
 }
 
@@ -919,13 +921,23 @@ function Comm:SendUpnext(station, rev, entries, room)
 end
 
 --- The host's fight music: `mode` (0 off, 1 boss fights, 2 any combat) and
---- the songs, a list of { track, duration } in playing order.
+--- the songs, a list of { track, duration, offset } in playing order
+--- (`offset`: where the song begins, for one that does not begin at its
+--- start).
 function Comm:SendFight(station, mode, entries, room)
-    local parts = {}
+    local parts, offsets = {}, {}
     for index, entry in ipairs(entries) do
         parts[index] = string.format("%.0f:%.0f", entry.track, entry.duration)
+        if (entry.offset or 0) > 0 then
+            offsets[#offsets + 1] = string.format("%d:%.0f", index, entry.offset)
+        end
     end
-    local values = { station = station, mode = mode, tracks = table.concat(parts, ",") }
+    local values = {
+        station = station,
+        mode = mode,
+        tracks = table.concat(parts, ","),
+        offsets = table.concat(offsets, ","),
+    }
     return self:Queue(MSG.FIGHT, Comm.Encode(MSG.FIGHT, values), room)
 end
 

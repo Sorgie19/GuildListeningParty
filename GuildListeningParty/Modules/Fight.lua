@@ -23,6 +23,12 @@
 -- A fight playlist longer than FIGHT_LIMIT is not cut off at its first
 -- songs: the host draws that many from all of it, anew for every station.
 --
+-- A fight is short, and a song's best part may be minutes in: the DJ can
+-- say of a song where it begins as fight music (Library:FightStart). FIGHT
+-- carries those spots with the songs (`offsets`), and a song with one takes
+-- its turn from there to its end: the fight programme counts what is heard
+-- of it, not its whole length.
+--
 -- Only that an event happened is used, never what it carries: the payloads
 -- may be secret values.
 
@@ -70,9 +76,14 @@ end
 local function listText(mode, songs)
     local parts = {}
     for index, song in ipairs(songs) do
-        parts[index] = string.format("%.0f:%.0f", song.track, song.duration)
+        parts[index] = string.format("%.0f:%.0f@%.0f", song.track, song.duration, song.offset or 0)
     end
     return mode .. ";" .. table.concat(parts, ",")
+end
+
+--- How long a fight song is heard: from where it begins to its end.
+local function heard(song)
+    return song.duration - (song.offset or 0)
 end
 
 -------------------------------------------------------------------------------
@@ -109,14 +120,17 @@ end
 
 --- The player's own fight music, as their station announces it: the mode
 --- (0 off, 1 boss fights, 2 any combat) and the songs, a list of { track,
---- duration }. Off when the fight playlist is gone or empty.
+--- duration, offset (where it begins, for a song that does not begin at
+--- its start) }. Off when the fight playlist is gone or empty.
 function Fight:Own()
+    local Library = module("Library")
     local mode = modeNumber(ns.Settings:Get("fightMode"))
-    local playlist = module("Library"):GetPlaylist(ns.Settings:Get("fightPlaylist"))
+    local playlist = Library:GetPlaylist(ns.Settings:Get("fightPlaylist"))
     local songs = {}
     if mode > 0 and playlist then
         for _, track in ipairs(drawn(self, playlist)) do
-            songs[#songs + 1] = { track = track.id, duration = track.seconds }
+            local offset = Library:FightStart(track.id)
+            songs[#songs + 1] = { track = track.id, duration = track.seconds, offset = offset > 0 and offset or nil }
         end
     end
     if #songs == 0 then
@@ -198,6 +212,14 @@ function Fight:OnFight(senderKey, message, room)
     local songs = {}
     for track, duration in message.tracks:gmatch("(%d+):(%d+)") do
         songs[#songs + 1] = { track = tonumber(track), duration = tonumber(duration) }
+    end
+    -- Where those of them begin that do not begin at their start: a spot
+    -- that is not inside its song is left out, and the song begins there.
+    for place, seconds in (message.offsets or ""):gmatch("(%d+):(%d+)") do
+        local song, offset = songs[tonumber(place)], tonumber(seconds)
+        if song and offset >= 1 and offset < song.duration then
+            song.offset = offset
+        end
     end
     station.fight = { mode = #songs > 0 and message.mode or 0, songs = songs }
 end
@@ -308,7 +330,7 @@ local function begin(self, kind)
     end
     local cycle = 0
     for _, song in ipairs(songs) do
-        cycle = cycle + song.duration + Constants.FIGHT_GAP
+        cycle = cycle + heard(song) + Constants.FIGHT_GAP
     end
     self.active = {
         station = session.key,
@@ -338,14 +360,18 @@ function Fight:IsActive()
     return active ~= nil and session ~= nil and session.key == active.station and ns.Settings:Get("tunedIn")
 end
 
-local function slot(song, startAt)
+--- The fight song `song`, sounding from realm time `beginAt`. As in the
+--- station's programme (Station.lua), `startAt` is the moment of the song's
+--- first second: for a song begun partway that lies before the fight.
+local function slot(song, beginAt)
+    local offset = song.offset or 0
     return {
         track = song.track,
-        startAt = startAt,
+        startAt = beginAt - offset,
         duration = song.duration,
-        offset = 0,
-        beginAt = startAt,
-        key = "fight:" .. song.track .. ":" .. startAt,
+        offset = offset,
+        beginAt = beginAt,
+        key = "fight:" .. song.track .. ":" .. beginAt,
         fight = true,
     }
 end
@@ -372,7 +398,7 @@ function Fight:Slots(session, now)
     local index = 1
     -- Within one round of the list: the song whose turn it is.
     for _ = 1, #songs do
-        local following = at + songs[index].duration + Constants.FIGHT_GAP
+        local following = at + heard(songs[index]) + Constants.FIGHT_GAP
         if now + START_EPSILON < following then
             break
         end
@@ -380,7 +406,7 @@ function Fight:Slots(session, now)
         index = index % #songs + 1
     end
     local after = index % #songs + 1
-    return { slot(songs[index], at), slot(songs[after], at + songs[index].duration + Constants.FIGHT_GAP) }
+    return { slot(songs[index], at), slot(songs[after], at + heard(songs[index]) + Constants.FIGHT_GAP) }
 end
 
 -------------------------------------------------------------------------------

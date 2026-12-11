@@ -88,6 +88,8 @@ Constants.FIGHT_COMBAT_DELAY = 5
 Constants.FIGHT_AFTER_COMBAT = 10
 -- Seconds of silence between two fight songs.
 Constants.FIGHT_GAP = 1
+-- A DJ can say of so many songs where they begin as fight music.
+Constants.FIGHT_STARTS_LIMIT = 500
 -- A fight's songs play in a random order that every listener's copy works
 -- out for itself: fights that begin within the same stretch of so many
 -- seconds of realm time get the same order (see Modules/Fight.lua).

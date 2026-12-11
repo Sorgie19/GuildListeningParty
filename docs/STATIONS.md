@@ -370,6 +370,11 @@ if they were the station's. Settled or different from the plan below:
   encounter's end out of combat waits the same 10 s.
 - **The DJ** hears their own fight music in their own fight; their station
   goes on for everyone else.
+- **Start times** (0.9.1): the DJ says of a song where it begins as fight
+  music, in a box on the fight playlist's rows on the Music page (My
+  station's **Start times** button leads there). It is kept per song
+  (`fightStarts` in the saved data; `Library:FightStart`), sent with FIGHT
+  (`offsets`), and counts for fight music only.
 
 **Needs a live test** (docs/TESTING.md, 2h): whether `ENCOUNTER_START` and
 `ENCOUNTER_END` fire for Forever's dungeon and raid bosses (and

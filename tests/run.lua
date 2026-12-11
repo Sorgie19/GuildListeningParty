@@ -46,6 +46,8 @@ local files = {
     "test_crossfade",
     "test_crew",
     "test_fight",
+    "test_fight_starts",
+    "test_likes",
     "test_regressions",
     "test_fuzz",
     "test_link",

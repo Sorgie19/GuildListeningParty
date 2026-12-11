@@ -13,7 +13,9 @@
 --   * On the right, what is there. Every row carries the buttons that work
 --     for the player right now (see modeOf), and a click on the row does
 --     what the first of them does. The heading has the same for the whole
---     list: Play all, Queue all, Save all.
+--     list: Play all, Queue all, Save all. While the player's fight
+--     playlist is shown, every row also has a small box: where that song
+--     begins when it plays as fight music.
 --   * Along the bottom, a strip: what the player's station is doing, what
 --     the last click did (the addon's chat lines, where the player is
 --     looking), and the one button that leads on from here.
@@ -33,6 +35,7 @@ local PAD = 16
 local SIDEBAR_WIDTH = 160
 local SOURCE_ROW = 22
 local SONG_ROW = 24
+local START_BOX_WIDTH = 56 -- a row's box for where the song begins in a fight
 local FIND_WIDTH = 400
 local ACTIONS_WIDTH = 190 -- the buttons beside the box: together as wide as this
 local STRIP_HEIGHT = 32
@@ -617,6 +620,53 @@ local function whyNot(page, item)
 end
 
 -------------------------------------------------------------------------------
+-- Where a song begins as fight music: the box on the fight playlist's rows
+-------------------------------------------------------------------------------
+
+--- Whether the list shown is the player's fight playlist.
+local function fightListShown(page)
+    local playlist = module("Library"):GetPlaylist(ns.Settings:Get("fightPlaylist"))
+    return playlist ~= nil and page.source == "playlist:" .. playlist.id
+end
+
+--- Keeps what a row's box says: the time the song numbered `id` begins at
+--- when it plays as fight music, or its start for an empty box. Says what
+--- was kept, or why nothing was.
+local function keepFightStart(id, text)
+    local Library = module("Library")
+    local track = Library:Get(id)
+    if not track then
+        return
+    end
+    text = Util.Trim(text or "")
+    local position = text == "" and 0 or Util.ParseDuration(text)
+    if not position then
+        say(L.JUMP_MSG_BAD)
+        return
+    end
+    local before = Library:FightStart(id)
+    local at, why = Library:SetFightStart(id, position)
+    if not at then
+        if why == "past" then
+            say(L.JUMP_MSG_PAST_END, Util.FormatDuration(track.seconds))
+        elseif why == "fixed" then
+            say(L.FIGHT_START_MSG_FIXED, track.title)
+        elseif why == "full" then
+            say(L.FIGHT_START_MSG_FULL)
+        end
+    elseif at ~= position then
+        -- A built-in song begins at its ten-second pieces only.
+        say(L.FIGHT_START_MSG_NEAREST, track.title, Util.FormatDuration(at))
+    elseif at ~= before then
+        if at == 0 then
+            say(L.FIGHT_START_MSG_CLEARED, track.title)
+        else
+            say(L.FIGHT_START_MSG_SET, track.title, Util.FormatDuration(at))
+        end
+    end
+end
+
+-------------------------------------------------------------------------------
 -- Rows
 -------------------------------------------------------------------------------
 
@@ -751,6 +801,53 @@ local function createSongRow(list)
     row.info:SetPoint("RIGHT", row, "RIGHT", -6, 0)
     row.info:SetJustifyH("RIGHT")
 
+    -- On the player's fight playlist: where the song begins in a fight.
+    -- Enter keeps what was typed, and so does leaving the box; Escape
+    -- brings back what it said.
+    local start = UI.TextBox(row, START_BOX_WIDTH, 9, L.FIGHT_START_HINT)
+    start:SetHeight(18)
+    start:SetTextInsets(6, 6, 0, 0)
+    start:Hide()
+    row.start = start
+    local focusGained = start:GetScript("OnEditFocusGained")
+    start:SetScript("OnEditFocusGained", function(self)
+        focusGained(self)
+        self.songId = row.item and row.item.id or nil
+        self.dropped = nil
+    end)
+    start:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus() -- keeps it, through OnEditFocusLost
+    end)
+    start:SetScript("OnEscapePressed", function(self)
+        self.dropped = "escape"
+        self:ClearFocus()
+    end)
+    local focusLost = start:GetScript("OnEditFocusLost")
+    start:SetScript("OnEditFocusLost", function(self)
+        focusLost(self)
+        local id, dropped = self.songId, self.dropped
+        self.songId, self.dropped = nil, nil
+        if dropped == "reused" then
+            return -- the row is being drawn for another song
+        end
+        if id and not dropped then
+            act(row.page, keepFightStart, id, self:GetText())
+        else
+            refresh(row.page)
+        end
+    end)
+    start:SetScript("OnEnter", function(self)
+        local item = row.item
+        local lines = { L.FIGHT_START_TIP }
+        if item and not item.remote then
+            lines[#lines + 1] = L.FIGHT_START_TIP_BUILTIN
+        end
+        UI.ShowTooltip(self, L.FIGHT_START_TIP_TITLE, lines)
+    end)
+    start:SetScript("OnLeave", function()
+        UI.HideTooltip()
+    end)
+
     -- The song's colour, as on its cover tile on Now Playing.
     row.cover = UI.Cover(row, 14)
     row.cover:SetPoint("LEFT", row, "LEFT", 6, 0)
@@ -838,6 +935,25 @@ local function updateSongRow(row, item)
     end
     for name, button in pairs(row.buttons) do
         button:SetShown(wanted[name] == true)
+    end
+    -- On the player's fight playlist: the box for where the song begins in
+    -- a fight, between the song's length and the buttons.
+    local start = row.start
+    local fightStart = page.fightList == true and not sc and item.kind ~= "playlist"
+    if start:HasFocus() and (not fightStart or start.songId ~= item.id) then
+        -- The row shows another song now: what was being typed is dropped.
+        start.dropped = "reused"
+        start:ClearFocus()
+    end
+    start:SetShown(fightStart)
+    if fightStart then
+        start:ClearAllPoints()
+        start:SetPoint("RIGHT", row, "RIGHT", edge - 4, 0)
+        edge = edge - START_BOX_WIDTH - 6
+        if not start:HasFocus() then
+            local at = Library:FightStart(item.id)
+            start:SetText(at > 0 and Util.FormatDuration(at) or "")
+        end
     end
     row.open:SetShown(item.kind == "playlist")
     if item.kind == "playlist" then
@@ -1282,6 +1398,9 @@ local function refreshStrip(page, view, mode, target, link, station)
         if offset then
             text, color = string.format(L.MUSIC_LINK_STARTS_AT, bright(Util.FormatDuration(offset))), "textDim"
         end
+    elseif fightListShown(page) then
+        -- The fight playlist: what the boxes on its rows are for.
+        text, color = L.MUSIC_STRIP_FIGHT_LIST, "textDim"
     end
     if page.status then
         text, color = page.status, "text"
@@ -1353,6 +1472,8 @@ function UI.RefreshMusic(page)
 
     local all, items, sc = shown(page)
     page.columns = columnsFor(page, sc)
+    -- The player's fight playlist: its rows say where each song begins.
+    page.fightList = not sc and fightListShown(page)
     local filter = filterOf(page)
     local songs = 0
     for _, item in ipairs(items) do
@@ -1409,6 +1530,9 @@ function UI.RefreshMusic(page)
             name = L[SOURCE_TITLES[page.source] or "MUSIC_ALL"]
         end
         title = string.format(L.LIBRARY_TITLE_PLAYLIST, name, #items)
+        if page.fightList then
+            title = title .. "  " .. Theme.Colorize(L.MUSIC_FIGHT_LIST, "accent")
+        end
         if module("Library"):Count() == 0 then
             empty = L.LIBRARY_EMPTY
         elseif page.source == "saved" and #all == 0 then

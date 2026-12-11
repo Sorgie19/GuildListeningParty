@@ -82,13 +82,26 @@ local function fightOptions()
     }
 end
 
+-- The choice of the Playlist drop-down that stands for the player's
+-- SoundCloud likes (see Modules/Likes.lua); every other choice is a number.
+local LIKES = "likes"
+
 --- "All songs", then every playlist: the song list's, then those saved from
 --- SoundCloud. Read afresh each time a menu opens, as the player saves and
---- deletes them.
+--- deletes them. A player signed in to SoundCloud has their likes there as
+--- the last choice; the playlist kept of them stands there and not twice.
 local function playlistOptions()
+    local Likes = module("Likes")
+    local signedIn = Likes:Available()
+    local kept = signedIn and Likes:Playlist() or nil
     local options = { { value = 0, text = L.PLAYLIST_ALL } }
     for _, playlist in ipairs(module("Library"):GetPlaylists()) do
-        options[#options + 1] = { value = playlist.id, text = playlist.name }
+        if playlist ~= kept then
+            options[#options + 1] = { value = playlist.id, text = playlist.name }
+        end
+    end
+    if signedIn then
+        options[#options + 1] = { value = LIKES, text = L.BOOTH_PLAYLIST_LIKES }
     end
     return options
 end
@@ -335,10 +348,19 @@ local function buildBooth(page, band)
     box.timing:SetTip(L.DJ_TIMING, L.DJ_TIMING_TIP)
 
     box.playlist = UI.LabeledDropdown(box, L.BOOTH_PLAYLIST, playlistOptions, function()
+        local Likes = module("Likes")
+        if Likes:Available() and Likes:IsChosen() then
+            return LIKES
+        end
         local playlist = module("Library"):GetPlaylist(ns.Settings:Get("playlist"))
         return playlist and playlist.id or 0
     end, function(value)
-        ns.Settings:Set("playlist", value)
+        if value == LIKES then
+            -- Asked of SoundCloud now, and picked when they have come.
+            module("Likes"):Use()
+        else
+            ns.Settings:Set("playlist", value)
+        end
     end, rowWidth, DROP_WIDTH)
     box.playlist:SetTip(L.BOOTH_PLAYLIST, L.BOOTH_PLAYLIST_TIP)
     box.autoplay = settingRow(box, L.BOOTH_AUTOPLAY, autoplayOptions(), "autoplay", L.BOOTH_AUTOPLAY_TIP)
@@ -352,6 +374,19 @@ local function buildBooth(page, band)
     box.fightHint = UI.Label(box, "small", "", "textFaint")
     box.fightHint:SetWidth(rowWidth)
     box.fightHint:SetWordWrap(false)
+    -- Where each fight song begins is said on the Music page, on the fight
+    -- playlist's rows: one click away.
+    box.fightStarts = UI.Button(box, L.DJ_FIGHT_STARTS, 100, 18, function()
+        local playlist = module("Library"):GetPlaylist(ns.Settings:Get("fightPlaylist"))
+        if playlist then
+            UI:ShowPage("music")
+            UI.ShowMusicSource(UI:GetWindow().pages.music, "playlist:" .. playlist.id)
+        end
+    end)
+    box.fightStarts:SetStyle("ghost"):SetGlyph("sliders", 10)
+    box.fightStarts:SetPoint("RIGHT", box.fightHeader, "RIGHT", 0, 1)
+    box.fightStarts:SetTip(L.DJ_FIGHT_STARTS, L.DJ_FIGHT_STARTS_TIP)
+    box.fightStarts:Hide()
     return box
 end
 
@@ -525,6 +560,8 @@ local function refreshBooth(box, band, booth)
         box.fightHint:SetText(fighting and L.DJ_FIGHT_HINT_ON or L.DJ_FIGHT_HINT_OFF)
     end
     box.fightHint:SetTextColor(Theme.Color(fightUnset and "warn" or "textFaint"))
+    -- With a fight playlist picked: the way to its songs' start times.
+    box.fightStarts:SetShown(box.fightHeader:IsShown() and fightList ~= nil)
 
     local text, color = adviceFor(booth, fightUnset)
     box.next:SetText(text)
